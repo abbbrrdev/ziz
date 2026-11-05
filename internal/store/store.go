@@ -1,0 +1,234 @@
+// Package store keeps Ziz's state (users, memory, history, reminders) in one
+// JSON file. Writes are atomic (temp file + rename), so a crash never corrupts it.
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+)
+
+const maxHistory = 40 // messages kept per user
+
+type Turn struct {
+	Role string    `json:"role"` // "user" | "assistant"
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type User struct {
+	Handle  string   `json:"handle"`
+	City    int      `json:"city,omitempty"`
+	Facts   []string `json:"facts,omitempty"`
+	History []Turn   `json:"history,omitempty"`
+}
+
+type Reminder struct {
+	ID     string    `json:"id"`
+	Handle string    `json:"handle"`
+	At     time.Time `json:"at"`
+	Text   string    `json:"text"`
+	Sent   bool      `json:"sent"`
+}
+
+type state struct {
+	Cursor    int64            `json:"cursor"` // last processed chat.db ROWID
+	Users     map[string]*User `json:"users"`
+	Reminders []Reminder       `json:"reminders"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	path string
+	s    state
+}
+
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	st := &Store{path: filepath.Join(dir, "state.json"), s: state{Users: map[string]*User{}}}
+	b, err := os.ReadFile(st.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return st, nil
+	case err != nil:
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &st.s); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", st.path, err)
+	}
+	if st.s.Users == nil {
+		st.s.Users = map[string]*User{}
+	}
+	return st, nil
+}
+
+// saveLocked must be called with mu held.
+func (st *Store) saveLocked() error {
+	b, err := json.MarshalIndent(st.s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := st.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, st.path)
+}
+
+func (st *Store) Cursor() int64 {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.s.Cursor
+}
+
+func (st *Store) SetCursor(c int64) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if c <= st.s.Cursor {
+		return nil
+	}
+	st.s.Cursor = c
+	return st.saveLocked()
+}
+
+// User returns a copy of the user's record (creating it on first contact).
+func (st *Store) User(handle string, defaultCity int) User {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, defaultCity)
+	cp := *u
+	cp.Facts = slices.Clone(u.Facts)
+	cp.History = slices.Clone(u.History)
+	return cp
+}
+
+func (st *Store) userLocked(handle string, defaultCity int) *User {
+	u, ok := st.s.Users[handle]
+	if !ok {
+		u = &User{Handle: handle, City: defaultCity}
+		st.s.Users[handle] = u
+	}
+	return u
+}
+
+func (st *Store) AppendHistory(handle string, turns ...Turn) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	u.History = append(u.History, turns...)
+	if n := len(u.History); n > maxHistory {
+		u.History = slices.Clone(u.History[n-maxHistory:])
+	}
+	return st.saveLocked()
+}
+
+func (st *Store) Remember(handle, fact string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if !slices.Contains(u.Facts, fact) {
+		u.Facts = append(u.Facts, fact)
+	}
+	return st.saveLocked()
+}
+
+func (st *Store) Forget(handle, fact string) (bool, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	i := slices.Index(u.Facts, fact)
+	if i < 0 {
+		return false, nil
+	}
+	u.Facts = slices.Delete(u.Facts, i, i+1)
+	return true, st.saveLocked()
+}
+
+func (st *Store) SetCity(handle string, city int) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).City = city
+	return st.saveLocked()
+}
+
+func (st *Store) ResetHistory(handle string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).History = nil
+	return st.saveLocked()
+}
+
+func (st *Store) AddReminder(handle string, at time.Time, text string) (Reminder, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	r := Reminder{ID: newID(), Handle: handle, At: at, Text: text}
+	st.s.Reminders = append(st.s.Reminders, r)
+	return r, st.saveLocked()
+}
+
+// PendingReminders returns unsent reminders of one user, soonest first.
+func (st *Store) PendingReminders(handle string) []Reminder {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out []Reminder
+	for _, r := range st.s.Reminders {
+		if r.Handle == handle && !r.Sent {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b Reminder) int { return a.At.Compare(b.At) })
+	return out
+}
+
+func (st *Store) CancelReminder(handle, id string) (bool, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i := slices.IndexFunc(st.s.Reminders, func(r Reminder) bool { return r.ID == id && r.Handle == handle && !r.Sent })
+	if i < 0 {
+		return false, nil
+	}
+	st.s.Reminders = slices.Delete(st.s.Reminders, i, i+1)
+	return true, st.saveLocked()
+}
+
+// DueReminders returns reminders whose time has come and that are not yet sent.
+func (st *Store) DueReminders(now time.Time) []Reminder {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out []Reminder
+	for _, r := range st.s.Reminders {
+		if !r.Sent && !r.At.After(now) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// MarkSent flags a reminder as delivered and prunes old delivered ones.
+func (st *Store) MarkSent(id string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	st.s.Reminders = slices.DeleteFunc(st.s.Reminders, func(r Reminder) bool { return r.Sent && r.At.Before(cutoff) })
+	for i := range st.s.Reminders {
+		if st.s.Reminders[i].ID == id {
+			st.s.Reminders[i].Sent = true
+		}
+	}
+	return st.saveLocked()
+}
+
+func newID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}

@@ -1,0 +1,238 @@
+// Package config loads Ziz settings from the environment and an optional .env file.
+package config
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // Asia/Almaty works even on minimal servers without tzdata
+)
+
+const (
+	ProviderAnthropic = "anthropic"
+	ProviderOpenAI    = "openai"
+
+	ChannelTelegram = "telegram"
+	ChannelIMessage = "imessage"
+	ChannelWhatsApp = "whatsapp" // plugin, built from the whatsapp/ module
+)
+
+type Config struct {
+	Provider       string // anthropic | openai
+	APIKey         string // key of the chosen provider
+	Model          string
+	Reasoning      string          // OpenAI reasoning effort: none | low | medium | high
+	Channels       []string        // telegram and/or imessage
+	TelegramToken  string          // from @BotFather
+	AllowedHandles map[string]bool // empty = everyone may talk to Ziz
+	ChatDB         string
+	DataDir        string
+	HTTPAddr       string
+	PollInterval   time.Duration
+	Location       *time.Location
+	DefaultCity    int // kino.kz city id: 1 = Астана, 2 = Алматы
+}
+
+// Load reads .env (if present) and then the process environment.
+// Real environment variables win over values from .env.
+func Load(envFile string) (*Config, error) {
+	if err := loadDotEnv(envFile); err != nil {
+		return nil, fmt.Errorf("read %s: %w", envFile, err)
+	}
+
+	home, _ := os.UserHomeDir()
+	c := &Config{
+		ChatDB:    get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
+		DataDir:   get("ZIZ_DATA_DIR", "data"),
+		HTTPAddr:  get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
+		Reasoning: get("ZIZ_REASONING", "low"),
+	}
+	if c.Reasoning == "off" {
+		c.Reasoning = ""
+	}
+
+	anthropicKey, err := resolveSecret(os.Getenv("ANTHROPIC_API_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("ANTHROPIC_API_KEY: %w", err)
+	}
+	openaiKey, err := resolveSecret(os.Getenv("OPENAI_API_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("OPENAI_API_KEY: %w", err)
+	}
+	if c.TelegramToken, err = resolveSecret(os.Getenv("TELEGRAM_BOT_TOKEN")); err != nil {
+		return nil, fmt.Errorf("TELEGRAM_BOT_TOKEN: %w", err)
+	}
+
+	// Provider: explicit ZIZ_PROVIDER, otherwise whichever key is present (Anthropic first).
+	c.Provider = strings.ToLower(get("ZIZ_PROVIDER", ""))
+	if c.Provider == "" {
+		c.Provider = ProviderAnthropic
+		if anthropicKey == "" && openaiKey != "" {
+			c.Provider = ProviderOpenAI
+		}
+	}
+	switch c.Provider {
+	case ProviderAnthropic:
+		c.APIKey, c.Model = anthropicKey, get("ZIZ_MODEL", "claude-sonnet-5-5")
+	case ProviderOpenAI:
+		c.APIKey, c.Model = openaiKey, get("ZIZ_MODEL", "gpt-6-luna")
+	default:
+		return nil, fmt.Errorf("ZIZ_PROVIDER must be %q or %q", ProviderAnthropic, ProviderOpenAI)
+	}
+	if c.APIKey == "" {
+		return nil, errors.New("no API key: set OPENAI_API_KEY or ANTHROPIC_API_KEY in .env")
+	}
+
+	// Channels: ZIZ_CHANNEL=telegram | imessage | whatsapp, or several joined with commas.
+	// Default: Telegram if a bot token is set, otherwise iMessage.
+	def := ChannelIMessage
+	if c.TelegramToken != "" {
+		def = ChannelTelegram
+	}
+	for ch := range strings.SplitSeq(strings.ToLower(get("ZIZ_CHANNEL", def)), ",") {
+		switch ch = strings.TrimSpace(ch); ch {
+		case ChannelTelegram, ChannelIMessage, ChannelWhatsApp:
+			if !slices.Contains(c.Channels, ch) {
+				c.Channels = append(c.Channels, ch)
+			}
+		case "":
+		default:
+			return nil, fmt.Errorf("ZIZ_CHANNEL: unknown channel %q (telegram | imessage | whatsapp)", ch)
+		}
+	}
+	if c.Has(ChannelTelegram) && c.TelegramToken == "" {
+		return nil, errors.New("ZIZ_CHANNEL includes telegram but TELEGRAM_BOT_TOKEN is empty (get one from @BotFather)")
+	}
+
+	if c.PollInterval, err = time.ParseDuration(get("ZIZ_POLL_INTERVAL", "1s")); err != nil {
+		return nil, fmt.Errorf("ZIZ_POLL_INTERVAL: %w", err)
+	}
+	if c.Location, err = time.LoadLocation(get("ZIZ_TZ", "Asia/Almaty")); err != nil {
+		return nil, fmt.Errorf("ZIZ_TZ: %w", err)
+	}
+	if c.DefaultCity, err = strconv.Atoi(get("ZIZ_DEFAULT_CITY", "1")); err != nil {
+		return nil, fmt.Errorf("ZIZ_DEFAULT_CITY: %w", err)
+	}
+
+	c.AllowedHandles = map[string]bool{}
+	for h := range strings.SplitSeq(os.Getenv("ZIZ_ALLOWED_HANDLES"), ",") {
+		if h = NormalizeHandle(h); h != "" {
+			c.AllowedHandles[h] = true
+		}
+	}
+	return c, nil
+}
+
+// Has reports whether a channel is enabled.
+func (c *Config) Has(channel string) bool { return slices.Contains(c.Channels, channel) }
+
+// resolveSecret returns the value as is, or reads it from the macOS Keychain
+// when written as "keychain:<service>/<account>" — so keys never sit in .env
+// in plain text. macOS asks once whether ziz may read the item.
+func resolveSecret(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	ref, ok := strings.CutPrefix(v, "keychain:")
+	if !ok {
+		return v, nil
+	}
+	service, account, ok := strings.Cut(ref, "/")
+	if !ok || service == "" || account == "" {
+		return "", fmt.Errorf("expected keychain:<service>/<account>, got %q", v)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second) // time to click "Allow"
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account, "-w").Output()
+	if err != nil {
+		return "", fmt.Errorf("read Keychain item %s/%s: %w", service, account, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Allowed reports whether any of the sender's identities is on the allow-list.
+// For Telegram pass both "tg:<chat id>" and "@username".
+func (c *Config) Allowed(identities ...string) bool {
+	if len(c.AllowedHandles) == 0 {
+		return true
+	}
+	for _, id := range identities {
+		if id != "" && c.AllowedHandles[NormalizeHandle(id)] {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeHandle canonicalises a sender id:
+//
+//	"+7 (771) 306-16-16", "87713061616" → "+77713061616"
+//	"Ziz.Bot@iCloud.com"                 → "ziz.bot@icloud.com"
+//	"@Rauan"                             → "@rauan"   (Telegram username)
+//	"tg:123456"                          → "tg:123456" (Telegram chat id)
+//	"wa:7701…@s.whatsapp.net"            → unchanged   (WhatsApp chat)
+func NormalizeHandle(h string) string {
+	h = strings.TrimSpace(h)
+	if h == "" || strings.HasPrefix(h, "tg:") || strings.HasPrefix(h, "wa:") {
+		return h
+	}
+	if strings.Contains(h, "@") {
+		return strings.ToLower(h)
+	}
+	var b strings.Builder
+	for _, r := range h {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	d := b.String()
+	if d == "" {
+		return ""
+	}
+	if len(d) == 11 && d[0] == '8' { // local Kazakh format
+		d = "7" + d[1:]
+	}
+	return "+" + d
+}
+
+func get(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func loadDotEnv(path string) error {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if _, set := os.LookupEnv(k); !set {
+			os.Setenv(k, v)
+		}
+	}
+	return sc.Err()
+}

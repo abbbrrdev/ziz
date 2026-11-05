@@ -1,0 +1,209 @@
+// Package imessage connects Ziz to Apple Messages on this Mac:
+// it reads incoming messages from ~/Library/Messages/chat.db (read-only,
+// via the system sqlite3) and sends replies through AppleScript.
+//
+// Requirements on the Mac:
+//   - Messages signed in with Ziz's own Apple ID;
+//   - Full Disk Access for the app that runs ziz (Terminal / iTerm / the binary);
+//   - Automation permission "control Messages" (macOS asks on the first send).
+package imessage
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"iter"
+	"log/slog"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// Message is one incoming iMessage/SMS from a 1:1 chat.
+type Message struct {
+	RowID   int64
+	GUID    string
+	Handle  string // phone number or email of the sender
+	Text    string
+	Service string // "iMessage" | "SMS" | "RCS"
+	At      time.Time
+}
+
+type Bridge struct {
+	DBPath string
+	Log    *slog.Logger
+}
+
+// appleEpoch is 2001-01-01, the zero point of chat.db timestamps.
+var appleEpoch = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// Check verifies that chat.db is readable and AppleScript is available.
+func (b *Bridge) Check(ctx context.Context) error {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		return errors.New("sqlite3 not found (it ships with macOS — are you on a Mac?)")
+	}
+	if _, err := exec.LookPath("osascript"); err != nil {
+		return errors.New("osascript not found (iMessage works only on macOS)")
+	}
+	if _, err := b.MaxRowID(ctx); err != nil {
+		return fmt.Errorf("cannot read %s — give Full Disk Access to the app running ziz "+
+			"(System Settings → Privacy & Security → Full Disk Access): %w", b.DBPath, err)
+	}
+	return nil
+}
+
+// MaxRowID returns the newest message ROWID (used to skip history on first start).
+func (b *Bridge) MaxRowID(ctx context.Context) (int64, error) {
+	var rows []struct {
+		Max *int64 `json:"m"`
+	}
+	if err := b.query(ctx, "SELECT MAX(ROWID) AS m FROM message;", &rows); err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 || rows[0].Max == nil {
+		return 0, nil
+	}
+	return *rows[0].Max, nil
+}
+
+// Poll yields new incoming messages after cursor, every interval, until ctx ends.
+// The caller saves msg.RowID as the new cursor after handling each message.
+func (b *Bridge) Poll(ctx context.Context, cursor int64, interval time.Duration) iter.Seq[Message] {
+	return func(yield func(Message) bool) {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			msgs, err := b.since(ctx, cursor)
+			if err != nil && ctx.Err() == nil {
+				b.Log.Warn("imessage: poll failed", "err", err)
+			}
+			for _, m := range msgs {
+				cursor = max(cursor, m.RowID)
+				if !yield(m) {
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}
+}
+
+func (b *Bridge) since(ctx context.Context, cursor int64) ([]Message, error) {
+	// Only incoming messages from 1:1 chats (style 45); group chats (43) are skipped for now.
+	q := fmt.Sprintf(`
+SELECT m.ROWID AS id, m.guid AS guid, h.id AS handle, m.text AS text,
+       hex(m.attributedBody) AS body, m.service AS service, m.date AS date
+FROM message m
+JOIN handle h ON h.ROWID = m.handle_id
+LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+LEFT JOIN chat c ON c.ROWID = cmj.chat_id
+WHERE m.ROWID > %d AND m.is_from_me = 0 AND m.item_type = 0
+  AND m.associated_message_type = 0 AND COALESCE(c.style, 45) = 45
+ORDER BY m.ROWID LIMIT 50;`, cursor)
+
+	var rows []struct {
+		ID      int64   `json:"id"`
+		GUID    string  `json:"guid"`
+		Handle  string  `json:"handle"`
+		Text    *string `json:"text"`
+		Body    string  `json:"body"`
+		Service string  `json:"service"`
+		Date    int64   `json:"date"`
+	}
+	if err := b.query(ctx, q, &rows); err != nil {
+		return nil, err
+	}
+
+	out := make([]Message, 0, len(rows))
+	for _, r := range rows {
+		text := ""
+		if r.Text != nil {
+			text = *r.Text
+		}
+		if strings.TrimSpace(text) == "" && r.Body != "" {
+			if raw, err := hex.DecodeString(r.Body); err == nil {
+				text = decodeAttributedBody(raw)
+			}
+		}
+		text = strings.TrimSpace(strings.ReplaceAll(text, "￼", "")) // drop attachment placeholders
+		out = append(out, Message{
+			RowID: r.ID, GUID: r.GUID, Handle: r.Handle, Text: text,
+			Service: r.Service, At: appleTime(r.Date),
+		})
+	}
+	return out, nil
+}
+
+func appleTime(v int64) time.Time {
+	if v > 1e12 { // nanoseconds since macOS High Sierra
+		return appleEpoch.Add(time.Duration(v))
+	}
+	return appleEpoch.Add(time.Duration(v) * time.Second)
+}
+
+func (b *Bridge) query(ctx context.Context, q string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// -readonly: we never write to Messages' database.
+	cmd := exec.CommandContext(ctx, "sqlite3", "-json", "-readonly", b.DBPath, q)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sqlite3: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if len(bytes.TrimSpace(stdout.Bytes())) == 0 {
+		return nil // no rows
+	}
+	return json.Unmarshal(stdout.Bytes(), out)
+}
+
+// sendScript receives the recipient and the text as argv, so nothing in the
+// message can break out of the AppleScript string.
+const sendScript = `on run argv
+	set recipient to item 1 of argv
+	set body to item 2 of argv
+	tell application "Messages"
+		set svc to 1st account whose service type = iMessage
+		send body to participant recipient of svc
+	end tell
+end run`
+
+const sendFileScript = `on run argv
+	set recipient to item 1 of argv
+	set f to POSIX file (item 2 of argv)
+	tell application "Messages"
+		set svc to 1st account whose service type = iMessage
+		send f to participant recipient of svc
+	end tell
+end run`
+
+// Send delivers a text message to a phone number or Apple ID email.
+func (b *Bridge) Send(ctx context.Context, to, text string) error {
+	return osascript(ctx, sendScript, to, text)
+}
+
+// SendFile delivers a file (e.g. a ticket .pkpass or QR image) by absolute path.
+func (b *Bridge) SendFile(ctx context.Context, to, path string) error {
+	return osascript(ctx, sendFileScript, to, path)
+}
+
+func osascript(ctx context.Context, script string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	// The script comes from stdin ("-"), so every following argument — even a
+	// text starting with "-" — is passed to `on run argv`, never parsed as a flag.
+	cmd := exec.CommandContext(ctx, "osascript", append([]string{"-"}, args...)...)
+	cmd.Stdin = strings.NewReader(script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("osascript: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}

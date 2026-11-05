@@ -1,0 +1,58 @@
+package imessage
+
+import (
+	"context"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// Builds a chat.db with the columns Ziz reads (same names/types as macOS) and checks the poller.
+func TestPollFakeChatDB(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	db := filepath.Join(t.TempDir(), "chat.db")
+	body := hex.EncodeToString(archive("из attributedBody"))
+	schema := `
+CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
+CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, style INTEGER);
+CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER,
+  service TEXT, date INTEGER, is_from_me INTEGER, item_type INTEGER, associated_message_type INTEGER);
+CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+INSERT INTO handle VALUES (1,'+77713061616');
+INSERT INTO chat VALUES (1,45),(2,43);
+INSERT INTO message VALUES
+ (1,'g1','старое',NULL,1,'iMessage',784000000000000000,0,0,0),
+ (2,'g2','хочу в кино',NULL,1,'iMessage',784000000000000000,0,0,0),
+ (3,'g3',NULL,X'` + body + `',1,'iMessage',784000000000000000,0,0,0),
+ (4,'g4','мой ответ',NULL,1,'iMessage',784000000000000000,1,0,0),
+ (5,'g5','❤️ tapback',NULL,1,'iMessage',784000000000000000,0,0,2000),
+ (6,'g6','групповой',NULL,1,'iMessage',784000000000000000,0,0,0);
+INSERT INTO chat_message_join VALUES (1,1),(1,2),(1,3),(1,4),(1,5),(2,6);`
+	if out, err := exec.Command("sqlite3", db, schema).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+
+	b := &Bridge{DBPath: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if max, err := b.MaxRowID(context.Background()); err != nil || max != 6 {
+		t.Fatalf("max=%d err=%v", max, err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range b.Poll(ctx, 1, 50*time.Millisecond) {
+		got = append(got, m)
+		if len(got) == 2 {
+			break
+		}
+	}
+	if len(got) != 2 || got[0].Text != "хочу в кино" || got[1].Text != "из attributedBody" || got[1].Handle != "+77713061616" {
+		t.Fatalf("got %+v", got)
+	}
+}

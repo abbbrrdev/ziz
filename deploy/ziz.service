@@ -1,0 +1,23 @@
+[Unit]
+Description=Ziz — AI friend in Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ziz
+Group=ziz
+WorkingDirectory=/opt/ziz
+ExecStart=/opt/ziz/bin/ziz serve
+Restart=always
+RestartSec=5
+
+# Hardening: Ziz only needs the network and its own data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/ziz/data
+
+[Install]
+WantedBy=multi-user.target
