@@ -3,15 +3,21 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/weather"
 )
 
 // scriptedLLM returns canned responses and records requests.
@@ -33,8 +39,37 @@ func newTestAgent(t *testing.T, llm LLM) (*Agent, *store.Store) {
 		t.Fatal(err)
 	}
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	a := New(llm, kino.New(), st, loc, 1, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a := New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	a.now = func() time.Time { return time.Date(2026, 11, 3, 21, 0, 0, 0, loc) }
+	return a, st
+}
+
+// newTestAgentWithData is like newTestAgent but points weather and rates at
+// httptest doubles returning fixed facts, for tests that exercise those tools.
+func newTestAgentWithData(t *testing.T, llm LLM) (*Agent, *store.Store) {
+	a, st := newTestAgent(t, llm)
+
+	wsrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/forecast":
+			w.Write([]byte(`{"daily":{"temperature_2m_max":[6.9],"temperature_2m_min":[-2.3],"precipitation_sum":[0.0],"windspeed_10m_max":[15.6]}}`))
+		case "/air-quality":
+			w.Write([]byte(`{"current":{"pm2_5":7.3,"european_aqi":25}}`))
+		}
+	}))
+	t.Cleanup(wsrv.Close)
+	a.weather = &weather.Client{HTTP: wsrv.Client(), ForecastURL: wsrv.URL + "/forecast", AirQualityURL: wsrv.URL + "/air-quality"}
+
+	rsrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`<rss><channel>
+			<item><title>USD</title><description>452.91</description><quant>1</quant><change>-0.35</change></item>
+			<item><title>EUR</title><description>509.43</description><quant>1</quant><change>+2.73</change></item>
+			<item><title>RUB</title><description>5.53</description><quant>1</quant><change>-0.05</change></item>
+		</channel></rss>`))
+	}))
+	t.Cleanup(rsrv.Close)
+	a.rates = &rates.Client{HTTP: rsrv.Client(), FeedURL: rsrv.URL}
+
 	return a, st
 }
 
@@ -119,5 +154,238 @@ func TestHistoryAlternates(t *testing.T) {
 	m := historyMessages(h)
 	if len(m) != 2 || m[0].Content[0].Text != "a\nb" || m[1].Content[0].Text != "c\n⏰" {
 		t.Fatalf("%+v", m)
+	}
+}
+
+func TestCityUnknownThenLearned(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{
+			{Type: "tool_use", ID: "c1", Name: "set_city", Input: json.RawMessage(`{"city":"Шымкенте"}`)},
+		}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Понял, ты в Шымкенте"}}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}},
+	}}
+	a, st := newTestAgent(t, llm)
+	if _, err := a.Handle(context.Background(), "wa:1", "я в шымкенте"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(llm.reqs[0].System[0].Text, "НЕИЗВЕСТЕН") {
+		t.Fatal("new user: prompt must say the city is unknown")
+	}
+	if u := st.User("wa:1", 0); u.City != 18 {
+		t.Fatalf("city = %d, want 18 (Шымкент)", u.City)
+	}
+	if _, err := a.Handle(context.Background(), "wa:1", "что в кино?"); err != nil {
+		t.Fatal(err)
+	}
+	if sys := llm.reqs[2].System[0].Text; !strings.Contains(sys, "Шымкент (запомнен)") {
+		t.Fatalf("prompt must carry the learned city:\n%s", sys)
+	}
+}
+
+func TestGetWeatherTool(t *testing.T) {
+	a, _ := newTestAgentWithData(t, nil)
+	tc := toolCtx{handle: "u", city: 1, now: a.now()}
+	out, err := runGetWeather(context.Background(), a, tc, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := out.(map[string]any)
+	if m["city"] != "Астана" || m["temp_max_c"] != 6.9 || m["pm2_5"] != 7.3 || m["european_aqi"] != 25 {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestGetWeatherToolUnknownCity(t *testing.T) {
+	a, _ := newTestAgentWithData(t, nil)
+	tc := toolCtx{handle: "u", city: 1, now: a.now()}
+	if _, err := runGetWeather(context.Background(), a, tc, json.RawMessage(`{"city":"Москва"}`)); err == nil {
+		t.Fatal("expected error for a city not on kino.kz")
+	}
+}
+
+func TestGetRatesTool(t *testing.T) {
+	a, _ := newTestAgentWithData(t, nil)
+	tool := a.toolIndex["get_rates"]
+	out, err := tool.run(context.Background(), a, toolCtx{}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := out.(map[string]rates.Rate)
+	if rs["USD"].KZT != 452.91 || rs["EUR"].Change != 2.73 {
+		t.Fatalf("%+v", rs)
+	}
+}
+
+func TestSetBriefingTool(t *testing.T) {
+	a, st := newTestAgentWithData(t, nil)
+	tool := a.toolIndex["set_briefing"]
+	tc := toolCtx{handle: "u1"}
+
+	if _, err := tool.run(context.Background(), a, tc, json.RawMessage(`{"time":"08:00"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if u := st.User("u1", 0); u.BriefingTime != "08:00" {
+		t.Fatalf("briefing time = %q", u.BriefingTime)
+	}
+
+	if _, err := tool.run(context.Background(), a, tc, json.RawMessage(`{"time":"off"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if u := st.User("u1", 0); u.BriefingTime != "" {
+		t.Fatalf("briefing should be off, got %q", u.BriefingTime)
+	}
+}
+
+func TestBriefingOfferedTool(t *testing.T) {
+	a, st := newTestAgentWithData(t, nil)
+	tool := a.toolIndex["briefing_offered"]
+	if _, err := tool.run(context.Background(), a, toolCtx{handle: "u1"}, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if u := st.User("u1", 0); !u.BriefingOffered {
+		t.Fatal("should be marked offered")
+	}
+}
+
+func TestBriefingComposesFromFactsAndTodaysReminders(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Утро! В Астане +6, воздух чистый. Доллар чуть просел. В 10 у тебя пара."}}},
+	}}
+	a, st := newTestAgentWithData(t, llm)
+	if err := st.SetCity("u1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReminder("u1", a.now(), "в 10 у тебя пара"); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := a.Briefing(context.Background(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "Утро! В Астане +6, воздух чистый. Доллар чуть просел. В 10 у тебя пара." {
+		t.Fatalf("%q", text)
+	}
+
+	prompt := llm.reqs[0].Messages[0].Content[0].Text
+	for _, want := range []string{"Астана", "PM2.5", "USD", "EUR", "RUB", "Напоминания на сегодня"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestSystemPromptOffersBriefingOnce(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}},
+	}}
+	a, st := newTestAgent(t, llm)
+	if _, err := a.Handle(context.Background(), "u1", "привет"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(llm.reqs[0].System[0].Text, "briefing_offered") {
+		t.Fatal("prompt should nudge Ziz to offer the briefing once")
+	}
+
+	if err := st.MarkBriefingOffered("u1"); err != nil {
+		t.Fatal(err)
+	}
+	llm.resps = []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}}}
+	if _, err := a.Handle(context.Background(), "u1", "ещё раз"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(llm.reqs[1].System[0].Text, "briefing_offered") {
+		t.Fatal("must not nudge again once already offered")
+	}
+
+	if err := st.SetBriefingTime("u1", "08:00"); err != nil {
+		t.Fatal(err)
+	}
+	llm.resps = []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}}}
+	if _, err := a.Handle(context.Background(), "u1", "ещё раз"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(llm.reqs[2].System[0].Text, "Утренний брифинг включён на 08:00") {
+		t.Fatalf("prompt should state the briefing is on:\n%s", llm.reqs[2].System[0].Text)
+	}
+}
+
+// fakeMCPServer is a minimal MCP server for agent-level wiring tests.
+func fakeMCPServer(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     *int64          `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatal(err)
+		}
+		if req.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any
+		switch req.Method {
+		case "initialize":
+			result = map[string]any{}
+		case "tools/list":
+			result = map[string]any{"tools": []mcp.Tool{
+				{Name: "web_search", Description: "search the web", InputSchema: json.RawMessage(`{"type":"object","properties":{"search_queries":{"type":"array"}}}`)},
+			}}
+		case "tools/call":
+			result = map[string]any{"content": []map[string]string{{"type": "text", "text": `{"results":["Chaplin MEGA: 10:00-23:00"]}`}}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":%s}`, *req.ID, mustJSON(t, result))
+	}))
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestMCPToolIsPrefixedAndDispatched(t *testing.T) {
+	srv := fakeMCPServer(t)
+	defer srv.Close()
+	cli, tools, err := mcp.Connect(context.Background(), "search", srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{
+			{Type: "tool_use", ID: "t1", Name: "search__web_search", Input: json.RawMessage(`{"objective":"часы работы кинотеатра","search_queries":["Chaplin MEGA часы работы"]}`)},
+		}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Chaplin MEGA работает с 10 до 23"}}},
+	}}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	a := New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		[]MCPServer{{Name: "search", Client: cli, Tools: tools}})
+
+	if _, ok := a.toolIndex["search__web_search"]; !ok {
+		t.Fatalf("expected a prefixed tool, got %v", a.toolDefs)
+	}
+
+	replies, err := a.Handle(context.Background(), "u1", "когда открывается Chaplin MEGA?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replies) != 1 || replies[0] != "Chaplin MEGA работает с 10 до 23" {
+		t.Fatalf("replies: %q", replies)
+	}
+
+	result := llm.reqs[1].Messages[len(llm.reqs[1].Messages)-1].Content[0]
+	if result.IsError || !strings.Contains(result.Content, "Chaplin MEGA: 10:00-23:00") {
+		t.Fatalf("tool result not passed through: %+v", result)
 	}
 }

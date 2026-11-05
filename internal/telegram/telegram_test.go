@@ -76,6 +76,87 @@ func TestPollAndSend(t *testing.T) {
 	}
 }
 
+func TestPollParsesVoiceAndAudio(t *testing.T) {
+	now := time.Now().Unix()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		calls++
+		if calls > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"message":{"date":` + itoa(now) + `,"voice":{"file_id":"v1","mime_type":"audio/ogg","duration":7},"chat":{"id":1,"type":"private"},"from":{"id":1}}},
+			{"update_id":2,"message":{"date":` + itoa(now) + `,"audio":{"file_id":"a1","mime_type":"audio/mpeg","duration":200},"chat":{"id":2,"type":"private"},"from":{"id":2}}}
+		]}`))
+	}))
+	defer srv.Close()
+
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-10*time.Minute)) {
+		got = append(got, m)
+		if len(got) == 2 {
+			break
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d messages, want 2: %+v", len(got), got)
+	}
+	v, a := got[0], got[1]
+	if v.Voice == nil || v.Voice.FileID != "v1" || v.Voice.MIME != "audio/ogg" || v.Voice.Duration != 7*time.Second {
+		t.Fatalf("voice: %+v", v.Voice)
+	}
+	if a.Voice == nil || a.Voice.FileID != "a1" || a.Voice.MIME != "audio/mpeg" || a.Voice.Duration != 200*time.Second {
+		t.Fatalf("audio: %+v", a.Voice)
+	}
+}
+
+func TestDownloadFile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getFile"):
+			w.Write([]byte(`{"ok":true,"result":{"file_id":"v1","file_unique_id":"u1","file_size":9,"file_path":"voice/file_0.oga"}}`))
+		case strings.Contains(r.URL.Path, "/file/botTOKEN/voice/file_0.oga"):
+			w.Write([]byte("oggbytes!"))
+		default:
+			t.Fatalf("unexpected request: %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	data, err := c.DownloadFile(context.Background(), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "oggbytes!" {
+		t.Fatalf("data = %q", data)
+	}
+}
+
+func TestDownloadFileNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: file not found"}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	if _, err := c.DownloadFile(context.Background(), "missing"); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
 func TestAPIError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)

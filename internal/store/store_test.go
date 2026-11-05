@@ -1,0 +1,80 @@
+package store
+
+import (
+	"testing"
+	"time"
+)
+
+func TestBriefingTimeAndDue(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+
+	if err := st.SetBriefingTime("u1", "08:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBriefingTime("u2", "not-a-time"); err == nil {
+		t.Fatal("expected error for bad time")
+	}
+
+	before := time.Date(2026, 11, 5, 7, 59, 0, 0, loc)
+	if due := st.DueBriefings(before); len(due) != 0 {
+		t.Fatalf("not due yet: %+v", due)
+	}
+
+	after := time.Date(2026, 11, 5, 8, 5, 0, 0, loc)
+	due := st.DueBriefings(after)
+	if len(due) != 1 || due[0].Handle != "u1" {
+		t.Fatalf("due: %+v", due)
+	}
+	if due[0].Late < 4*time.Minute || due[0].Late > 6*time.Minute {
+		t.Fatalf("late = %v, want ~5m", due[0].Late)
+	}
+
+	if err := st.MarkBriefingSent("u1", after.Format(time.DateOnly)); err != nil {
+		t.Fatal(err)
+	}
+	if due := st.DueBriefings(after); len(due) != 0 {
+		t.Fatalf("already sent today: %+v", due)
+	}
+	// Next day it's due again.
+	tomorrow := after.AddDate(0, 0, 1)
+	if due := st.DueBriefings(tomorrow); len(due) != 1 {
+		t.Fatalf("due next day: %+v", due)
+	}
+}
+
+func TestSetBriefingOff(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBriefingTime("u1", "08:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBriefingTime("u1", ""); err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	if due := st.DueBriefings(time.Date(2026, 11, 5, 9, 0, 0, 0, loc)); len(due) != 0 {
+		t.Fatalf("turned off, must not be due: %+v", due)
+	}
+}
+
+func TestBriefingOffered(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := st.User("u1", 0); u.BriefingOffered {
+		t.Fatal("should start false")
+	}
+	if err := st.MarkBriefingOffered("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if u := st.User("u1", 0); !u.BriefingOffered {
+		t.Fatal("should be marked offered")
+	}
+}

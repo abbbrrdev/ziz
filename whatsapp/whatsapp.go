@@ -147,20 +147,7 @@ func (c *channel) onMessage(h app.Host, e *events.Message) {
 	if time.Since(info.Timestamp) > 10*time.Minute { // backlog synced after reconnect
 		return
 	}
-	text := e.Message.GetConversation()
-	if text == "" {
-		text = e.Message.GetExtendedTextMessage().GetText()
-	}
-	if strings.TrimSpace(text) == "" {
-		return // voice, photos, stickers — later
-	}
-
-	c.mu.Lock()
-	cli := c.client
-	c.mu.Unlock()
-	if cli != nil {
-		_ = cli.MarkRead(context.Background(), []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender)
-	}
+	handle := prefix + info.Chat.ToNonAD().String()
 
 	// The phone number is used for the allow-list; with WhatsApp's new LID
 	// addressing it may arrive in SenderAlt instead of Sender.
@@ -170,7 +157,65 @@ func (c *channel) onMessage(h app.Host, e *events.Message) {
 			ids = append(ids, "+"+j.User)
 		}
 	}
-	h.Incoming(prefix+info.Chat.ToNonAD().String(), text, ids...)
+
+	c.markRead(info)
+
+	// A shared location: Ziz keeps only the nearest city.
+	if loc := e.Message.GetLocationMessage(); loc != nil {
+		h.IncomingLocation(handle, loc.GetDegreesLatitude(), loc.GetDegreesLongitude(), ids...)
+		return
+	}
+	if loc := e.Message.GetLiveLocationMessage(); loc != nil {
+		h.IncomingLocation(handle, loc.GetDegreesLatitude(), loc.GetDegreesLongitude(), ids...)
+		return
+	}
+
+	if audio := e.Message.GetAudioMessage(); audio != nil {
+		c.onAudio(h, handle, audio, ids)
+		return
+	}
+
+	text := e.Message.GetConversation()
+	if text == "" {
+		text = e.Message.GetExtendedTextMessage().GetText()
+	}
+	if strings.TrimSpace(text) == "" {
+		return // photos, stickers — later
+	}
+	h.Incoming(handle, text, ids...)
+}
+
+// onAudio handles a voice note or audio file: too long gets a friendly
+// "shorter please" reply without downloading; otherwise it's downloaded
+// in-memory and handed to Ziz for transcription.
+func (c *channel) onAudio(h app.Host, handle string, audio *waE2E.AudioMessage, ids []string) {
+	if d := time.Duration(audio.GetSeconds()) * time.Second; d > app.MaxVoiceDuration {
+		h.Incoming(handle, "[Я отправил голосовое длиннее 3 минут. Вежливо попроси прислать покороче или написать текстом.]", ids...)
+		return
+	}
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil {
+		return
+	}
+	data, err := cli.Download(context.Background(), audio)
+	if err != nil {
+		h.Log().Error("whatsapp: download voice", "err", err)
+		h.Incoming(handle, "[Я отправил голосовое, но скачать не получилось — технический сбой. "+
+			"Вежливо попроси прислать ещё раз или написать текстом.]", ids...)
+		return
+	}
+	h.IncomingVoice(handle, data, audio.GetMimetype(), ids...)
+}
+
+func (c *channel) markRead(info types.MessageInfo) {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli != nil {
+		_ = cli.MarkRead(context.Background(), []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender)
+	}
 }
 
 func (c *channel) jid(to string) (*whatsmeow.Client, types.JID, error) {

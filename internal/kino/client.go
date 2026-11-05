@@ -166,6 +166,123 @@ func (c *Client) Sessions(ctx context.Context, city, movieID int, date time.Time
 	return out, nil
 }
 
+// Event is a concert, play, standup show, match, tour, exhibition, etc. —
+// anything kino.kz sells besides movies.
+type Event struct {
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	Category     string `json:"category"`      // Russian, e.g. "Концерт"
+	CategorySlug string `json:"category_slug"` // for EventSessions' buy_url, e.g. "concert"
+	Venue        string `json:"venue,omitempty"`
+	City         string `json:"city,omitempty"`
+	Age          int    `json:"age"`
+	PriceFromKZT int    `json:"price_from_kzt,omitempty"`
+	NextDate     string `json:"next_date,omitempty"` // YYYY-MM-DD, soonest known session
+	PreSale      bool   `json:"pre_sale,omitempty"`
+}
+
+// EventSession is one showtime of an Event: date/time, price "from" and the
+// link to buy tickets.
+type EventSession struct {
+	Date      string `json:"date"` // YYYY-MM-DD
+	Time      string `json:"time"` // "19:00"
+	Lang      string `json:"lang,omitempty"`
+	PriceFrom int    `json:"price_from_kzt"`
+	Seats     int    `json:"available_seats,omitempty"`
+	BuyURL    string `json:"buy_url"`
+}
+
+// Events lists events of one category showing in the city between from and
+// to (inclusive dates). category is kino.kz's event_type_id (see Categories).
+//
+// The API's own per-event "event_type_name" is actually a venue sub-brand
+// (e.g. "Punch Club" for a standup club), not the category — so Category
+// and CategorySlug come from the category we asked for, not from the response.
+func (c *Client) Events(ctx context.Context, city, category int, from, to time.Time) ([]Event, error) {
+	cat, _ := CategoryByID(category)
+	in := map[string]any{
+		"startDate": from.Format(time.DateOnly), "endDate": to.Format(time.DateOnly),
+		"eventTypeId": category, "lang": nil,
+	}
+	var raw []struct {
+		ID              int    `json:"id"`
+		Name            string `json:"name"`
+		PartnerName     string `json:"partner_name"`
+		PartnerCityName string `json:"partner_city_name"`
+		AgeRestriction  int    `json:"age_restriction"`
+		PriceFrom       int    `json:"price_from"`
+		NextSessionDate string `json:"next_session_date"`
+		IsPresale       bool   `json:"is_presale"`
+	}
+	if err := c.call(ctx, "events.findEvents", city, in, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Event, 0, len(raw))
+	for _, e := range raw {
+		ev := Event{
+			ID: e.ID, Name: e.Name, Category: cat.Name, CategorySlug: cat.Slug, Venue: e.PartnerName,
+			City: e.PartnerCityName, Age: e.AgeRestriction, PriceFromKZT: e.PriceFrom, PreSale: e.IsPresale,
+		}
+		if len(e.NextSessionDate) >= 10 {
+			ev.NextDate = e.NextSessionDate[:10]
+		}
+		out = append(out, ev)
+	}
+	slices.SortStableFunc(out, func(a, b Event) int { return cmp.Compare(a.NextDate, b.NextDate) })
+	return out, nil
+}
+
+// EventSessions lists an event's showtimes, soonest first. categorySlug
+// comes from the Event (Events' result) and is only used to build buy_url.
+func (c *Client) EventSessions(ctx context.Context, city, eventID int, categorySlug string) ([]EventSession, error) {
+	in := map[string]any{"id": eventID}
+	var raw []struct {
+		EventDate           string `json:"event_date"`
+		EventTime           string `json:"event_time"`
+		LangName            string `json:"lang_name"`
+		PriceFrom           int    `json:"price_from"`
+		SessionID           int    `json:"session_id"`
+		AvailableSeatsCount int    `json:"available_seats_count"`
+	}
+	if err := c.call(ctx, "events.getSessions", city, in, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]EventSession, 0, len(raw))
+	for _, s := range raw {
+		lang := s.LangName
+		if lang == "-" {
+			lang = ""
+		}
+		out = append(out, EventSession{
+			Date: s.EventDate, Time: s.EventTime, Lang: lang,
+			PriceFrom: s.PriceFrom, Seats: s.AvailableSeatsCount,
+			BuyURL: c.eventBuyURL(categorySlug, eventID, s.SessionID),
+		})
+	}
+	slices.SortStableFunc(out, func(a, b EventSession) int { return cmp.Compare(a.Date+a.Time, b.Date+b.Time) })
+	return out, nil
+}
+
+// eventBuyURL is the seat-selection page of an event session.
+func (c *Client) eventBuyURL(categorySlug string, eventID, sessionID int) string {
+	return fmt.Sprintf("%s/ru/event/%s/%d/tickets/%d", c.BaseURL, categorySlug, eventID, sessionID)
+}
+
+// FindEvent returns events whose name contains the query (case-insensitive).
+func FindEvent(events []Event, query string) []Event {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return events
+	}
+	var out []Event
+	for _, e := range events {
+		if strings.Contains(strings.ToLower(e.Name), q) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // buyURL is the seat-selection page of a session: the user taps it,
 // picks seats and pays inside kino.kz with their saved card / Apple Pay.
 func (c *Client) buyURL(movieID, sessionID, cinemaID, city int, provider string) string {

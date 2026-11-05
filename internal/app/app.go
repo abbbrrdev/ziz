@@ -23,10 +23,14 @@ import (
 	"github.com/rauan/ziz/internal/httpapi"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
+	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/scheduler"
+	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
+	"github.com/rauan/ziz/internal/weather"
 )
 
 // Version is set at build time with -ldflags "-X github.com/rauan/ziz/internal/app.Version=…".
@@ -85,10 +89,11 @@ func newLogger() *slog.Logger {
 }
 
 type app struct {
-	cfg   *config.Config
-	log   *slog.Logger
-	store *store.Store
-	agent *agent.Agent
+	cfg    *config.Config
+	log    *slog.Logger
+	store  *store.Store
+	agent  *agent.Agent
+	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
 }
 
 func setup() (*app, error) {
@@ -101,8 +106,28 @@ func setup() (*app, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
-	ag := agent.New(newLLM(cfg), kino.New(), st, cfg.Location, cfg.DefaultCity, log)
-	return &app{cfg: cfg, log: log, store: st, agent: ag}, nil
+	mcpServers := connectMCPServers(cfg.MCPServers, log)
+	ag := agent.New(newLLM(cfg), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	return &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel)}, nil
+}
+
+// connectMCPServers connects to every configured MCP server and lists its
+// tools. A server that's unreachable is logged and skipped — Ziz runs fine
+// without it.
+func connectMCPServers(servers []config.MCPServer, log *slog.Logger) []agent.MCPServer {
+	var out []agent.MCPServer
+	for _, s := range servers {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cli, tools, err := mcp.Connect(ctx, s.Name, s.URL, s.Token)
+		cancel()
+		if err != nil {
+			log.Warn("mcp: server unavailable, continuing without it", "server", s.Name, "url", s.URL, "err", err)
+			continue
+		}
+		log.Info("mcp: connected", "server", s.Name, "tools", len(tools))
+		out = append(out, agent.MCPServer{Name: s.Name, Client: cli, Tools: tools})
+	}
+	return out
 }
 
 func newLLM(cfg *config.Config) agent.LLM {
@@ -185,6 +210,20 @@ func (r router) Typing(ctx context.Context, to string) {
 	}
 }
 
+// OfferLocation shows a one-tap "share location" button where the channel
+// supports it (Telegram). Elsewhere it does nothing.
+func (r router) OfferLocation(ctx context.Context, to string) {
+	id, ok := strings.CutPrefix(to, "tg:")
+	if !ok || r.tg == nil {
+		return
+	}
+	if chatID, err := strconv.ParseInt(id, 10, 64); err == nil {
+		_ = r.tg.AskLocation(ctx, chatID,
+			"Кстати, чтобы я подбирал всё рядом с тобой — можешь одним нажатием отправить геолокацию 👇 Запомню только город.",
+			"📍 Отправить мой город")
+	}
+}
+
 // ---------- serve ----------
 
 // host implements Host for plugins.
@@ -201,16 +240,92 @@ func (h *host) Incoming(handle, text string, identities ...string) {
 	h.a.incoming(h.d, h.r, handle, text, identities...)
 }
 
+func (h *host) IncomingLocation(handle string, lat, lon float64, identities ...string) {
+	h.a.incomingLocation(h.d, h.r, handle, lat, lon, identities...)
+}
+
+func (h *host) IncomingVoice(handle string, audio []byte, mime string, identities ...string) {
+	h.a.incomingVoice(h.d, h.r, handle, audio, mime, identities...)
+}
+
+// allowed checks the allow-list and tells strangers how to get in.
+func (a *app) allowed(d *dispatcher, r router, handle string, identities []string) bool {
+	if a.cfg.Allowed(append([]string{handle}, identities...)...) {
+		return true
+	}
+	a.log.Info("not on allow-list", "handle", handle, "ids", identities)
+	_ = r.Send(d.ctx, handle, "Привет! Я Ziz, сейчас в закрытом тесте 🔒\nТвой id: "+handle+
+		"\nПопроси создателя добавить его в список.")
+	return false
+}
+
 // incoming applies the allow-list and hands a message to the dispatcher.
+// On a first contact with an unknown city, Ziz also offers the location button.
 func (a *app) incoming(d *dispatcher, r router, handle, text string, identities ...string) {
-	if !a.cfg.Allowed(append([]string{handle}, identities...)...) {
-		a.log.Info("not on allow-list", "handle", handle, "ids", identities)
-		_ = r.Send(d.ctx, handle, "Привет! Я Ziz, сейчас в закрытом тесте 🔒\nТвой id: "+handle+
-			"\nПопроси создателя добавить его в список.")
+	if !a.allowed(d, r, handle, identities) {
 		return
+	}
+	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {
+		d.offerLocation.Store(handle, true)
 	}
 	a.log.Info("message", "from", handle, "text", trim(text, 80))
 	d.dispatch(handle, handle, text)
+}
+
+// incomingLocation turns a shared geo point into a city. Only the city is
+// stored — never the coordinates.
+func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon float64, identities ...string) {
+	if !a.allowed(d, r, handle, identities) {
+		return
+	}
+	d.offerLocation.Delete(handle)
+	city, km, ok := kino.NearestCity(lat, lon, 80)
+	if !ok {
+		a.log.Info("location: no kino.kz city nearby", "from", handle, "km", int(km))
+		d.dispatch(handle, handle, "[Я отправил геолокацию, но рядом нет городов, которые ты знаешь. Скажи это коротко и по-дружески.]")
+		return
+	}
+	if err := a.store.SetCity(handle, city.ID); err != nil {
+		a.log.Error("save city", "err", err)
+	}
+	a.log.Info("location → city", "from", handle, "city", city.Name)
+	d.dispatch(handle, handle, "[Я отправил геолокацию — система определила мой город: "+city.Name+
+		". Коротко подтверди и предложи, чем помочь рядом.]")
+}
+
+// incomingVoice transcribes a voice note or audio file and hands the
+// recognized text to the agent as a bracketed note (same pattern as
+// incomingLocation), so Ziz can hedge if the transcription looks shaky.
+// The caller must already have checked the audio's duration — this always
+// downloads-free bytes straight into memory and never writes them to disk.
+func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte, mime string, identities ...string) {
+	if !a.allowed(d, r, handle, identities) {
+		return
+	}
+	if a.speech == nil {
+		a.log.Info("voice: speech-to-text unavailable (no OPENAI_API_KEY)", "from", handle)
+		d.dispatch(handle, handle, "[Я отправил голосовое, но у Ziz сейчас нет доступа к распознаванию речи. "+
+			"Вежливо скажи, что голосовые пока не понимаешь, и попроси написать текстом.]")
+		return
+	}
+
+	stop := showTyping(d.ctx, r, handle)
+	text, err := a.speech.Transcribe(d.ctx, audio, mime)
+	stop()
+	if err != nil {
+		a.log.Error("transcribe", "from", handle, "err", err)
+		d.dispatch(handle, handle, "[Я отправил голосовое, но распознать не получилось — технический сбой у Ziz. "+
+			"Вежливо попроси написать текстом или прислать ещё раз.]")
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		d.dispatch(handle, handle, "[Я отправил голосовое, но там, кажется, не было разборчивой речи (тишина или шум). "+
+			"Спроси, что я хотел сказать, или попроси написать текстом.]")
+		return
+	}
+	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
+	d.dispatch(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
 }
 
 func serve(ctx context.Context, plugins []Channel) error {
@@ -261,8 +376,12 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, Log: a.log, Interval: 15 * time.Second,
+		Loc: a.cfg.Location, Briefing: a.agent,
 		OnSent: func(rem store.Reminder) {
 			_ = a.store.AppendHistory(rem.Handle, store.Turn{Role: "assistant", Text: rem.Text, At: time.Now()})
+		},
+		OnBriefingSent: func(handle, text string) {
+			_ = a.store.AppendHistory(handle, store.Turn{Role: "assistant", Text: text, At: time.Now()})
 		},
 	}
 	wg.Add(1)
@@ -283,13 +402,32 @@ func serve(ctx context.Context, plugins []Channel) error {
 			// Skip what piled up while Ziz was offline for long; answer recent messages.
 			for m := range r.tg.Poll(ctx, time.Now().Add(-10*time.Minute)) {
 				handle := fmt.Sprintf("tg:%d", m.ChatID)
-				text := m.Text
-				if strings.HasPrefix(text, "/start") {
-					text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
-				}
 				var ids []string
 				if m.Username != "" {
 					ids = append(ids, "@"+m.Username)
+				}
+				if m.Location != nil {
+					a.incomingLocation(d, r, handle, m.Location.Lat, m.Location.Lon, ids...)
+					continue
+				}
+				if m.Voice != nil {
+					if m.Voice.Duration > MaxVoiceDuration {
+						a.incoming(d, r, handle, "[Я отправил голосовое длиннее 3 минут. Вежливо попроси прислать покороче или написать текстом.]", ids...)
+						continue
+					}
+					audio, err := r.tg.DownloadFile(ctx, m.Voice.FileID)
+					if err != nil {
+						a.log.Error("telegram: download voice", "err", err)
+						a.incoming(d, r, handle, "[Я отправил голосовое, но скачать не получилось — технический сбой. "+
+							"Вежливо попроси прислать ещё раз или написать текстом.]", ids...)
+						continue
+					}
+					a.incomingVoice(d, r, handle, audio, m.Voice.MIME, ids...)
+					continue
+				}
+				text := m.Text
+				if strings.HasPrefix(text, "/start") {
+					text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
 				}
 				a.incoming(d, r, handle, text, ids...)
 			}
@@ -344,6 +482,30 @@ func nameHint(first string) string {
 type sender interface {
 	Send(ctx context.Context, to, text string) error
 	Typing(ctx context.Context, to string)
+	OfferLocation(ctx context.Context, to string)
+}
+
+// typer is the part of sender needed to show "typing…" while something
+// slow happens (the model thinking, a voice message being transcribed).
+type typer interface {
+	Typing(ctx context.Context, to string)
+}
+
+// showTyping shows "typing…" every few seconds until the returned func is
+// called.
+func showTyping(ctx context.Context, out typer, to string) func() {
+	typingCtx, stop := context.WithCancel(ctx)
+	go func() {
+		for {
+			out.Typing(typingCtx, to)
+			select {
+			case <-typingCtx.Done():
+				return
+			case <-time.After(4 * time.Second):
+			}
+		}
+	}()
+	return stop
 }
 
 type dispatcher struct {
@@ -353,6 +515,9 @@ type dispatcher struct {
 	mu     sync.Mutex
 	queues map[string]chan string
 	wg     *sync.WaitGroup
+
+	// offerLocation marks contacts who get the "📍" button after Ziz's next reply.
+	offerLocation sync.Map
 }
 
 // dispatch queues a message for its sender's worker. replyTo is the address the
@@ -399,17 +564,7 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 			}
 		}
 
-		typingCtx, stopTyping := context.WithCancel(d.ctx)
-		go func() {
-			for {
-				d.out.Typing(typingCtx, replyTo)
-				select {
-				case <-typingCtx.Done():
-					return
-				case <-time.After(4 * time.Second):
-				}
-			}
-		}()
+		stopTyping := showTyping(d.ctx, d.out, replyTo)
 		replies, err := d.a.agent.Handle(d.ctx, handle, strings.Join(parts, "\n"))
 		stopTyping()
 
@@ -425,6 +580,11 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 				d.a.log.Error("send", "to", replyTo, "err", err)
 				break
 			}
+		}
+		// Offer the button only if Ziz still doesn't know the city after this reply.
+		if _, offer := d.offerLocation.LoadAndDelete(replyTo); offer && d.a.store.User(handle, 0).City == 0 {
+			time.Sleep(700 * time.Millisecond)
+			d.out.OfferLocation(d.ctx, replyTo)
 		}
 	}
 }
@@ -444,7 +604,10 @@ func chat(ctx context.Context) error {
 		return err
 	}
 	const me = "console"
-	go (&scheduler.Scheduler{Store: a.store, Sender: consoleSender{}, Log: a.log, Interval: 5 * time.Second}).Run(ctx)
+	go (&scheduler.Scheduler{
+		Store: a.store, Sender: consoleSender{}, Log: a.log, Interval: 5 * time.Second,
+		Loc: a.cfg.Location, Briefing: a.agent,
+	}).Run(ctx)
 
 	fmt.Println("Ziz в терминале. Пиши сообщения, /reset — забыть переписку, Ctrl+C — выход.")
 	in := bufio.NewScanner(os.Stdin)
@@ -528,6 +691,17 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		fmt.Printf("✅ kino.kz: %d фильмов в прокате\n", len(movies))
 	} else {
 		ok("kino.kz", err)
+	}
+
+	for _, s := range cfg.MCPServers {
+		mcpCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_, tools, err := mcp.Connect(mcpCtx, s.Name, s.URL, s.Token)
+		cancel()
+		if err == nil {
+			fmt.Printf("✅ MCP %s: %d инструментов\n", s.Name, len(tools))
+		} else {
+			ok("MCP "+s.Name, err)
+		}
 	}
 	return nil
 }

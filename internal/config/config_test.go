@@ -42,3 +42,27 @@ func TestLoadChannels(t *testing.T) {
 		t.Fatal("telegram without token must fail")
 	}
 }
+
+func TestLoadMCPServers(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_MCP_SERVERS", "search=https://mcp.parallel.ai/mcp, docs = https://example.com/mcp ")
+	t.Setenv("ZIZ_MCP_DOCS_TOKEN", "secret")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.MCPServers) != 2 {
+		t.Fatalf("servers = %+v", c.MCPServers)
+	}
+	if c.MCPServers[0] != (MCPServer{Name: "search", URL: "https://mcp.parallel.ai/mcp"}) {
+		t.Fatalf("search = %+v", c.MCPServers[0])
+	}
+	if c.MCPServers[1] != (MCPServer{Name: "docs", URL: "https://example.com/mcp", Token: "secret"}) {
+		t.Fatalf("docs = %+v", c.MCPServers[1])
+	}
+
+	t.Setenv("ZIZ_MCP_SERVERS", "badentry")
+	if _, err = Load("x"); err == nil {
+		t.Fatal("entry without '=' must fail")
+	}
+}

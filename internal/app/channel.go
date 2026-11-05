@@ -3,9 +3,15 @@ package app
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/rauan/ziz/internal/config"
 )
+
+// MaxVoiceDuration is the longest voice note or audio file Ziz will
+// transcribe; longer ones get a "send it shorter" reply instead of being
+// downloaded. Shared by the Telegram and WhatsApp channels.
+const MaxVoiceDuration = 3 * time.Minute
 
 // Channel is a messenger plugged into Ziz from outside the core module
 // (WhatsApp lives in its own Go module so the core stays dependency-free).
@@ -30,4 +36,11 @@ type Host interface {
 	// Incoming hands a message to Ziz. handle is the reply address (with the
 	// channel prefix); extra identities (e.g. "+7701…") are used for the allow-list.
 	Incoming(handle, text string, identities ...string)
+	// IncomingLocation hands over a shared geo point. Ziz keeps only the city.
+	IncomingLocation(handle string, lat, lon float64, identities ...string)
+	// IncomingVoice hands over a voice note or audio file's raw bytes
+	// (already within MaxVoiceDuration — the channel checks that first, to
+	// avoid downloading anything longer). Ziz transcribes it and feeds the
+	// agent the text, tagged as voice.
+	IncomingVoice(handle string, audio []byte, mime string, identities ...string)
 }

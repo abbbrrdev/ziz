@@ -1,0 +1,256 @@
+// Package mcp is a minimal Model Context Protocol client over Streamable
+// HTTP (JSON-RPC 2.0): initialize → notifications/initialized → tools/list →
+// tools/call. A server may answer either as plain JSON or as a single
+// text/event-stream (SSE) event — this client accepts both.
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const protocolVersion = "2025-06-18"
+
+// Tool is one tool a server exposes. InputSchema is a JSON Schema object —
+// the same shape claude.Tool.InputSchema expects, so it can be reused as is.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// Client talks to one MCP server. Create with New, then call Initialize
+// before ListTools or CallTool.
+type Client struct {
+	Name  string // local label, e.g. "search" — not sent to the server
+	URL   string
+	Token string // optional Bearer token
+	HTTP  *http.Client
+
+	sessionID atomic.Value // string, set from the server's Mcp-Session-Id
+	nextID    atomic.Int64
+}
+
+func New(name, url, token string) *Client {
+	return &Client{Name: name, URL: url, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+}
+
+type rpcRequest struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      *int64 `json:"id,omitempty"` // omitted → a notification, no response expected
+	Method  string `json:"method"`
+	Params  any    `json:"params,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type rpcResponse struct {
+	Result json.RawMessage `json:"result"`
+	Error  *rpcError       `json:"error"`
+}
+
+// Initialize performs the MCP handshake. Call it once before any other method.
+func (c *Client) Initialize(ctx context.Context) error {
+	params := map[string]any{
+		"protocolVersion": protocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "ziz", "version": "0.1"},
+	}
+	if _, err := c.call(ctx, "initialize", params); err != nil {
+		return fmt.Errorf("initialize: %w", err)
+	}
+	if err := c.notify(ctx, "notifications/initialized"); err != nil {
+		return fmt.Errorf("notifications/initialized: %w", err)
+	}
+	return nil
+}
+
+// ListTools returns the server's tools.
+func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
+	raw, err := c.call(ctx, "tools/list", nil)
+	if err != nil {
+		return nil, fmt.Errorf("tools/list: %w", err)
+	}
+	var out struct {
+		Tools []Tool `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("tools/list: decode: %w", err)
+	}
+	return out.Tools, nil
+}
+
+// CallTool invokes a tool and returns its text content, joined with
+// newlines. args may be nil or empty for a tool that takes no arguments.
+func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	raw, err := c.call(ctx, "tools/call", map[string]any{"name": name, "arguments": json.RawMessage(args)})
+	if err != nil {
+		return "", fmt.Errorf("tools/call %s: %w", name, err)
+	}
+	var out struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("tools/call %s: decode: %w", name, err)
+	}
+	var parts []string
+	for _, b := range out.Content {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if out.IsError {
+		if text == "" {
+			text = "tool reported an error"
+		}
+		return "", fmt.Errorf("tools/call %s: %s", name, text)
+	}
+	return text, nil
+}
+
+// call sends a JSON-RPC request expecting a result and returns its raw
+// "result" field.
+func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	id := c.nextID.Add(1)
+	body, err := json.Marshal(rpcRequest{JSONRPC: "2.0", ID: &id, Method: method, Params: params})
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.send(ctx, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+	}
+	if isEventStream(resp.Header.Get("Content-Type")) {
+		if raw, err = sseData(raw); err != nil {
+			return nil, err
+		}
+	}
+	var out rpcResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	if out.Error != nil {
+		return nil, fmt.Errorf("%s (code %d)", out.Error.Message, out.Error.Code)
+	}
+	return out.Result, nil
+}
+
+// notify sends a JSON-RPC notification (no id, no response body expected).
+func (c *Client) notify(ctx context.Context, method string) error {
+	body, err := json.Marshal(rpcRequest{JSONRPC: "2.0", Method: method})
+	if err != nil {
+		return err
+	}
+	resp, err := c.send(ctx, body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if sid, ok := c.sessionID.Load().(string); ok && sid != "" {
+		req.Header.Set("Mcp-Session-Id", sid)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
+		c.sessionID.Store(sid)
+	}
+	return resp, nil
+}
+
+func isEventStream(contentType string) bool {
+	return strings.Contains(contentType, "text/event-stream")
+}
+
+// sseData extracts the JSON payload from one SSE "message" event: the lines
+// starting with "data:" up to the first blank line, joined with "\n" per
+// the SSE spec. One Streamable HTTP response carries exactly one such event.
+func sseData(raw []byte) ([]byte, error) {
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	sc.Buffer(make([]byte, 0, 64*1024), 8<<20)
+	var data []string
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" {
+			if len(data) > 0 {
+				return []byte(strings.Join(data, "\n")), nil
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "data:"); ok {
+			data = append(data, strings.TrimPrefix(rest, " "))
+		}
+	}
+	if len(data) > 0 {
+		return []byte(strings.Join(data, "\n")), nil
+	}
+	return nil, errors.New("mcp: no data in SSE stream")
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+// Connect performs the full bootstrap for one server: handshake then
+// tools/list. Callers should log and continue without the server on error —
+// Ziz must work fine with any MCP server unavailable.
+func Connect(ctx context.Context, name, url, token string) (*Client, []Tool, error) {
+	c := New(name, url, token)
+	if err := c.Initialize(ctx); err != nil {
+		return nil, nil, err
+	}
+	tools, err := c.ListTools(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, tools, nil
+}

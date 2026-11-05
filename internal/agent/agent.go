@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -12,7 +13,10 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/weather"
 )
 
 const (
@@ -26,9 +30,20 @@ type LLM interface {
 	Create(ctx context.Context, req claude.Request) (*claude.Response, error)
 }
 
+// MCPServer is an MCP server connected and listed at startup (see
+// internal/mcp.Connect). A server that failed to connect simply shouldn't be
+// in the slice passed to New — Ziz runs fine without it.
+type MCPServer struct {
+	Name   string
+	Client *mcp.Client
+	Tools  []mcp.Tool
+}
+
 type Agent struct {
 	llm         LLM
 	kino        *kino.Client
+	weather     *weather.Client
+	rates       *rates.Client
 	store       *store.Store
 	loc         *time.Location
 	defaultCity int
@@ -38,10 +53,14 @@ type Agent struct {
 	toolDefs    []claude.Tool
 }
 
-func New(llm LLM, k *kino.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger) *Agent {
-	a := &Agent{llm: llm, kino: k, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
+func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
+	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
 	for _, t := range a.tools() {
+		a.toolIndex[t.def.Name] = t
+		a.toolDefs = append(a.toolDefs, t.def)
+	}
+	for _, t := range mcpTools(mcpServers) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -60,14 +79,19 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		return []string{"Окей, начали с чистого листа 🙂"}, nil
 	}
 
-	u := a.store.User(handle, a.defaultCity)
-	tc := toolCtx{handle: handle, city: cityOr(u.City, a.defaultCity), now: now}
+	u := a.store.User(handle, 0) // City 0 = not known yet
+	tc := toolCtx{handle: handle, city: a.defaultCity, now: now}
+	known, cityKnown := kino.CityByID(u.City)
+	if cityKnown {
+		tc.city = known.ID
+	}
+	def, _ := kino.CityByID(a.defaultCity)
 
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(text))
 
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, cityName(tc.city)),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 
@@ -110,6 +134,70 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		a.log.Warn("save history", "err", err)
 	}
 	return SplitBubbles(reply), nil
+}
+
+// Briefing composes the morning briefing for handle: weather, air quality,
+// exchange rates and today's reminders, written by the model in Ziz's voice.
+// The scheduler calls this once a day at the person's chosen time.
+func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
+	now := a.now().In(a.loc)
+	u := a.store.User(handle, a.defaultCity)
+	city, ok := kino.CityByID(u.City)
+	if !ok {
+		city, _ = kino.CityByID(a.defaultCity)
+	}
+
+	var facts []string
+	fc, fcErr := a.weather.Forecast(ctx, city.Lat, city.Lon)
+	if fcErr == nil {
+		facts = append(facts, fmt.Sprintf("Погода в %s сегодня: от %.0f до %.0f°C, осадки %.1f мм, ветер до %.0f км/ч.",
+			city.Name, fc.TempMinC, fc.TempMaxC, fc.PrecipMM, fc.WindMaxKMH))
+	} else {
+		a.log.Warn("briefing: weather", "handle", handle, "err", fcErr)
+	}
+	aq, aqErr := a.weather.AirQuality(ctx, city.Lat, city.Lon)
+	if aqErr == nil {
+		facts = append(facts, fmt.Sprintf("Воздух: PM2.5 %.0f, европейский индекс качества воздуха (EAQI) %d.", aq.PM25, aq.EuropeanAQI))
+	} else {
+		a.log.Warn("briefing: air quality", "handle", handle, "err", aqErr)
+	}
+	if rs, err := a.rates.Rates(ctx); err == nil {
+		for _, code := range []string{"USD", "EUR", "RUB"} {
+			if r, ok := rs[code]; ok {
+				facts = append(facts, fmt.Sprintf("%s: %.2f тенге (изменение за день %+.2f).", code, r.KZT, r.Change))
+			}
+		}
+	} else {
+		a.log.Warn("briefing: rates", "handle", handle, "err", err)
+	}
+	var todays []string
+	for _, r := range a.store.PendingReminders(handle) {
+		if at := r.At.In(a.loc); at.Format(time.DateOnly) == now.Format(time.DateOnly) {
+			todays = append(todays, at.Format("15:04")+" — "+r.Text)
+		}
+	}
+	if len(todays) > 0 {
+		facts = append(facts, "Напоминания на сегодня:\n"+strings.Join(todays, "\n"))
+	}
+	if len(facts) == 0 {
+		return "", errors.New("briefing: no data available (weather, rates and reminders all failed)")
+	}
+
+	prompt := "Собери короткий утренний брифинг (2–4 строки, без markdown, в своём стиле, не перечисляй всё подряд как список) " +
+		"из этих фактов. Факты:\n" + strings.Join(facts, "\n")
+	resp, err := a.llm.Create(ctx, claude.Request{
+		MaxTokens: 300,
+		System:    []claude.Block{{Type: "text", Text: persona}},
+		Messages:  []claude.Message{claude.UserText(prompt)},
+	})
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(resp.Text())
+	if text == "" {
+		return "", errors.New("briefing: empty reply from the model")
+	}
+	return text, nil
 }
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {

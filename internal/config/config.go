@@ -39,6 +39,22 @@ type Config struct {
 	PollInterval   time.Duration
 	Location       *time.Location
 	DefaultCity    int // kino.kz city id: 1 = Астана, 2 = Алматы
+
+	// OpenAIKey is set whenever OPENAI_API_KEY is present, regardless of
+	// Provider — voice transcription always goes through OpenAI even when
+	// the chat model is Anthropic. Empty means voice is unsupported.
+	OpenAIKey string
+	STTModel  string // OpenAI audio transcription model, ZIZ_STT_MODEL
+
+	MCPServers []MCPServer // ZIZ_MCP_SERVERS=name=url,name2=url2
+}
+
+// MCPServer is one MCP server Ziz connects to at startup for extra tools
+// (e.g. web search). Token is optional — most keyless servers don't need one.
+type MCPServer struct {
+	Name  string
+	URL   string
+	Token string
 }
 
 // Load reads .env (if present) and then the process environment.
@@ -67,6 +83,8 @@ func Load(envFile string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("OPENAI_API_KEY: %w", err)
 	}
+	c.OpenAIKey = openaiKey
+	c.STTModel = get("ZIZ_STT_MODEL", "gpt-4o-mini-transcribe")
 	if c.TelegramToken, err = resolveSecret(os.Getenv("TELEGRAM_BOT_TOKEN")); err != nil {
 		return nil, fmt.Errorf("TELEGRAM_BOT_TOKEN: %w", err)
 	}
@@ -128,6 +146,25 @@ func Load(envFile string) (*Config, error) {
 			c.AllowedHandles[h] = true
 		}
 	}
+
+	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, url, ok := strings.Cut(entry, "=")
+		name, url = strings.TrimSpace(name), strings.TrimSpace(url)
+		if !ok || name == "" || url == "" {
+			return nil, fmt.Errorf("ZIZ_MCP_SERVERS: bad entry %q, want name=url", entry)
+		}
+		envName := strings.ToUpper(name)
+		token, err := resolveSecret(os.Getenv("ZIZ_MCP_" + envName + "_TOKEN"))
+		if err != nil {
+			return nil, fmt.Errorf("ZIZ_MCP_%s_TOKEN: %w", envName, err)
+		}
+		c.MCPServers = append(c.MCPServers, MCPServer{Name: name, URL: url, Token: token})
+	}
+
 	return c, nil
 }
 

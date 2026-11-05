@@ -3,6 +3,7 @@
 package store
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -28,6 +29,14 @@ type User struct {
 	City    int      `json:"city,omitempty"`
 	Facts   []string `json:"facts,omitempty"`
 	History []Turn   `json:"history,omitempty"`
+
+	// BriefingTime is the local "HH:MM" the morning briefing is sent at;
+	// empty means it's off. BriefingSent is the local date (YYYY-MM-DD) it
+	// was last sent, so it fires once per day. BriefingOffered marks that
+	// Ziz already suggested turning it on, so it doesn't ask twice.
+	BriefingTime    string `json:"briefing_time,omitempty"`
+	BriefingSent    string `json:"briefing_sent,omitempty"`
+	BriefingOffered bool   `json:"briefing_offered,omitempty"`
 }
 
 type Reminder struct {
@@ -225,6 +234,70 @@ func (st *Store) MarkSent(id string) error {
 		}
 	}
 	return st.saveLocked()
+}
+
+// SetBriefingTime turns the morning briefing on ("08:00") or off ("").
+func (st *Store) SetBriefingTime(handle, hhmm string) error {
+	if hhmm != "" {
+		if _, err := time.Parse("15:04", hhmm); err != nil {
+			return fmt.Errorf("briefing time must be HH:MM: %w", err)
+		}
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	u.BriefingTime = hhmm
+	u.BriefingSent = "" // lets the scheduler fire today, e.g. if the time just passed
+	return st.saveLocked()
+}
+
+// MarkBriefingOffered records that Ziz already suggested the morning
+// briefing to this person, so it won't suggest it again.
+func (st *Store) MarkBriefingOffered(handle string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).BriefingOffered = true
+	return st.saveLocked()
+}
+
+// MarkBriefingSent records the local date (YYYY-MM-DD) the briefing was sent
+// (or skipped) for, so it doesn't fire twice the same day.
+func (st *Store) MarkBriefingSent(handle, date string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).BriefingSent = date
+	return st.saveLocked()
+}
+
+// BriefingDue is one person whose morning briefing time has come.
+type BriefingDue struct {
+	Handle string
+	Late   time.Duration // how long ago the briefing time passed
+}
+
+// DueBriefings returns everyone whose briefing time has passed today and
+// hasn't been sent yet. now must already be in the person's local time zone.
+func (st *Store) DueBriefings(now time.Time) []BriefingDue {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	today := now.Format(time.DateOnly)
+	var out []BriefingDue
+	for h, u := range st.s.Users {
+		if u.BriefingTime == "" || u.BriefingSent == today {
+			continue
+		}
+		t, err := time.Parse("15:04", u.BriefingTime)
+		if err != nil {
+			continue
+		}
+		target := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		if now.Before(target) {
+			continue
+		}
+		out = append(out, BriefingDue{Handle: h, Late: now.Sub(target)})
+	}
+	slices.SortFunc(out, func(a, b BriefingDue) int { return cmp.Compare(a.Handle, b.Handle) })
+	return out
 }
 
 func newID() string {

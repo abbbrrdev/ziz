@@ -40,6 +40,22 @@ type Message struct {
 	FirstName string
 	Text      string
 	Date      time.Time
+	// Location is set when the person shared a geo point (text is empty then).
+	Location *Location
+	// Voice is set for a voice note or an uploaded audio file (text is empty then).
+	Voice *Voice
+}
+
+type Location struct {
+	Lat, Lon float64
+}
+
+// Voice is a voice note (message.voice) or audio file (message.audio),
+// not yet downloaded.
+type Voice struct {
+	FileID   string
+	MIME     string
+	Duration time.Duration
 }
 
 type apiError struct {
@@ -109,8 +125,22 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 			var updates []struct {
 				UpdateID int64 `json:"update_id"`
 				Message  *struct {
-					Date int64  `json:"date"`
-					Text string `json:"text"`
+					Date     int64  `json:"date"`
+					Text     string `json:"text"`
+					Location *struct {
+						Latitude  float64 `json:"latitude"`
+						Longitude float64 `json:"longitude"`
+					} `json:"location"`
+					Voice *struct {
+						FileID   string `json:"file_id"`
+						MIME     string `json:"mime_type"`
+						Duration int    `json:"duration"`
+					} `json:"voice"`
+					Audio *struct {
+						FileID   string `json:"file_id"`
+						MIME     string `json:"mime_type"`
+						Duration int    `json:"duration"`
+					} `json:"audio"`
 					Chat struct {
 						ID   int64  `json:"id"`
 						Type string `json:"type"`
@@ -149,7 +179,8 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 			for _, u := range updates {
 				offset = u.UpdateID + 1 // confirms this update on the next call
 				m := u.Message
-				if m == nil || m.Chat.Type != "private" || m.From.IsBot || m.Text == "" {
+				if m == nil || m.Chat.Type != "private" || m.From.IsBot ||
+					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil) {
 					continue
 				}
 				date := time.Unix(m.Date, 0)
@@ -159,6 +190,14 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				msg := Message{
 					ChatID: m.Chat.ID, UserID: m.From.ID, Username: m.From.Username,
 					FirstName: m.From.FirstName, Text: m.Text, Date: date,
+				}
+				switch {
+				case m.Location != nil:
+					msg.Location = &Location{Lat: m.Location.Latitude, Lon: m.Location.Longitude}
+				case m.Voice != nil:
+					msg.Voice = &Voice{FileID: m.Voice.FileID, MIME: m.Voice.MIME, Duration: time.Duration(m.Voice.Duration) * time.Second}
+				case m.Audio != nil:
+					msg.Voice = &Voice{FileID: m.Audio.FileID, MIME: m.Audio.MIME, Duration: time.Duration(m.Audio.Duration) * time.Second}
 				}
 				if !yield(msg) {
 					return
@@ -188,9 +227,51 @@ func (c *Client) Send(ctx context.Context, chatID int64, text string) error {
 	return nil
 }
 
+// AskLocation sends text with a one-tap "share location" button under the
+// keyboard. The button disappears after it is used.
+func (c *Client) AskLocation(ctx context.Context, chatID int64, text, button string) error {
+	return c.call(ctx, "sendMessage", map[string]any{
+		"chat_id": chatID,
+		"text":    text,
+		"reply_markup": map[string]any{
+			"keyboard":          [][]map[string]any{{{"text": button, "request_location": true}}},
+			"resize_keyboard":   true,
+			"one_time_keyboard": true,
+		},
+	}, nil)
+}
+
 // Typing shows "Ziz печатает…" for ~5 seconds.
 func (c *Client) Typing(ctx context.Context, chatID int64) {
 	_ = c.call(ctx, "sendChatAction", map[string]any{"chat_id": chatID, "action": "typing"}, nil)
+}
+
+// DownloadFile fetches a voice note's or audio file's bytes via getFile. It
+// never touches disk — the bytes live only in memory for the transcription call.
+func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error) {
+	var out struct {
+		FilePath string `json:"file_path"`
+	}
+	if err := c.call(ctx, "getFile", map[string]any{"file_id": fileID}, &out); err != nil {
+		return nil, err
+	}
+	if out.FilePath == "" {
+		return nil, errors.New("telegram: getFile returned no file_path")
+	}
+	url := fmt.Sprintf("%s/file/bot%s/%s", c.BaseURL, c.Token, out.FilePath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("telegram: file download HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 25<<20)) // OpenAI's own transcription cap is 25MB
 }
 
 func chunks(s string, n int) []string {

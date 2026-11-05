@@ -31,11 +31,35 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   agent.go (цикл tool-use, история, разбивка ответа на пузыри через `---`).
 - `internal/claude`, `internal/openai` — клиенты моделей.
 - `internal/kino` — внутренний tRPC kino.kz: sessions.findMovies,
-  sessions.getSessions; город — cookie `city` (1 Астана, 2 Алматы);
+  sessions.getSessions; город — cookie `city` = id города kino.kz;
   buy_url = /ru/movie/{id}/tickets/{session_id}?cinemaId=&cityId=.
+  `cities.go` — все 77 городов kino.kz (id, координаты), FindCity (по
+  названию/склонению), NearestCity (по геолокации).
+  `categories.go` + events.findEvents/events.getSessions — всё остальное,
+  что продаёт kino.kz (концерты, театр, стендап, спорт, туры, детям,
+  искусство, развлечения). См. «Афиша (не кино)» ниже.
 - `internal/telegram` — Bot API, long polling.
 - `internal/imessage` — macOS: читает ~/Library/Messages/chat.db через sqlite3,
   отправляет через osascript. Работает только на Mac с Full Disk Access.
+- `internal/weather` — Open-Meteo (без ключа): Forecast (мин/макс температура,
+  осадки, ветер, api.open-meteo.com/v1/forecast) и AirQuality (PM2.5,
+  european_aqi, air-quality-api.open-meteo.com/v1/air-quality) по координатам.
+- `internal/rates` — курсы НБ РК из nationalbank.kz/rss/rates_all.xml (USD,
+  EUR, RUB); фид уже содержит изменение к прошлому рабочему дню (`change`),
+  второй запрос не нужен.
+- `internal/speech` — расшифровка голосовых через OpenAI
+  POST /v1/audio/transcriptions (multipart), модель ZIZ_STT_MODEL (по
+  умолчанию gpt-4o-mini-transcribe). Ключ — OPENAI_API_KEY независимо от
+  ZIZ_PROVIDER (Config.OpenAIKey хранится отдельно от Config.APIKey). Язык
+  не передаём — модель определяет сама (ru/kk/en). `speech.New("", …)`
+  возвращает nil, и Transcribe на nil-клиенте отдаёт ErrUnsupported — так
+  вызывающему коду не нужен отдельный nil-чек.
+- `internal/mcp` — минимальный клиент Model Context Protocol поверх
+  Streamable HTTP (JSON-RPC 2.0): Initialize → notifications/initialized →
+  ListTools → CallTool. Ответ сервера может прийти и как обычный JSON, и как
+  одно SSE-событие (text/event-stream) — клиент понимает оба варианта;
+  Mcp-Session-Id из ответа запоминается и уходит в следующие запросы.
+  `Connect(ctx, name, url, token)` — хендшейк + список инструментов одним вызовом.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.
 - `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер),
   launchd plist (Mac), скрипты для отдельного macOS-пользователя.
@@ -44,10 +68,105 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - Telegram: `tg:<chat_id>`; WhatsApp: `wa:<jid>`; iMessage: `+7…` или email.
 - Allow-list принимает также `@username` (TG) и `+7…` для WhatsApp.
 
+## Город пользователя (не спрашиваем напрямую)
+- Хранится в профиле (store.User.City, 0 = неизвестен). Координаты НЕ храним.
+- Агент сам вызывает set_city, если город понятен из текста/ориентиров.
+- Неизвестен → ответ по ZIZ_DEFAULT_CITY с мягкой оговоркой «если ты в другом городе — напиши».
+- Геолокация из Telegram/WhatsApp → NearestCity (≤80 км) → сохраняем город.
+- Telegram: при первом контакте с неизвестным городом после ответа Ziz
+  показывает кнопку «📍 Отправить мой город» (request_location).
+
 ## Как добавлять навык
 Новый инструмент — в `internal/agent/tools.go`: описание, JSON-схема, run().
 Модель сама решает, когда вызывать. Факты (цены, расписания) — только из
 инструментов, не выдумывать.
+
+## Афиша (не кино): концерты, театр, стендап, спорт, туры, детям, искусство
+- tRPC-процедуры нашлись в JS-бандлах страниц /ru/concert, /ru/theatre и т.д.
+  (как и sessions.findMovies для кино — сайт — Next.js, в чанке конкретной
+  страницы ищется `.useSuspenseQuery`/`.useQuery` рядом с именем процедуры).
+  `events.findEvents` — листинг (startDate, endDate, eventTypeId, lang);
+  `events.getSessions` — сеансы одного события ({id}).
+- Категория — `eventTypeId` (не то же самое, что `city`): `kino.Categories` /
+  `FindCategory` (internal/kino/categories.go) — concert=3, theatre=4,
+  standup=11, sport=5, tours=8, family=9, art=1, entertainment=10, other=6.
+- Важная ловушка (нашли живым запросом): поле ответа `event_type_name` —
+  это суббренд площадки («Punch Club», «Stand Up Camp»), НЕ категория.
+  `kino.Client.Events` берёт Category/CategorySlug из запроса (которую сами
+  передали), а не из этого поля — иначе на стендапах название категории
+  было бы названием клуба.
+- buy_url события: `/ru/event/{categorySlug}/{eventId}/tickets/{sessionId}`
+  (отличается от кино: без cinemaId/cityId — у события одна площадка).
+- Инструменты агента: `kino_events(category?, query?, days?, city?)` — без
+  category сразу пробегает все категории (кап 6 на категорию, 24 всего),
+  для «куда сходить на выходных»; `kino_event_sessions(event_id, category, city?)`
+  — сеансы одного события, category та же, что вернул kino_events (нужна
+  только для buy_url). persona.go просит 2–3 варианта из разных категорий,
+  а не список.
+
+## Утренний брифинг
+- `store.User.BriefingTime` — локальное "HH:MM", пусто = выключен.
+  `BriefingSent` — дата (YYYY-MM-DD) последней отправки, чтобы не слать дважды
+  за день. `BriefingOffered` — Ziz уже предлагал, второй раз не предлагает.
+- Инструменты агента: `set_briefing` (включить/выключить/изменить время),
+  `briefing_offered` (отметить, что уже предложил — вызывается сразу после
+  предложения, независимо от ответа), `get_weather`, `get_rates` (факты для
+  обычных вопросов «что по погоде», «какой курс»).
+- `scheduler.Scheduler.Briefing` (интерфейс `Briefing(ctx, handle) (string, error)`,
+  реализует `*agent.Agent`) — раз в тик проверяет `store.DueBriefings`, просит
+  агента собрать текст (погода + смог + курс + напоминания на сегодня одним
+  промптом без tool-use) и отправляет через тот же `Sender`, что и напоминания.
+  Пропущенный более чем на 4 часа брифинг (бот был выключен) — не шлётся,
+  но день отмечается обработанным.
+- persona.go сам решает, когда предложить брифинг: один раз, не на первом
+  сообщении, не навязчиво — через системный промпт (`systemPrompt` в
+  persona.go), а не через отдельный «скрипт».
+
+## Голосовые сообщения
+- `app.Host.IncomingVoice(handle, audio []byte, mime string, ids...)` —
+  параллель `Incoming`/`IncomingLocation`. Канал скачивает голосовое
+  целиком в память (на диск не пишем) и отдаёт байты сюда; `app.incomingVoice`
+  (internal/app/app.go) расшифровывает через `internal/speech` и кормит
+  агенту текст, обёрнутый в `[Голосовое сообщение, распознано автоматически…]`
+  — тот же приём, что у `incomingLocation`, модель сама решает, насколько
+  доверять расшифровке, и может переспросить, если она сомнительная.
+- `app.MaxVoiceDuration` (3 минуты, internal/app/channel.go) — общий лимит
+  для Telegram и WhatsApp. Длиннее лимита — канал НЕ скачивает файл, сразу
+  зовёт `Incoming` с текстом-подсказкой «попроси покороче», как телеграмный
+  `/start` подставляет свой текст.
+- Telegram: `telegram.Client.Poll` разбирает `message.voice` и `message.audio`
+  в `Voice{FileID, MIME, Duration}`; `DownloadFile` — getFile → скачивание по
+  `/file/bot<token>/<path>`. Обрабатывается прямо в `serve()` (Telegram не
+  плагин), не через Host.
+- WhatsApp: `e.Message.GetAudioMessage()` → `cli.Download(ctx, audio)`
+  (whatsmeow сам расшифровывает медиа) → `Host.IncomingVoice`.
+- Нет OPENAI_API_KEY (например ZIZ_PROVIDER=anthropic без него) —
+  `app.speech` == nil, голосовые вежливо не поддерживаются, текстом агент
+  отвечает как обычно.
+- «Печатает…» на время расшифровки — `app.showTyping` (общий хелпер,
+  его же использует воркер диспетчера во время ответа модели).
+
+## MCP-серверы (дополнительные инструменты агента)
+- `ZIZ_MCP_SERVERS=имя=url,имя2=url2` — список через запятую. Токен сервера
+  (если нужен) — `ZIZ_MCP_<ИМЯ>_TOKEN` (имя в верхнем регистре); поддерживает
+  `keychain:...` как остальные секреты.
+- При старте (`internal/app/app.go:connectMCPServers`) Ziz подключается к
+  каждому серверу (`mcp.Connect`, таймаут 15с), берёт его `tools/list` и
+  передаёт в `agent.New(..., []agent.MCPServer)`. Сервер недоступен — Ziz
+  пишет warning в лог и работает без него, остальное не ломается.
+  `ziz doctor` тоже подключается к каждому серверу и печатает число инструментов.
+- Инструменты каждого сервера регистрируются в агенте с префиксом
+  `<имя_сервера>__<инструмент>` (`internal/agent/tools.go:mcpTools`), чтобы
+  разные серверы и встроенные инструменты никогда не пересекались по имени.
+  JSON Schema инструмента (`inputSchema`) используется как есть — совпадает
+  по форме с `claude.Tool.InputSchema`.
+- Вызов идёт через `mcp.Client.CallTool`; если текстовый результат — валидный
+  JSON, он передаётся модели как есть (`json.RawMessage`), иначе как строка.
+- Первый подключённый сервер — Parallel Search MCP (`mcp.parallel.ai/mcp`),
+  бесплатный веб-поиск без ключа (keyless, для личного использования,
+  документация — docs.parallel.ai/integrations/mcp). persona.go подсказывает
+  агенту искать через `search__web_search`, когда нужен свежий факт (часы
+  работы, новости, цены), которого нет в других инструментах.
 
 ## Как работать с проектом (важно)
 - Меняй код прямо в этой папке. Никаких архивов/tgz и копий проекта.
@@ -59,14 +178,18 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `.env` содержит ключи — не печатать его содержимое, не коммитить.
 
 ## Запуск
-- `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz.
+- `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz, MCP-серверов.
 - `./bin/ziz-wa` — бот (Telegram + WhatsApp). `./bin/ziz-wa chat` — в терминале.
 
 ## Состояние (ноябрь 2026)
 - Работает: Telegram (@Act1on1Bot), WhatsApp (номер +77077287356, WhatsApp
-  Business, привязан как связанное устройство), kino.kz, память, напоминания.
-- iMessage: ждёт активации номера на iPhone / отдельного Apple ID.
-- Идеи в очереди: утренний брифинг (Open-Meteo погода+смог, курс НБ РК
-  nationalbank.kz/rss/rates_all.xml, время намаза Aladhan), голосовые
-  сообщения, MCP-клиент (веб-поиск), SMS-канал (USB-модем / Android-шлюз),
-  бронь kino.kz до экрана оплаты, рестораны через Broni.
+  Business, привязан как связанное устройство), kino.kz (кино + афиша —
+  концерты/театр/стендап/спорт/туры/детям/искусство/развлечения), память,
+  напоминания, погода+смог (Open-Meteo), курс валют (НБ РК), утренний
+  брифинг по расписанию, голосовые сообщения в Telegram и WhatsApp
+  (расшифровка через OpenAI), MCP-клиент с веб-поиском (Parallel, keyless).
+- iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
+  в iMessage не разбираются (не входили в задачу).
+- Идеи в очереди: время намаза Aladhan в брифинг, SMS-канал (USB-модем /
+  Android-шлюз), бронь kino.kz до экрана оплаты, рестораны через Broni,
+  другие MCP-серверы (например документация/код).

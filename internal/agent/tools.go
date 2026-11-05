@@ -1,15 +1,24 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/kino"
+)
+
+// When no category is given, kino_events spans all of them — capped per
+// category and overall so the tool result stays small.
+const (
+	maxEventsPerCategory = 6
+	maxEventsTotal       = 24
 )
 
 // toolCtx is what a tool call knows about the conversation.
@@ -35,7 +44,7 @@ func (a *Agent) tools() []tool {
 				InputSchema: schema(`{"type":"object","properties":{
 					"query":{"type":"string","description":"часть названия, например «дюна»; пусто — все фильмы"},
 					"days":{"type":"integer","description":"на сколько дней вперёд смотреть, по умолчанию 7","minimum":1,"maximum":60},
-					"city":{"type":"integer","enum":[1,2],"description":"1 — Астана, 2 — Алматы; по умолчанию город собеседника"}}}`),
+					"city":{"type":"string","description":"город, например «Шымкент»; по умолчанию город собеседника"}}}`),
 			},
 			run: runKinoMovies,
 		},
@@ -49,9 +58,34 @@ func (a *Agent) tools() []tool {
 					"after":{"type":"string","description":"только сеансы не раньше этого времени, HH:MM"},
 					"cinema":{"type":"string","description":"часть названия кинотеатра, например «chaplin»"},
 					"limit":{"type":"integer","description":"максимум сеансов в ответе, по умолчанию 12"},
-					"city":{"type":"integer","enum":[1,2]}}}`),
+					"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
 			},
 			run: runKinoSessions,
+		},
+		{
+			def: claude.Tool{
+				Name: "kino_events",
+				Description: "Афиша kino.kz кроме кино: концерты, театр, стендап, спорт, туры, детям, искусство, развлечения. " +
+					"Без category — сразу все категории (для «куда сходить», «что интересного»); с category — только она. " +
+					"Можно отфильтровать по названию (query). Возвращает id события для kino_event_sessions.",
+				InputSchema: schema(`{"type":"object","properties":{
+					"category":{"type":"string","description":"концерт, театр, стендап, спорт, туры, детям, искусство, развлечения; пусто — все сразу"},
+					"query":{"type":"string","description":"часть названия; пусто — все"},
+					"days":{"type":"integer","description":"на сколько дней вперёд смотреть, по умолчанию 14","minimum":1,"maximum":60},
+					"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
+			},
+			run: runKinoEvents,
+		},
+		{
+			def: claude.Tool{
+				Name:        "kino_event_sessions",
+				Description: "Сеансы события (не фильма): дата, время, язык, цена «от» и buy_url для покупки. event_id и category — из kino_events.",
+				InputSchema: schema(`{"type":"object","required":["event_id","category"],"properties":{
+					"event_id":{"type":"integer"},
+					"category":{"type":"string","description":"категория события, как в kino_events, например «концерт»"},
+					"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
+			},
+			run: runKinoEventSessions,
 		},
 		{
 			def: claude.Tool{
@@ -84,16 +118,22 @@ func (a *Agent) tools() []tool {
 		},
 		{
 			def: claude.Tool{
-				Name:        "set_city",
-				Description: "Сменить город собеседника для кино: 1 — Астана, 2 — Алматы.",
-				InputSchema: schema(`{"type":"object","required":["city"],"properties":{"city":{"type":"integer","enum":[1,2]}}}`),
+				Name: "set_city",
+				Description: "Запомнить город собеседника. Вызывай сам, как только город понятен: человек его назвал, " +
+					"упомянул ориентир (Хан Шатыр, Байтерек, Мега Silk Way → Астана; Достык Плаза, Есентай, Кок-Тобе → Алматы) " +
+					"или выбрал кинотеатр в другом городе. Не спрашивай город отдельно.",
+				InputSchema: schema(`{"type":"object","required":["city"],"properties":{"city":{"type":"string","description":"название города, например «Караганда»"}}}`),
 			},
 			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-				var p struct{ City int }
+				var p struct{ City string }
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
 				}
-				return "ok: " + cityName(p.City), a.store.SetCity(tc.handle, p.City)
+				c, ok := kino.FindCity(p.City)
+				if !ok {
+					return nil, fmt.Errorf("город %q не найден среди городов kino.kz", p.City)
+				}
+				return "запомнил: " + c.Name, a.store.SetCity(tc.handle, c.ID)
 			},
 		},
 		{
@@ -151,21 +191,139 @@ func (a *Agent) tools() []tool {
 				return map[string]bool{"cancelled": ok}, err
 			},
 		},
+		{
+			def: claude.Tool{
+				Name:        "get_weather",
+				Description: "Погода на сегодня (мин/макс температура, осадки, ветер) и качество воздуха (PM2.5, европейский индекс EAQI) в городе. Отвечай фактами отсюда, не выдумывай.",
+				InputSchema: schema(`{"type":"object","properties":{"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
+			},
+			run: runGetWeather,
+		},
+		{
+			def: claude.Tool{
+				Name:        "get_rates",
+				Description: "Курсы USD, EUR, RUB к тенге от Нацбанка РК на сегодня и изменение к прошлому рабочему дню.",
+				InputSchema: schema(`{"type":"object","properties":{}}`),
+			},
+			run: func(ctx context.Context, a *Agent, _ toolCtx, _ json.RawMessage) (any, error) {
+				return a.rates.Rates(ctx)
+			},
+		},
+		{
+			def: claude.Tool{
+				Name: "set_briefing",
+				Description: "Включить/изменить время или выключить утренний брифинг (погода, воздух, курс валют, напоминания на сегодня). " +
+					"Вызывай, когда человек просит присылать утреннюю сводку или соглашается на твоё предложение.",
+				InputSchema: schema(`{"type":"object","required":["time"],"properties":{
+					"time":{"type":"string","description":"время HH:MM, например «08:00»; «off» — выключить"}}}`),
+			},
+			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Time string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				v := strings.TrimSpace(p.Time)
+				if strings.EqualFold(v, "off") || strings.EqualFold(v, "выкл") {
+					v = ""
+				}
+				if err := a.store.SetBriefingTime(tc.handle, v); err != nil {
+					return nil, err
+				}
+				if v == "" {
+					return "брифинг выключен", nil
+				}
+				return "брифинг включён на " + v, nil
+			},
+		},
+		{
+			def: claude.Tool{
+				Name:        "briefing_offered",
+				Description: "Вызови сразу после того, как ты предложил человеку утренний брифинг (согласился он или нет) — чтобы не предлагать повторно.",
+				InputSchema: schema(`{"type":"object","properties":{}}`),
+			},
+			run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+				return "ok", a.store.MarkBriefingOffered(tc.handle)
+			},
+		},
 	}
 }
 
-func cityOr(c, def int) int {
-	if c == kino.CityAstana || c == kino.CityAlmaty {
-		return c
+// runGetWeather returns whatever of forecast/air-quality it could fetch,
+// erroring only if both calls failed.
+func runGetWeather(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct{ City string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
 	}
-	return def
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"city": city.Name}
+	fc, fcErr := a.weather.Forecast(ctx, city.Lat, city.Lon)
+	if fcErr == nil {
+		out["temp_min_c"] = fc.TempMinC
+		out["temp_max_c"] = fc.TempMaxC
+		out["precipitation_mm"] = fc.PrecipMM
+		out["wind_max_kmh"] = fc.WindMaxKMH
+	}
+	aq, aqErr := a.weather.AirQuality(ctx, city.Lat, city.Lon)
+	if aqErr == nil {
+		out["pm2_5"] = aq.PM25
+		out["european_aqi"] = aq.EuropeanAQI
+	}
+	if fcErr != nil && aqErr != nil {
+		return nil, fmt.Errorf("погода: %v; воздух: %v", fcErr, aqErr)
+	}
+	return out, nil
+}
+
+// mcpTools turns each connected MCP server's tools into agent tools, named
+// "<server>__<tool>" so servers can never collide with each other or with
+// Ziz's built-in tools.
+func mcpTools(servers []MCPServer) []tool {
+	var out []tool
+	for _, s := range servers {
+		client := s.Client
+		for _, t := range s.Tools {
+			name, toolName := s.Name+"__"+t.Name, t.Name
+			out = append(out, tool{
+				def: claude.Tool{Name: name, Description: t.Description, InputSchema: t.InputSchema},
+				run: func(ctx context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (any, error) {
+					text, err := client.CallTool(ctx, toolName, in)
+					if err != nil {
+						return nil, err
+					}
+					if json.Valid([]byte(text)) {
+						return json.RawMessage(text), nil
+					}
+					return text, nil
+				},
+			})
+		}
+	}
+	return out
+}
+
+// resolveCity turns an optional city name from a tool call into a kino.kz city,
+// falling back to the person's city.
+func resolveCity(name string, tc toolCtx) (kino.City, error) {
+	if strings.TrimSpace(name) == "" {
+		c, _ := kino.CityByID(tc.city)
+		return c, nil
+	}
+	c, ok := kino.FindCity(name)
+	if !ok {
+		return kino.City{}, fmt.Errorf("город %q не найден среди городов kino.kz", name)
+	}
+	return c, nil
 }
 
 func runKinoMovies(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	var p struct {
 		Query string
 		Days  int
-		City  int
+		City  string
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
@@ -173,15 +331,19 @@ func runKinoMovies(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if p.Days <= 0 {
 		p.Days = 7
 	}
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
 	today := tc.now
-	movies, err := a.kino.Movies(ctx, cityOr(p.City, tc.city), today, today.AddDate(0, 0, p.Days))
+	movies, err := a.kino.Movies(ctx, city.ID, today, today.AddDate(0, 0, p.Days))
 	if err != nil {
 		return nil, err
 	}
 	if p.Query != "" {
 		movies = kino.FindMovie(movies, p.Query)
 	}
-	return movies, nil
+	return map[string]any{"city": city.Name, "movies": movies}, nil
 }
 
 func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -191,7 +353,7 @@ func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		After   string
 		Cinema  string
 		Limit   int
-		City    int
+		City    string
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
@@ -200,7 +362,11 @@ func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if err != nil {
 		return nil, fmt.Errorf("date must be YYYY-MM-DD: %w", err)
 	}
-	sessions, err := a.kino.Sessions(ctx, cityOr(p.City, tc.city), p.MovieID, date)
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := a.kino.Sessions(ctx, city.ID, p.MovieID, date)
 	if err != nil {
 		return nil, err
 	}
@@ -212,5 +378,87 @@ func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if len(sessions) > p.Limit {
 		sessions = sessions[:p.Limit]
 	}
-	return map[string]any{"total": total, "sessions": sessions}, nil
+	return map[string]any{"city": city.Name, "total": total, "sessions": sessions}, nil
+}
+
+// runKinoEvents fetches the given category, or — when none is given — every
+// category, merged and sorted by soonest date. A partial failure (one
+// category's request errors) doesn't fail the whole call as long as at
+// least one category came back.
+func runKinoEvents(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct {
+		Category string
+		Query    string
+		Days     int
+		City     string
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if p.Days <= 0 {
+		p.Days = 14
+	}
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
+
+	cats := kino.Categories
+	if strings.TrimSpace(p.Category) != "" {
+		c, ok := kino.FindCategory(p.Category)
+		if !ok {
+			return nil, fmt.Errorf("категория %q не найдена (концерт, театр, стендап, спорт, туры, детям, искусство, развлечения)", p.Category)
+		}
+		cats = []kino.Category{c}
+	}
+
+	from, to := tc.now, tc.now.AddDate(0, 0, p.Days)
+	var events []kino.Event
+	var errs []string
+	for _, cat := range cats {
+		evs, err := a.kino.Events(ctx, city.ID, cat.ID, from, to)
+		if err != nil {
+			errs = append(errs, cat.Name+": "+err.Error())
+			continue
+		}
+		if p.Query != "" {
+			evs = kino.FindEvent(evs, p.Query)
+		}
+		if len(cats) > 1 && len(evs) > maxEventsPerCategory {
+			evs = evs[:maxEventsPerCategory]
+		}
+		events = append(events, evs...)
+	}
+	if len(events) == 0 && len(errs) > 0 {
+		return nil, fmt.Errorf("не получилось получить афишу: %s", strings.Join(errs, "; "))
+	}
+	slices.SortStableFunc(events, func(a, b kino.Event) int { return cmp.Compare(a.NextDate, b.NextDate) })
+	if len(events) > maxEventsTotal {
+		events = events[:maxEventsTotal]
+	}
+	return map[string]any{"city": city.Name, "events": events}, nil
+}
+
+func runKinoEventSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct {
+		EventID  int `json:"event_id"`
+		Category string
+		City     string
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	cat, ok := kino.FindCategory(p.Category)
+	if !ok {
+		return nil, fmt.Errorf("категория %q не найдена", p.Category)
+	}
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := a.kino.EventSessions(ctx, city.ID, p.EventID, cat.Slug)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"city": city.Name, "sessions": sessions}, nil
 }

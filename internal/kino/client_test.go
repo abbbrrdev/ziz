@@ -59,6 +59,100 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+// eventsJSON is a trimmed real response to events.findEvents (standup,
+// Almaty). Note event_type_name is a venue sub-brand ("Punch Club"), not the
+// category — Events must get the category from the request, not this field.
+const eventsJSON = `[{"result":{"data":{"json":[
+ {"id":10672,"partner_name":"Stand Up Camp","event_type_id":270,"event_type_name":"Stand Up Camp","name":"Стендап-концерт: «Новые шутки»","age_restriction":18,"partner_city_name":"Алматы","price_from":3500,"next_session_date":"2026-11-05T00:00:00Z","is_presale":false},
+ {"id":9403,"partner_name":"Punch Stand-Up Club","event_type_id":270,"event_type_name":"Punch Club","name":"Миша Зейферт, Ипровизационный Концерт","age_restriction":18,"partner_city_name":"Алматы","price_from":3000,"next_session_date":"2026-11-13T00:00:00Z","is_presale":false}
+]}}}]`
+
+func TestEvents(t *testing.T) {
+	var gotCity, gotProc string
+	var gotInput map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _ := r.Cookie("city")
+		gotCity = c.Value
+		gotProc = strings.TrimPrefix(r.URL.Path, "/api/trpc/")
+		_ = json.Unmarshal([]byte(r.URL.Query().Get("input")), &gotInput)
+		w.Write([]byte(eventsJSON))
+	}))
+	defer srv.Close()
+
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	cat, ok := FindCategory("стендап")
+	if !ok {
+		t.Fatal("standup category must resolve")
+	}
+	from := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	events, err := c.Events(context.Background(), CityAlmaty, cat.ID, from, from.AddDate(0, 0, 14))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotCity != "2" || gotProc != "events.findEvents" {
+		t.Fatalf("city=%s proc=%s", gotCity, gotProc)
+	}
+	in := gotInput["0"].(map[string]any)["json"].(map[string]any)
+	if in["eventTypeId"].(float64) != float64(cat.ID) || in["startDate"] != "2026-11-05" {
+		t.Fatalf("bad input %v", in)
+	}
+	if len(events) != 2 {
+		t.Fatalf("events: %+v", events)
+	}
+	// Category/CategorySlug must come from the request's category, not the
+	// response's misleading per-event "event_type_name".
+	for _, e := range events {
+		if e.Category != "Стендап" || e.CategorySlug != "standup" {
+			t.Fatalf("category not overridden: %+v", e)
+		}
+	}
+	e0 := events[0]
+	if e0.ID != 10672 || e0.Venue != "Stand Up Camp" || e0.Age != 18 || e0.PriceFromKZT != 3500 || e0.NextDate != "2026-11-05" {
+		t.Fatalf("event 0: %+v", e0)
+	}
+	if found := FindEvent(events, "новые шутки"); len(found) != 1 || found[0].ID != 10672 {
+		t.Fatalf("FindEvent: %+v", found)
+	}
+}
+
+// eventSessionsJSON is a trimmed real response to events.getSessions.
+const eventSessionsJSON = `[{"result":{"data":{"json":[
+ {"event_date":"2026-11-05","event_date_to":null,"event_time":"21:00","lang_id":1,"lang_name":"Русский","price_from":3500,"session_id":862476,"is_entry":false,"session_type":1,"available_seats_count":17},
+ {"event_date":"2026-11-06","event_time":"19:00","lang_name":"-","price_from":4000,"session_id":862500,"available_seats_count":5}
+]}}}]`
+
+func TestEventSessions(t *testing.T) {
+	var gotInput map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.Unmarshal([]byte(r.URL.Query().Get("input")), &gotInput)
+		w.Write([]byte(eventSessionsJSON))
+	}))
+	defer srv.Close()
+
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	sessions, err := c.EventSessions(context.Background(), CityAlmaty, 10672, "standup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := gotInput["0"].(map[string]any)["json"].(map[string]any)
+	if in["id"].(float64) != 10672 {
+		t.Fatalf("bad input %v", in)
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("sessions: %+v", sessions)
+	}
+	s0 := sessions[0]
+	if s0.Date != "2026-11-05" || s0.Time != "21:00" || s0.Lang != "Русский" || s0.PriceFrom != 3500 || s0.Seats != 17 {
+		t.Fatalf("session 0: %+v", s0)
+	}
+	if want := srv.URL + "/ru/event/standup/10672/tickets/862476"; s0.BuyURL != want {
+		t.Fatalf("buy url = %q, want %q", s0.BuyURL, want)
+	}
+	if sessions[1].Lang != "" {
+		t.Fatalf("lang '-' must become empty: %+v", sessions[1])
+	}
+}
+
 func TestRetryOn503(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
