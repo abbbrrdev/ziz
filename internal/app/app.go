@@ -786,7 +786,7 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		}
 	} else {
 		city, _ := kino.CityByID(cfg.DefaultCity)
-		osmCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		osmCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		places, err := osm.New().Search(osmCtx, "ресторан", city.Lat, city.Lon, 5_000, 20, time.Now())
 		cancel()
 		if err != nil {

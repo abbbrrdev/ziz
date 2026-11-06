@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -22,16 +23,23 @@ import (
 )
 
 type Client struct {
-	URL       string
+	// URLs are public Overpass mirrors, tried in order: free servers are often
+	// overloaded (502/504/429), so a failure moves on to the next one.
+	URLs      []string
 	UserAgent string
 	HTTP      *http.Client
 }
 
 func New() *Client {
 	return &Client{
-		URL:       "https://overpass-api.de/api/interpreter",
+		URLs: []string{
+			"https://overpass-api.de/api/interpreter",
+			"https://overpass.private.coffee/api/interpreter",
+			"https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+			"https://overpass.kumi.systems/api/interpreter",
+		},
 		UserAgent: "Ziz/0.5 (personal assistant bot)",
-		HTTP:      &http.Client{Timeout: 30 * time.Second},
+		HTTP:      &http.Client{Timeout: 20 * time.Second},
 	}
 }
 
@@ -89,29 +97,26 @@ func (c *Client) Search(ctx context.Context, query string, lat, lon float64, rad
 	if !ok {
 		return nil, fmt.Errorf("osm: не понял, что искать в «%s»", query)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, strings.NewReader(url.Values{"data": {q}}.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", c.UserAgent)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("overpass: %s", resp.Status)
-	}
 	var raw struct {
 		Elements []element `json:"elements"`
 	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("overpass: decode: %w", err)
+	var errs []error
+	for _, u := range c.URLs {
+		body, err := c.post(ctx, u, q)
+		if err == nil {
+			err = json.Unmarshal(body, &raw) // an overloaded mirror may answer 200 with an HTML error page
+		}
+		if err == nil {
+			errs = nil
+			break
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", hostOf(u), err))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("overpass: все зеркала недоступны: %w", errors.Join(errs...))
 	}
 
 	type ranked struct {
@@ -140,6 +145,35 @@ func (c *Client) Search(ctx context.Context, query string, lat, lon float64, rad
 		res = append(res, r.p)
 	}
 	return res, nil
+}
+
+func (c *Client) post(ctx context.Context, u, q string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(url.Values{"data": {q}}.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", c.UserAgent)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(resp.Status)
+	}
+	return body, nil
+}
+
+func hostOf(u string) string {
+	if p, err := url.Parse(u); err == nil {
+		return p.Host
+	}
+	return u
 }
 
 // buildQuery turns "грузинский ресторан на Кунаева" into Overpass QL.

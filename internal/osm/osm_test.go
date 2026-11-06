@@ -53,8 +53,16 @@ func TestSearch(t *testing.T) {
 			{"type":"node","id":3,"lat":51.13,"lon":71.43,"tags":{"amenity":"restaurant"}}]}`))
 	}))
 	defer srv.Close()
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "busy", http.StatusBadGateway)
+	}))
+	defer down.Close()
+	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("<html>rate limited</html>"))
+	}))
+	defer html.Close()
 	c := New()
-	c.URL = srv.URL
+	c.URLs = []string{down.URL, html.URL, srv.URL} // the first two fail, the third answers
 	ps, err := c.Search(context.Background(), "грузинский ресторан", 51.13, 71.43, 20000, 5, time.Now())
 	if err != nil || len(ps) != 2 {
 		t.Fatalf("ps=%+v err=%v", ps, err)
@@ -63,5 +71,17 @@ func TestSearch(t *testing.T) {
 	if p.Name != "Хинкальная" || p.Address != "Кунаева, 10" || p.WhatsApp != "+77011112233" || len(p.Phones) != 2 ||
 		p.Phones[1] != "+77172000000" || p.Kind != "ресторан, кухня: грузинская, казахская" || p.URL != "https://www.openstreetmap.org/way/2" {
 		t.Fatalf("place = %+v", p)
+	}
+}
+
+func TestAllMirrorsDown(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "busy", http.StatusGatewayTimeout)
+	}))
+	defer down.Close()
+	c := New()
+	c.URLs = []string{down.URL, down.URL}
+	if _, err := c.Search(context.Background(), "кафе", 51, 71, 1000, 3, time.Now()); err == nil || !strings.Contains(err.Error(), "504") {
+		t.Fatalf("err = %v", err)
 	}
 }
