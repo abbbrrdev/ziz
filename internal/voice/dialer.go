@@ -250,6 +250,9 @@ func (s *sipConn) invite(ctx context.Context, number string, sdp []byte, ringTim
 			if method == "CANCEL" {
 				continue
 			}
+			if m.Status != 100 {
+				s.log.Info("call: sip", "status", m.Status, "reason", m.Reason, "q850", m.Get("Reason"))
+			}
 			switch {
 			case m.Status < 200:
 				provisional = true

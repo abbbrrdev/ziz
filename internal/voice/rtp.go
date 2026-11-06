@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,7 +37,8 @@ type rtpSession struct {
 	ts     uint32
 
 	onAudio func([]byte) // incoming G.711 payloads
-	drained chan struct{}
+
+	In, Out, Voiced atomic.Int64 // packets received / sent / sent with model speech (not silence)
 }
 
 func newRTP(conn *net.UDPConn, remote *net.UDPAddr, pt int, onAudio func([]byte)) *rtpSession {
@@ -82,6 +84,9 @@ func (r *rtpSession) Run(ctx context.Context) {
 		r.mu.Lock()
 		payload := pkt[12:]
 		n := copy(payload, r.queue)
+		if n > 0 {
+			r.Voiced.Add(1)
+		}
 		r.queue = r.queue[n:]
 		for i := n; i < frameBytes; i++ {
 			payload[i] = silence(r.pt)
@@ -97,7 +102,9 @@ func (r *rtpSession) Run(ctx context.Context) {
 		r.seq++
 		r.ts += frameBytes
 		if remote != nil {
-			_, _ = r.conn.WriteToUDP(pkt, remote)
+			if _, err := r.conn.WriteToUDP(pkt, remote); err == nil {
+				r.Out.Add(1)
+			}
 		}
 	}
 }
@@ -111,6 +118,9 @@ func (r *rtpSession) receive(ctx context.Context) {
 			continue
 		}
 		payload, pt, ok := rtpPayload(buf[:n])
+		if ok {
+			r.In.Add(1)
+		}
 		if !ok || pt != r.pt {
 			continue // DTMF, comfort noise, RTCP
 		}

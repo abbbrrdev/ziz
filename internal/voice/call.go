@@ -191,6 +191,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		d.bye()
 		return Result{Status: "failed", Summary: err.Error()}
 	}
+	log.Info("call: media", "ours", media.String(), "theirs", net.JoinHostPort(ip, fmt.Sprint(port)), "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
 	remote := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 
 	cfg := s.RT
@@ -216,6 +217,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	go media2.Run(callCtx)
 
 	res = s.converse(callCtx, d, rt, media2, log)
+	log.Info("call: audio stats", "rtp_in", media2.In.Load(), "rtp_out", media2.Out.Load(), "ziz_spoke_frames", media2.Voiced.Load())
 	if res.Status == "" {
 		res.Status = "needs_decision"
 		if res.Summary == "" {
@@ -230,6 +232,9 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 // other side hangs up or time runs out.
 func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *rtpSession, log *slog.Logger) (res Result) {
 	events := rt.Events(ctx)
+	answered := time.Now()
+	modelEvents := map[string]int{}
+	defer func() { log.Info("call: model events", "counts", fmt.Sprint(modelEvents)) }()
 	greet := time.NewTimer(2500 * time.Millisecond) // nobody spoke after picking up → we start
 	defer greet.Stop()
 	spoke := false
@@ -265,7 +270,7 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 			}
 			if m.IsRequest() {
 				if d.handleRequest(m) {
-					log.Info("call: they hung up")
+					log.Info("call: they hung up", "after_answer", time.Since(answered).Round(100*time.Millisecond), "q850", m.Get("Reason"))
 					return res
 				}
 			} else if m.Status >= 200 && m.Status < 300 {
@@ -280,6 +285,10 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 				weHangUp()
 				return res
 			}
+			if !strings.HasSuffix(e.Type, ".delta") || modelEvents[e.Type] == 0 {
+				log.Debug("call: model event", "type", e.Type)
+			}
+			modelEvents[e.Type]++
 			switch e.Type {
 			case "response.output_audio.delta", "response.audio.delta":
 				if b, err := base64.StdEncoding.DecodeString(e.Delta); err == nil {
@@ -311,6 +320,8 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 				hangupAt = time.After(300 * time.Millisecond)
 			case "error":
 				log.Warn("call: model error", "error", string(e.Error))
+			case "session.updated":
+				log.Info("call: model ready")
 			}
 		}
 	}
