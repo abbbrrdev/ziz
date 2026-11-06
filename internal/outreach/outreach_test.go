@@ -126,3 +126,26 @@ func TestNormalizePhone(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveForgivesBadIDs(t *testing.T) {
+	s, f, _ := open(t, ModeTest)
+	ctx := context.Background()
+	th, _ := s.Start(ctx, "tg:1", "Nana Restaurant", "+77765998855", "столик", "Здравствуйте!")
+	for _, ref := range []string{th.ID, "#" + strings.ToUpper(th.ID), "«" + th.ID + "»", "+7 776 599 88 55", "nana", "переписка " + th.ID, "что-то не то"} {
+		if _, err := s.Reply(ctx, "tg:1", ref, "ок"); err != nil {
+			t.Errorf("ref %q: %v", ref, err)
+		}
+	}
+	// two open threads: a wrong id is an error that lists them
+	s.Start(ctx, "tg:1", "Дереджани", "+77172282900", "столик", "Здравствуйте!")
+	if _, err := s.Reply(ctx, "tg:1", "zzz", "ок"); err == nil || !strings.Contains(err.Error(), "Дереджани") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := s.Reply(ctx, "tg:1", "дереджани", "ок"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reply(ctx, "tg:2", th.ID, "чужой"); err == nil {
+		t.Fatal("another person's thread must not resolve")
+	}
+	_ = f
+}

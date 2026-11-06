@@ -172,9 +172,9 @@ func (s *Service) Reply(ctx context.Context, owner, id, text string) (Thread, er
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.find(func(t *Thread) bool { return t.ID == id && t.Owner == owner })
-	if t == nil {
-		return Thread{}, fmt.Errorf("переписка %s не найдена", id)
+	t, err := s.resolve(owner, id)
+	if err != nil {
+		return Thread{}, err
 	}
 	if t.Status != StatusOpen {
 		return Thread{}, fmt.Errorf("переписка %s уже закрыта (%s)", id, t.Status)
@@ -201,9 +201,9 @@ func (s *Service) Close(owner, id, status, summary string) (Thread, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.find(func(t *Thread) bool { return t.ID == id && t.Owner == owner })
-	if t == nil {
-		return Thread{}, fmt.Errorf("переписка %s не найдена", id)
+	t, err := s.resolve(owner, id)
+	if err != nil {
+		return Thread{}, err
 	}
 	t.Status, t.Summary, t.Updated = status, strings.TrimSpace(summary), s.now()
 	return *t, s.save()
@@ -294,6 +294,49 @@ func (s *Service) address(t *Thread) string {
 		return t.ReplyTo
 	}
 	return "wa:" + t.Target
+}
+
+// resolve finds owner's thread by what the model passed as chat_id. Models
+// garble ids («#bf4d42b», «BF4D42B», the business phone, its name), so it
+// accepts those too, and with a single open thread it simply takes that one.
+func (s *Service) resolve(owner, ref string) (*Thread, error) {
+	ref = strings.ToLower(strings.Trim(strings.TrimSpace(ref), "#«»\"' "))
+	if t := s.find(func(t *Thread) bool { return t.Owner == owner && t.ID == ref }); t != nil {
+		return t, nil
+	}
+	if ph := NormalizePhone(ref); ph != "" {
+		if t := s.find(func(t *Thread) bool { return t.Owner == owner && t.Status == StatusOpen && t.Phone == ph }); t != nil {
+			return t, nil
+		}
+	}
+	var open []*Thread
+	for _, t := range s.threads {
+		if t.Owner == owner && t.Status == StatusOpen {
+			open = append(open, t)
+		}
+	}
+	if ref != "" {
+		var byName []*Thread
+		for _, t := range open {
+			if strings.Contains(strings.ToLower(t.Business), ref) || strings.Contains(ref, t.ID) {
+				byName = append(byName, t)
+			}
+		}
+		if len(byName) == 1 {
+			return byName[0], nil
+		}
+	}
+	switch len(open) {
+	case 1:
+		return open[0], nil
+	case 0:
+		return nil, errors.New("открытых переписок нет — начни новую через contact_business")
+	}
+	var ids []string
+	for _, t := range open {
+		ids = append(ids, t.ID+" ("+t.Business+")")
+	}
+	return nil, fmt.Errorf("переписка %q не найдена; открытые: %s", ref, strings.Join(ids, ", "))
 }
 
 func (s *Service) find(match func(*Thread) bool) *Thread {
