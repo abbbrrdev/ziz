@@ -580,7 +580,7 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 		return nil
 	}
 	return voice.New(voice.Config{
-		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo,
+		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo, DialFormat: cfg.DialFormat,
 		Account:   voice.Account{Server: cfg.SIPServer, User: cfg.SIPUser, Password: cfg.SIPPassword, STUN: cfg.STUN},
 		OpenAIKey: cfg.OpenAIKey, Model: cfg.VoiceModel, Voice: cfg.Voice, MaxConcurrency: 2,
 	}, log)
@@ -620,6 +620,7 @@ func callOnce(ctx context.Context, phone, purpose string) error {
 		return errors.New("звонки выключены: нужны ZIZ_SIP_USER, ZIZ_SIP_PASSWORD и ZIZ_CALLS≠off")
 	}
 	svc.Mode = voice.ModeLive // the number is given explicitly
+	svc.Record = true         // keep what the other side said: we transcribe it below
 	if err := svc.Enabled(); err != nil {
 		return err
 	}
@@ -635,6 +636,22 @@ func callOnce(ctx context.Context, phone, purpose string) error {
 		fmt.Printf("  %s: %s\n", l.Who, l.Text)
 	}
 	fmt.Printf("итог: %s — %s (%s)\n", res.Status, res.Summary, res.Duration)
+	if len(res.Recording) > 0 {
+		path := filepath.Join(cfg.DataDir, "last-call.wav")
+		if err := os.WriteFile(path, res.Recording, 0o600); err == nil {
+			fmt.Println("запись собеседника:", path)
+		}
+		if cfg.OpenAIKey != "" {
+			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			text, err := speech.New(cfg.OpenAIKey, cfg.STTModel).Transcribe(tctx, res.Recording, "audio/wav")
+			cancel()
+			if err != nil {
+				fmt.Println("расшифровать запись не вышло:", err)
+			} else {
+				fmt.Printf("что было слышно на линии: «%s»\n", strings.TrimSpace(text))
+			}
+		}
+	}
 	return nil
 }
 

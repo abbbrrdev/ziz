@@ -74,6 +74,7 @@ type Config struct {
 	STUN          string // ZIZ_STUN, default stun.l.google.com:19302; "off" to disable
 	VoiceModel    string // ZIZ_VOICE_MODEL, default gpt-realtime-2.1
 	Voice         string // ZIZ_VOICE, default marin
+	DialFormat    string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
 	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
 }
@@ -222,6 +223,7 @@ func Load(envFile string) (*Config, error) {
 	}
 	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
 	c.Voice = get("ZIZ_VOICE", "marin")
+	c.DialFormat = get("ZIZ_DIAL_FORMAT", "8")
 	if c.ZadarmaKey, err = resolveSecret(os.Getenv("ZIZ_ZADARMA_KEY")); err != nil {
 		return nil, fmt.Errorf("ZIZ_ZADARMA_KEY: %w", err)
 	}

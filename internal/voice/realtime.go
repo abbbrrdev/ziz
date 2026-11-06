@@ -56,9 +56,10 @@ func dialRealtime(ctx context.Context, c rtConfig, pt int) (*realtime, error) {
 			"output_modalities": []string{"audio"},
 			"audio": map[string]any{
 				"input": map[string]any{
-					"format":         map[string]any{"type": format},
-					"transcription":  map[string]any{"model": "gpt-4o-transcribe", "language": "ru"},
-					"turn_detection": map[string]any{"type": "semantic_vad"},
+					"format":        map[string]any{"type": format},
+					"transcription": map[string]any{"model": "gpt-4o-transcribe", "language": "ru"},
+					// phone lines: plain VAD reacts faster and more predictably than semantic_vad
+					"turn_detection": map[string]any{"type": "server_vad", "silence_duration_ms": 500, "prefix_padding_ms": 300},
 				},
 				"output": map[string]any{
 					"format": map[string]any{"type": format},
@@ -83,6 +84,18 @@ func (r *realtime) send(v any) error {
 		return err
 	}
 	return r.ws.WriteText(b)
+}
+
+// SetCodec switches input and output to A-law (8) or μ-law (0) — used when
+// the session was opened during ringing, before the codec was known.
+func (r *realtime) SetCodec(pt int) error {
+	format := "audio/pcmu"
+	if pt == 8 {
+		format = "audio/pcma"
+	}
+	f := map[string]any{"type": format}
+	return r.send(map[string]any{"type": "session.update", "session": map[string]any{"type": "realtime",
+		"audio": map[string]any{"input": map[string]any{"format": f}, "output": map[string]any{"format": f}}}})
 }
 
 // Audio streams caller audio to the model.

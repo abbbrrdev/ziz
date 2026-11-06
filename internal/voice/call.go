@@ -50,6 +50,7 @@ type Result struct {
 	Transcript []Line        `json:"transcript,omitempty"`
 	Duration   time.Duration `json:"-"`
 	Target     string        `json:"-"` // number actually dialled
+	Recording  []byte        `json:"-"` // what the other side said, WAV (only with Service.Record)
 }
 
 type Service struct {
@@ -58,11 +59,17 @@ type Service struct {
 	Acc    Account
 	RT     rtConfig
 	Log    *slog.Logger
+	Record bool // keep the other side's audio in Result.Recording (debugging)
+	// DialFormat is how the provider wants Kazakh numbers dialled:
+	// "8" → 87011234567 (default; Zadarma's KZ PBX adds a country code to 7701…),
+	// "7" → 77011234567, "+" → +77011234567.
+	DialFormat string
 
 	slots chan struct{} // concurrent calls
 }
 
 type Config struct {
+	DialFormat     string
 	Mode, TestTo   string
 	Account        Account
 	OpenAIKey      string
@@ -74,7 +81,7 @@ func New(c Config, log *slog.Logger) *Service {
 	return &Service{
 		Mode: c.Mode, TestTo: c.TestTo, Acc: c.Account, Log: log,
 		RT:    rtConfig{URL: "wss://api.openai.com/v1/realtime", Key: c.OpenAIKey, Model: c.Model, Voice: c.Voice},
-		slots: make(chan struct{}, max(c.MaxConcurrency, 1)),
+		slots: make(chan struct{}, max(c.MaxConcurrency, 1)), DialFormat: c.DialFormat,
 	}
 }
 
@@ -130,6 +137,22 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 	return target, nil
 }
 
+// DialString renders +7… the way the provider expects it (see Service.DialFormat).
+func DialString(phone, format string) string {
+	d := digits(phone)
+	if d == "" || d[0] != '7' || len(d) != 11 {
+		return d // not a Kazakh/Russian number: international digits as is
+	}
+	switch format {
+	case "7":
+		return d
+	case "+":
+		return "+" + d
+	default:
+		return "8" + d[1:]
+	}
+}
+
 func digits(phone string) string {
 	var b strings.Builder
 	for _, r := range phone {
@@ -169,10 +192,30 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	defer rtpConn.Close()
 	media := publicAddr(rtpConn, s.Acc.STUN, sipc.server, log)
 
+	// connect the voice model while the phone rings, so it is ready when they pick up
+	cfg := s.RT
+	cfg.Instructions = instructions(req, time.Now())
+	cfg.Tools = []map[string]any{finishTool}
+	type rtDial struct {
+		rt  *realtime
+		err error
+	}
+	rtCh := make(chan rtDial, 1)
+	go func() {
+		rt, err := dialRealtime(ctx, cfg, 0)
+		rtCh <- rtDial{rt, err}
+	}()
+	takeRT := func() (*realtime, error) { r := <-rtCh; return r.rt, r.err }
+
 	log.Info("call: dialing")
-	d, err := sipc.invite(ctx, digits(target), offerSDP(media.IP.String(), media.Port, fmt.Sprint(time.Now().Unix())), ringTimeout,
+	dial := DialString(target, s.DialFormat)
+	log.Info("call: dial string", "dial", dial)
+	d, err := sipc.invite(ctx, dial, offerSDP(media.IP.String(), media.Port, fmt.Sprint(time.Now().Unix())), ringTimeout,
 		func() { log.Info("call: ringing") })
 	if err != nil {
+		if rt, _ := takeRT(); rt != nil {
+			rt.Close()
+		}
 		var ce *CallError
 		if errors.As(err, &ce) {
 			log.Info("call: not answered", "status", ce.Status, "reason", ce.Reason)
@@ -186,6 +229,10 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	}
 	log.Info("call: answered")
 
+	rt, rtErr := takeRT()
+	if rt != nil {
+		defer rt.Close()
+	}
 	ip, port, pt, err := answerSDP(d.answer)
 	if err != nil {
 		d.bye()
@@ -194,22 +241,28 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	log.Info("call: media", "ours", media.String(), "theirs", net.JoinHostPort(ip, fmt.Sprint(port)), "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
 	remote := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 
-	cfg := s.RT
-	cfg.Instructions = instructions(req, time.Now())
-	cfg.Tools = []map[string]any{finishTool}
-	rt, err := dialRealtime(ctx, cfg, pt)
-	if err != nil {
-		log.Error("call: realtime", "err", err)
+	if rtErr != nil {
+		log.Error("call: realtime", "err", rtErr)
 		d.bye()
-		return Result{Status: "failed", Summary: "голосовая модель недоступна: " + err.Error()}
+		return Result{Status: "failed", Summary: "голосовая модель недоступна: " + rtErr.Error()}
 	}
-	defer rt.Close()
+	if pt != 0 {
+		if err := rt.SetCodec(pt); err != nil {
+			d.bye()
+			return Result{Status: "failed", Summary: "голосовая модель: " + err.Error()}
+		}
+	}
 
 	callCtx, endCall := context.WithTimeout(ctx, maxCallTime)
 	defer endCall()
 
+	var rec *recorder
+	if s.Record {
+		rec = &recorder{pt: pt}
+	}
 	var sendErr sync.Once
 	media2 := newRTP(rtpConn, remote, pt, func(b []byte) {
+		rec.add(b)
 		if err := rt.Audio(b); err != nil {
 			sendErr.Do(func() { log.Warn("call: audio to model", "err", err) })
 		}
@@ -224,6 +277,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 			res.Summary = "звонок оборвался, итог неясен"
 		}
 	}
+	res.Recording = rec.WAV()
 	log.Info("call: done", "status", res.Status, "summary", res.Summary, "lines", len(res.Transcript))
 	return res
 }
@@ -235,9 +289,9 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 	answered := time.Now()
 	modelEvents := map[string]int{}
 	defer func() { log.Info("call: model events", "counts", fmt.Sprint(modelEvents)) }()
-	greet := time.NewTimer(2500 * time.Millisecond) // nobody spoke after picking up → we start
+	greet := time.NewTimer(2500 * time.Millisecond) // the model hasn't started talking 2.5 s after pickup → it starts
 	defer greet.Stop()
-	spoke := false
+	modelTalking := false
 	var hangupAt <-chan time.Time
 	weHangUp := func() { d.bye() }
 
@@ -260,7 +314,8 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 			return res
 
 		case <-greet.C:
-			if !spoke {
+			if !modelTalking {
+				log.Debug("call: greeting first")
 				_ = rt.Respond()
 			}
 
@@ -290,16 +345,17 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 			}
 			modelEvents[e.Type]++
 			switch e.Type {
+			case "response.created":
+				modelTalking = true
 			case "response.output_audio.delta", "response.audio.delta":
+				modelTalking = true
 				if b, err := base64.StdEncoding.DecodeString(e.Delta); err == nil {
 					media.Play(b)
 				}
 			case "input_audio_buffer.speech_started":
-				spoke = true
 				media.Flush() // they talk over us: stop speaking
 			case "conversation.item.input_audio_transcription.completed":
 				if t := strings.TrimSpace(e.Transcript); t != "" {
-					spoke = true
 					res.Transcript = append(res.Transcript, Line{"them", t})
 					log.Info("call: them", "text", t)
 				}

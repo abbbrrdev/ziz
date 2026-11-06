@@ -19,6 +19,20 @@ import (
 	"time"
 )
 
+func TestDialString(t *testing.T) {
+	for _, c := range []struct{ phone, format, want string }{
+		{"+77077287356", "", "87077287356"},
+		{"+7 707 728 73 56", "8", "87077287356"},
+		{"87077287356", "7", "77077287356"},
+		{"+77077287356", "+", "+77077287356"},
+		{"+998901234567", "8", "998901234567"},
+	} {
+		if got := DialString(c.phone, c.format); got != c.want {
+			t.Errorf("DialString(%q, %q) = %q, want %q", c.phone, c.format, got, c.want)
+		}
+	}
+}
+
 func TestDigestRFC2617(t *testing.T) {
 	c := challenge{realm: "testrealm@host.com", nonce: "dcd98b7102dd2f0e8b11d0f600bfb0c093", qop: "auth", opaque: "5ccc069c403ebaf9f0171e9517f40e41"}
 	got := c.authorization("Mufasa", "Circle Of Life", "GET", "/dir/index.html", "0a4f113b", 1)
@@ -293,7 +307,7 @@ func TestCallEndToEnd(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	saw := pbx.saw()
-	for _, want := range []string{"INVITE", "ACK407", "INVITE+auth:77713061616", "ACK", "BYE"} {
+	for _, want := range []string{"INVITE", "ACK407", "INVITE+auth:87713061616", "ACK", "BYE"} {
 		if !strings.Contains(saw, want) {
 			t.Errorf("pbx did not see %s: %s", want, saw)
 		}
@@ -355,5 +369,26 @@ func TestZadarmaBalance(t *testing.T) {
 	b, err := zadarmaBalance(context.Background(), srv.URL, "k", "s")
 	if err != nil || b != "6964.66 KZT" {
 		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestG711Decode(t *testing.T) {
+	// silence decodes to ~0, full-scale codes to large magnitudes with the right sign
+	if v := ulaw(0xFF); v != 0 {
+		t.Errorf("ulaw silence = %d", v)
+	}
+	if v := alaw(0xD5); v < -16 || v > 16 {
+		t.Errorf("alaw silence = %d", v)
+	}
+	if ulaw(0x00) != -32124 || ulaw(0x80) != 32124 {
+		t.Errorf("ulaw extremes = %d %d", ulaw(0x00), ulaw(0x80))
+	}
+	if alaw(0xAA) != 32256 || alaw(0x2A) != -32256 {
+		t.Errorf("alaw extremes = %d %d", alaw(0xAA), alaw(0x2A))
+	}
+	r := &recorder{pt: 0}
+	r.add([]byte{0xFF, 0xFF})
+	if w := r.WAV(); len(w) != 44+4 || string(w[:4]) != "RIFF" {
+		t.Fatalf("wav len %d", len(w))
 	}
 }
