@@ -1,0 +1,481 @@
+// Package desktop lets Ziz operate people's computers — a parent's laptop, a
+// colleague's PC — with a real mouse and keyboard. The Ziz Desktop app (Mac:
+// desktop/mac, Windows: desktop/windows) is the hands, eyes, ears and voice:
+// it long-polls this server for jobs, clicks and types, returns screenshots,
+// sends the person's spoken request and reads answers aloud. The server runs
+// the thinking — a loop with the OpenAI Responses API `computer` tool — so a
+// task can come from the person at the computer (voice) or from a helper in
+// Telegram («у мамы завис браузер»), and helpers get a report either way.
+//
+// Each computer has its own token (data/devices.json, `ziz device add`).
+package desktop
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Job is what a computer should do next.
+type Job struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"` // step | screenshot | confirm | say | done
+	Actions []Action `json:"actions,omitempty"`
+	Text    string   `json:"text,omitempty"` // status line / question / phrase to speak / final answer
+}
+
+// Action mirrors the Responses API computer actions.
+type Action struct {
+	Type    string   `json:"type"` // click | double_click | drag | move | scroll | keypress | type | wait | screenshot
+	X       int      `json:"x,omitempty"`
+	Y       int      `json:"y,omitempty"`
+	Button  string   `json:"button,omitempty"`
+	Text    string   `json:"text,omitempty"`
+	Keys    []string `json:"keys,omitempty"`
+	ScrollX int      `json:"scroll_x,omitempty"`
+	ScrollY int      `json:"scroll_y,omitempty"`
+	Path    []Point  `json:"path,omitempty"`
+}
+
+type Point struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// Result is a computer's answer to a job.
+type Result struct {
+	ID         string `json:"id"`
+	Screenshot string `json:"screenshot,omitempty"` // base64 PNG
+	OK         bool   `json:"ok"`                   // for confirm
+	Error      string `json:"error,omitempty"`
+}
+
+// Info describes a computer to the runner.
+type Info struct {
+	Name string
+	OS   string // mac | windows
+}
+
+// Task says where a task came from: Helper is the chat handle that asked
+// from a chat (empty when the person at the computer asked).
+type Task struct {
+	Device      Device
+	Instruction string
+	Helper      string
+}
+
+type deviceKey struct{}
+
+// WithDevice marks a context as «this request was made at that computer».
+func WithDevice(ctx context.Context, d Device) context.Context {
+	return context.WithValue(ctx, deviceKey{}, d)
+}
+
+// DeviceFrom returns the computer a request was made at, if any.
+func DeviceFrom(ctx context.Context) (Device, bool) {
+	d, ok := ctx.Value(deviceKey{}).(Device)
+	return d, ok
+}
+
+// Assistant answers a request made at a linked computer with the whole of
+// Ziz (memory, cinema, reminders… and this computer). It returns the reply
+// to show on the computer.
+type Assistant func(ctx context.Context, d Device, text string) (string, error)
+
+// Transcriber turns the person's recorded request into text.
+type Transcriber interface {
+	Transcribe(ctx context.Context, audio []byte, mime string) (string, error)
+}
+
+type Hub struct {
+	Reg      *Registry
+	Run      Runner
+	Speech   Transcriber // nil: no voice requests
+	Log      *slog.Logger
+	OnDone   func(t Task, result string) // report to helpers
+	PollWait time.Duration
+	// OpenRegistration lets a freshly installed app register itself.
+	OpenRegistration bool
+	// Assistant handles requests from linked computers; nil → computer control only.
+	Assistant Assistant
+
+	mu    sync.Mutex
+	conns map[string]*conn // by device ID
+	codes map[string]linkCode
+}
+
+type linkCode struct {
+	device string
+	exp    time.Time
+}
+
+type conn struct {
+	jobs     chan Job
+	results  map[string]chan Result
+	lastSeen time.Time
+	os, host string
+	cancel   context.CancelFunc
+	seq      int
+}
+
+func NewHub(reg *Registry, run Runner, log *slog.Logger) *Hub {
+	return &Hub{Reg: reg, Run: run, Log: log, PollWait: 25 * time.Second, conns: map[string]*conn{}, codes: map[string]linkCode{}}
+}
+
+func (h *Hub) conn(id string) *conn {
+	c := h.conns[id]
+	if c == nil {
+		c = &conn{jobs: make(chan Job, 1), results: map[string]chan Result{}}
+		h.conns[id] = c
+	}
+	return c
+}
+
+// Status of one computer.
+type Status struct {
+	Device Device
+	Online bool
+	Busy   bool
+	OS     string
+}
+
+func (h *Hub) Status(d Device) Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.conn(d.ID)
+	return Status{Device: d, Online: time.Since(c.lastSeen) < 45*time.Second, Busy: c.cancel != nil, OS: c.os}
+}
+
+// Start runs a task on a computer in the background.
+func (h *Hub) Start(ctx context.Context, t Task) error {
+	st := h.Status(t.Device)
+	if !st.Online {
+		return fmt.Errorf("компьютер «%s» не в сети: Ziz Desktop на нём не запущен или компьютер выключен", t.Device.Name)
+	}
+	h.mu.Lock()
+	c := h.conn(t.Device.ID)
+	if c.cancel != nil {
+		h.mu.Unlock()
+		return fmt.Errorf("на компьютере «%s» уже выполняется задача — дождись или скажи «стоп»", t.Device.Name)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
+	c.cancel = cancel
+	info := Info{Name: t.Device.Name, OS: c.os}
+	h.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			h.mu.Lock()
+			h.conn(t.Device.ID).cancel = nil
+			h.mu.Unlock()
+		}()
+		h.Log.Info("desktop: task", "device", t.Device.Name, "from", t.Helper, "instruction", t.Instruction)
+		dev := deviceRef{h, t.Device.ID}
+		if t.Helper == "" {
+			h.Show(t.Device.ID, "say", "Сейчас посмотрю и помогу. Пока ничего не нажимайте.")
+		} else {
+			h.Show(t.Device.ID, "say", "Здравствуйте! Меня попросили помочь с компьютером. Сейчас всё сделаю, пока ничего не нажимайте.")
+		}
+		result, err := h.Run.Run(ctx, t.Instruction, dev, info)
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			result = "Остановил по команде."
+		case err != nil:
+			result = "Не получилось: " + err.Error()
+		}
+		h.Log.Info("desktop: task done", "device", t.Device.Name, "result", result)
+		h.Show(t.Device.ID, "done", result)
+		if h.OnDone != nil {
+			h.OnDone(t, result)
+		}
+	}()
+	return nil
+}
+
+// request handles something the person at the computer asked: a linked
+// computer gets the whole Ziz, a standalone one — computer control only.
+func (h *Hub) request(ctx context.Context, d Device, text string) error {
+	if !d.Linked() || h.Assistant == nil {
+		return h.Start(ctx, Task{Device: d, Instruction: text})
+	}
+	h.Log.Info("desktop: request to Ziz", "device", d.Name, "owner", d.Owner, "text", text)
+	go func() {
+		ctx, cancel := context.WithTimeout(WithDevice(context.WithoutCancel(ctx), d), 3*time.Minute)
+		defer cancel()
+		reply, err := h.Assistant(ctx, d, text)
+		if err != nil {
+			reply = "Не получилось: " + err.Error()
+		}
+		if strings.TrimSpace(reply) != "" {
+			h.Show(d.ID, "answer", reply)
+		}
+	}()
+	return nil
+}
+
+// LinkCode makes a short code the person sends to Ziz in a chat
+// («связать 482913») to link this computer to their account.
+func (h *Hub) LinkCode(d Device) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, lc := range h.codes { // one live code per computer, drop stale ones
+		if lc.device == d.ID || time.Now().After(lc.exp) {
+			delete(h.codes, c)
+		}
+	}
+	var code string
+	for {
+		b := make([]byte, 3)
+		_, _ = rand.Read(b)
+		code = fmt.Sprintf("%06d", (int(b[0])<<16|int(b[1])<<8|int(b[2]))%1000000)
+		if _, taken := h.codes[code]; !taken {
+			break
+		}
+	}
+	h.codes[code] = linkCode{device: d.ID, exp: time.Now().Add(10 * time.Minute)}
+	return code
+}
+
+// Link uses a code: handle becomes the computer's owner («связать») or a
+// helper of the person at it («помогать»).
+func (h *Hub) Link(code, handle string, asOwner bool) (Device, error) {
+	h.mu.Lock()
+	lc, ok := h.codes[code]
+	if ok {
+		delete(h.codes, code)
+	}
+	h.mu.Unlock()
+	if !ok || time.Now().After(lc.exp) {
+		return Device{}, errors.New("код не подошёл или устарел — возьми новый в меню Ziz на компьютере")
+	}
+	d, err := h.Reg.Link(lc.device, handle, asOwner)
+	if err != nil {
+		return Device{}, err
+	}
+	h.Show(d.ID, "linked", "")
+	return d, nil
+}
+
+// Stop cancels the running task on a computer.
+func (h *Hub) Stop(d Device) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.conn(d.ID)
+	if c.cancel == nil {
+		return false
+	}
+	c.cancel()
+	return true
+}
+
+type deviceRef struct {
+	h  *Hub
+	id string
+}
+
+func (d deviceRef) Do(ctx context.Context, j Job) (Result, error) { return d.h.do(ctx, d.id, j) }
+
+func (h *Hub) do(ctx context.Context, id string, j Job) (Result, error) {
+	h.mu.Lock()
+	c := h.conn(id)
+	c.seq++
+	j.ID = fmt.Sprintf("j%d", c.seq)
+	ch := make(chan Result, 1)
+	c.results[j.ID] = ch
+	jobs := c.jobs
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(c.results, j.ID)
+		h.mu.Unlock()
+	}()
+
+	select {
+	case jobs <- j:
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+	timeout := time.NewTimer(90 * time.Second) // a confirm dialog may wait for the person
+	defer timeout.Stop()
+	select {
+	case r := <-ch:
+		if r.Error != "" {
+			return r, errors.New(r.Error)
+		}
+		return r, nil
+	case <-timeout.C:
+		return Result{}, errors.New("компьютер не ответил (приложение закрыто или компьютер уснул)")
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+// Show sends a message to a computer without waiting (say / done).
+func (h *Hub) Show(id, kind, text string) {
+	h.mu.Lock()
+	c := h.conn(id)
+	c.seq++
+	j := Job{ID: fmt.Sprintf("j%d", c.seq), Kind: kind, Text: text}
+	jobs := c.jobs
+	h.mu.Unlock()
+	select {
+	case jobs <- j:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// Handler serves the Ziz Desktop apps.
+func (h *Hub) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /desktop/poll", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		h.mu.Lock()
+		c := h.conn(d.ID)
+		c.lastSeen = time.Now()
+		if v := r.URL.Query().Get("os"); v != "" {
+			c.os = v
+		}
+		if v := r.URL.Query().Get("device"); v != "" {
+			c.host = v
+		}
+		jobs := c.jobs
+		h.mu.Unlock()
+		select {
+		case j := <-jobs:
+			writeJSON(w, http.StatusOK, j)
+		case <-time.After(h.PollWait):
+			w.WriteHeader(http.StatusNoContent)
+		case <-r.Context().Done():
+		}
+	}))
+	mux.HandleFunc("POST /desktop/result", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		var res Result
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&res); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		h.mu.Lock()
+		c := h.conn(d.ID)
+		c.lastSeen = time.Now()
+		ch := c.results[res.ID]
+		h.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- res:
+			default:
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+	// a typed request from the person at the computer
+	mux.HandleFunc("POST /desktop/task", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		var in struct{ Text string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"text"}`})
+			return
+		}
+		h.touch(d)
+		if err := h.request(r.Context(), d, strings.TrimSpace(in.Text)); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"started": true, "text": strings.TrimSpace(in.Text)})
+	}))
+	// a spoken request: audio in the body (audio/wav, audio/mp4…)
+	mux.HandleFunc("POST /desktop/voice", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		if h.Speech == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "распознавание речи не настроено на сервере"})
+			return
+		}
+		audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
+		if err != nil || len(audio) < 1000 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "пустая запись"})
+			return
+		}
+		h.touch(d)
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		text, err := h.Speech.Transcribe(ctx, audio, r.Header.Get("Content-Type"))
+		cancel()
+		text = strings.TrimSpace(text)
+		if err != nil || text == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "не расслышал, скажите ещё раз"})
+			return
+		}
+		if err := h.request(r.Context(), d, text); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "text": text})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"started": true, "text": text})
+	}))
+	mux.HandleFunc("POST /desktop/register", func(w http.ResponseWriter, r *http.Request) {
+		if !h.OpenRegistration {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "сервер не принимает новые компьютеры"})
+			return
+		}
+		var in struct{ Name, OS string }
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in)
+		d, token, err := h.Reg.Register(trimName(in.Name), in.OS)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		h.Log.Info("desktop: registered", "device", d.Name, "os", in.OS, "from", r.RemoteAddr)
+		writeJSON(w, http.StatusOK, map[string]string{"token": token, "id": d.ID, "name": d.Name})
+	})
+	mux.HandleFunc("POST /desktop/me", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		writeJSON(w, http.StatusOK, map[string]any{"name": d.Name, "linked": d.Linked(), "helpers": len(d.Helpers)})
+	}))
+	mux.HandleFunc("POST /desktop/link-code", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		writeJSON(w, http.StatusOK, map[string]any{"code": h.LinkCode(d), "expires_in": 600})
+	}))
+	mux.HandleFunc("POST /desktop/unlink", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		if err := h.Reg.Unlink(d.ID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"unlinked": true})
+	}))
+	mux.HandleFunc("POST /desktop/stop", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		writeJSON(w, http.StatusOK, map[string]bool{"stopped": h.Stop(d)})
+	}))
+	return mux
+}
+
+func trimName(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 40 {
+		s = string(r[:40])
+	}
+	return s
+}
+
+func (h *Hub) touch(d Device) {
+	h.mu.Lock()
+	h.conn(d.ID).lastSeen = time.Now()
+	h.mu.Unlock()
+}
+
+func (h *Hub) auth(next func(http.ResponseWriter, *http.Request, Device)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		d, ok := h.Reg.ByToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "неизвестный компьютер: проверь код подключения"})
+			return
+		}
+		next(w, r, d)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

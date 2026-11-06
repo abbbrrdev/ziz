@@ -5,6 +5,26 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 чек-ины) и делает дела «до кнопки оплаты»: человек только подтверждает и платит
 сам. Автор — Рауан (Астана). Общение с автором — на русском, коротко и по делу.
 
+## Структура репозитория
+- `server/` — Go-сервер (модуль github.com/rauan/ziz): cmd/, internal/, whatsapp/ (свой
+  go.mod), deploy/, Makefile, .env, data/, bin/. Все пути ниже вида `internal/…` —
+  внутри server/. Скрипты считают пути от server/ (`cd "$(dirname "$0")/.."`).
+- `macos/` — Ziz для Mac (Swift, SwiftPM; открыть в Xcode: `open macos/Package.swift`).
+  Без окна: иконка ✦ в меню-баре, ⌥Space — шар «слушаю» у курсора (AVAudioEngine,
+  авто-стоп по тишине 1.2 с) + панель-остров у выреза (SwiftUI, Island.swift): можно
+  печатать вместо голоса, там же статус и ответ. Токен — в Связке ключей. Сам
+  регистрируется на сервере (адрес зашит build.sh из server/.env ZIZ_DESKTOP_URL),
+  меню «Связать с Telegram/WhatsApp…» показывает код. Исполнение: CGEvent (Input.swift),
+  ScreenCaptureKit (Screen.swift), кольцо кликов (Overlay.swift), Esc — стоп.
+  Сборка: `make macos` → macos/build/Ziz.app (подпись Apple Development, без hardened runtime).
+- `windows/` — Ziz для Windows (Go, свой go.mod, только syscall): иконка в трее с меню,
+  Ctrl+Alt+Space — панель сверху с полем ввода (EDIT) + шар у курсора + запись winmm с
+  авто-стопом; SendInput, GDI BitBlt, PowerShell System.Speech; окна исключены из
+  скриншотов (WDA_EXCLUDEFROMCAPTURE). Опционально большая кнопка «Помоги» (F9).
+  `make windows` → windows/bin/Ziz.exe (адрес сервера вшит через -X main.defaultServer),
+  сам регистрируется и ставит автозапуск (HKCU\…\Run).
+- Корневой Makefile: `make test | server | deploy | macos | windows`.
+
 ## Продукт
 - Цель: убрать рутину у людей в Казахстане (кино, брони, напоминания, курс,
   погода, позже — рестораны через звонки Broni, Kaspi-сценарии).
@@ -81,6 +101,31 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   «[Звонок в … завершён …]» через app.callNote. Zadarma: АТС 560107, внутренний 100
   (логин 560107-100, pbx.zadarma.com), CallerID +77273123599. Ручной тест на сервере:
   `sudo -u ziz ./bin/ziz call +7… "что узнать"`.
+- `internal/desktop` — Ziz управляет компьютерами людей настоящими мышью и клавиатурой:
+  чинит зависший сайт/программу у пожилых, делает задачи. Несколько компьютеров:
+  реестр data/devices.json (registry.go; токен у каждого свой, хранится sha256; helpers —
+  handle'ы, кто может давать задачи из чата и получает отчёты). CLI на сервере:
+  `ziz device add <имя> [tg:…] [--url=http://адрес:8788]` → код подключения `URL#токен`,
+  `ziz device list|helper|remove`. Hub слушает ZIZ_DESKTOP_ADDR (НЕ открытую панель
+  127.0.0.1:8787 — там /v1/send без пароля): POST /desktop/poll (long-poll Job
+  step|screenshot|confirm|say|done; ?os=mac|windows), /desktop/result (скриншот PNG
+  base64), /desktop/task (текстом), /desktop/voice (WAV → speech → задача), /desktop/stop.
+  OpenAIRunner — Responses API с tool {"type":"computer"} (ZIZ_COMPUTER_MODEL), подсказки
+  под Mac/Windows, режим «помощь старшему поколению», safety checks → «Продолжить?».
+  Задача от помощника (computer_task) → «say» человеку за компьютером «меня попросили
+  помочь» → итог заметкой в разговор помощника. Голосовая просьба за компьютером → итог
+  вслух + сообщение помощникам «🖥 Мама попросил(а)…». ZIZ_DESKTOP_TOKEN в .env —
+  устаревший вариант одного компьютера «Мой компьютер».
+  Самостоятельная регистрация: свежеустановленное приложение шлёт POST /desktop/register
+  (ZIZ_DESKTOP_REGISTER=open, по умолчанию) и получает свой токен. Без привязки —
+  только управление компьютером. Привязка: приложение берёт код (/desktop/link-code,
+  10 мин), человек пишет боту «связать 123456» (это мой компьютер → Owner) или
+  «помогать 123456» (помогаю человеку за ним → Helpers); ловится в app.incoming до LLM.
+  Запрос со связанного компьютера (/desktop/task, /desktop/voice) идёт в агента от имени
+  Owner (hub.Assistant → agent.Handle с пометкой «[С компьютера «X»…]») — весь Ziz:
+  память, кино, напоминания и computer_task; ответ уходит на экран (Job «answer»).
+  desktop.WithDevice/DeviceFrom в ctx: computer_task с этого компьютера идёт на него
+  же и итог показывается там, а не в чате.
 - `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.

@@ -1,0 +1,148 @@
+import Foundation
+
+// Wire types — the same JSON as internal/desktop on the server.
+
+struct Point: Codable {
+    var x: Int
+    var y: Int
+}
+
+struct Action: Codable {
+    var type: String
+    var x: Int?
+    var y: Int?
+    var button: String?
+    var text: String?
+    var keys: [String]?
+    var scroll_x: Int?
+    var scroll_y: Int?
+    var path: [Point]?
+}
+
+struct Job: Codable {
+    var id: String
+    var kind: String // step | screenshot | confirm | done
+    var actions: [Action]?
+    var text: String?
+}
+
+struct JobResult: Codable {
+    var id: String
+    var screenshot: String?
+    var ok: Bool
+    var error: String?
+}
+
+/// The server doesn't know this computer (it was removed): register again.
+struct Unauthorized: Error, LocalizedError {
+    var errorDescription: String? { "сервер не узнал этот компьютер" }
+}
+
+struct ServerError: Error, LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Talks to Ziz on the server: registers this computer, long-polls for
+/// jobs, returns results, sends requests.
+final class Client {
+    let base: URL
+    var token: String
+    private let session: URLSession
+
+    init(base: URL, token: String = "") {
+        self.base = base
+        self.token = token
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 40 // the server holds a poll up to 25 s
+        cfg.timeoutIntervalForResource = 120
+        session = URLSession(configuration: cfg)
+    }
+
+    private func request(_ path: String, query: [URLQueryItem] = [], body: Data? = nil) -> URLRequest {
+        var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { comps.queryItems = query }
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        return req
+    }
+
+    private func check(_ resp: URLResponse, _ data: Data) throws {
+        guard let http = resp as? HTTPURLResponse else { throw ServerError(message: "нет ответа") }
+        if http.statusCode == 401 { throw Unauthorized() }
+        if http.statusCode >= 300 && http.statusCode != 204 {
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let msg = obj["error"] as? String {
+                throw ServerError(message: msg)
+            }
+            throw ServerError(message: "сервер ответил \(http.statusCode)")
+        }
+    }
+
+    /// Waits for the next job; nil when there is none yet.
+    func poll(device: String) async throws -> Job? {
+        let (data, resp) = try await session.data(for: request("desktop/poll", query: [URLQueryItem(name: "device", value: device), URLQueryItem(name: "os", value: "mac")]))
+        try check(resp, data)
+        if (resp as? HTTPURLResponse)?.statusCode == 204 || data.isEmpty { return nil }
+        return try JSONDecoder().decode(Job.self, from: data)
+    }
+
+    func send(_ result: JobResult) async throws {
+        let (data, resp) = try await session.data(for: request("desktop/result", body: try JSONEncoder().encode(result)))
+        try check(resp, data)
+    }
+
+    func startTask(_ text: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["text": text])
+        let (data, resp) = try await session.data(for: request("desktop/task", body: body))
+        try check(resp, data)
+    }
+
+    /// Sends the spoken request (WAV); returns what the server heard.
+    func voice(_ wav: Data) async throws -> String {
+        var req = request("desktop/voice", body: wav)
+        req.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 90
+        let (data, resp) = try await session.data(for: req)
+        try check(resp, data)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["text"] as? String ?? ""
+    }
+
+    /// Self-registration of a fresh install: returns the token and the name the server gave.
+    func register(name: String) async throws -> (token: String, name: String) {
+        let body = try JSONSerialization.data(withJSONObject: ["name": name, "os": "mac"])
+        let (data, resp) = try await session.data(for: request("desktop/register", body: body))
+        try check(resp, data)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let t = obj?["token"] as? String, !t.isEmpty else { throw ServerError(message: "сервер не выдал токен") }
+        return (t, obj?["name"] as? String ?? name)
+    }
+
+    struct Me { var name: String; var linked: Bool; var helpers: Int }
+
+    func me() async throws -> Me {
+        let (data, resp) = try await session.data(for: request("desktop/me"))
+        try check(resp, data)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return Me(name: obj["name"] as? String ?? "", linked: obj["linked"] as? Bool ?? false, helpers: obj["helpers"] as? Int ?? 0)
+    }
+
+    func linkCode() async throws -> String {
+        let (data, resp) = try await session.data(for: request("desktop/link-code"))
+        try check(resp, data)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["code"] as? String ?? ""
+    }
+
+    func unlink() async throws {
+        let (data, resp) = try await session.data(for: request("desktop/unlink"))
+        try check(resp, data)
+    }
+
+    func stop() async {
+        _ = try? await session.data(for: request("desktop/stop"))
+    }
+}

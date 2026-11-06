@@ -77,6 +77,46 @@ func businessTools() []tool {
 		},
 		{
 			def: claude.Tool{
+				Name: "computer_task",
+				Description: "Выполнить задачу на компьютере с Ziz Desktop (Mac или Windows): Ziz сам двигает мышь, печатает, открывает программы и сайты. " +
+					"Это может быть компьютер самого человека или того, кому он помогает (мама, коллега). " +
+					"Например: «у мамы завис браузер — перезапусти», «открой kino.kz и дойди до выбора мест», «найди последний скачанный PDF и открой». " +
+					"Задача идёт в фоне, итог придёт тебе отдельным сообщением. Не для оплаты и паролей — до экрана оплаты/входа, дальше человек сам.",
+				InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{
+					"instruction":{"type":"string","description":"что сделать или что починить, подробно и однозначно, со всеми данными из разговора"},
+					"computer":{"type":"string","description":"имя компьютера из списка «Компьютеры…»; можно не указывать, если он один"}}}`),
+			},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Instruction, Computer string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.computer == nil || len(a.computer.List(tc.handle)) == 0 {
+					return nil, errors.New("нет подключённых компьютеров: нужно приложение Ziz Desktop и `ziz device add` на сервере")
+				}
+				if err := a.computer.Start(ctx, tc.handle, p.Computer, p.Instruction); err != nil {
+					return nil, err
+				}
+				return map[string]any{"started": true, "note": "делаю на компьютере; итог придёт тебе отдельным сообщением. Скажи человеку коротко, что начал."}, nil
+			},
+		},
+		{
+			def: claude.Tool{
+				Name:        "computer_stop",
+				Description: "Остановить задачу, которая выполняется на компьютере человека.",
+				InputSchema: schema(`{"type":"object","properties":{"computer":{"type":"string","description":"имя компьютера; можно не указывать, если он один"}}}`),
+			},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Computer string }
+				_ = json.Unmarshal(in, &p)
+				if a.computer == nil {
+					return nil, errors.New("нет подключённых компьютеров")
+				}
+				return map[string]bool{"stopped": a.computer.Stop(tc.handle, p.Computer)}, nil
+			},
+		},
+		{
+			def: claude.Tool{
 				Name:        "business_reply",
 				Description: "Ответить заведению в открытой переписке (уточнение, согласие на другое время после одобрения человека, отмена).",
 				InputSchema: schema(`{"type":"object","required":["chat_id","message"],"properties":{

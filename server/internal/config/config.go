@@ -66,15 +66,23 @@ type Config struct {
 	OutreachTimeout time.Duration // ZIZ_OUTREACH_TIMEOUT: tell the person if the business is silent this long
 
 	// Phone calls to businesses: SIP (Zadarma PBX extension) + OpenAI Realtime voice.
-	Calls         string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
-	SIPServer     string // ZIZ_SIP_SERVER, e.g. pbx.zadarma.com
-	SIPUser       string // ZIZ_SIP_USER, e.g. 560107-100
-	SIPPassword   string // ZIZ_SIP_PASSWORD
-	CallerID      string // ZIZ_CALLER_ID, informational (set in the provider's panel)
-	STUN          string // ZIZ_STUN, default stun.l.google.com:19302; "off" to disable
-	VoiceModel    string // ZIZ_VOICE_MODEL, default gpt-realtime-2.1
-	Voice         string // ZIZ_VOICE, default marin
-	DialFormat    string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
+	Calls       string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
+	SIPServer   string // ZIZ_SIP_SERVER, e.g. pbx.zadarma.com
+	SIPUser     string // ZIZ_SIP_USER, e.g. 560107-100
+	SIPPassword string // ZIZ_SIP_PASSWORD
+	CallerID    string // ZIZ_CALLER_ID, informational (set in the provider's panel)
+	STUN        string // ZIZ_STUN, default stun.l.google.com:19302; "off" to disable
+	VoiceModel  string // ZIZ_VOICE_MODEL, default gpt-realtime-2.1
+	Voice       string // ZIZ_VOICE, default marin
+	DialFormat  string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
+
+	// Ziz Desktop: the Mac app that lets Ziz use the person's computer.
+	DesktopAddr   string // ZIZ_DESKTOP_ADDR, e.g. 100.95.143.21:8788 (Tailscale); empty = off
+	DesktopURL    string // ZIZ_DESKTOP_URL: how computers reach the server (goes into connection codes)
+	DesktopToken  string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
+	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
+	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool
+	DesktopOpen   bool   // ZIZ_DESKTOP_REGISTER=open (default) lets freshly installed apps register themselves
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
 	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
 }
@@ -224,6 +232,20 @@ func Load(envFile string) (*Config, error) {
 	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
 	c.Voice = get("ZIZ_VOICE", "marin")
 	c.DialFormat = get("ZIZ_DIAL_FORMAT", "8")
+	c.DesktopAddr = get("ZIZ_DESKTOP_ADDR", "")
+	c.DesktopURL = strings.TrimRight(get("ZIZ_DESKTOP_URL", ""), "/")
+	if c.DesktopURL == "" && c.DesktopAddr != "" && !strings.HasPrefix(c.DesktopAddr, "0.0.0.0") && !strings.HasPrefix(c.DesktopAddr, ":") {
+		c.DesktopURL = "http://" + c.DesktopAddr
+	}
+	if c.DesktopToken, err = resolveSecret(os.Getenv("ZIZ_DESKTOP_TOKEN")); err != nil {
+		return nil, fmt.Errorf("ZIZ_DESKTOP_TOKEN: %w", err)
+	}
+	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
+	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
+	c.DesktopOpen = !strings.EqualFold(get("ZIZ_DESKTOP_REGISTER", "open"), "closed")
+	if c.DesktopToken != "" && len(c.DesktopToken) < 16 {
+		return nil, fmt.Errorf("ZIZ_DESKTOP_TOKEN: нужен длинный секрет (от 16 символов)")
+	}
 	if c.ZadarmaKey, err = resolveSecret(os.Getenv("ZIZ_ZADARMA_KEY")); err != nil {
 		return nil, fmt.Errorf("ZIZ_ZADARMA_KEY: %w", err)
 	}

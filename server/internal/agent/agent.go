@@ -57,6 +57,7 @@ type Agent struct {
 	places   places.Finder     // nil: no place search
 	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
 	caller   Caller            // nil: Ziz can't phone businesses
+	computer Computers         // nil: no Ziz Desktop
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -66,6 +67,23 @@ type Caller func(ctx context.Context, owner string, req CallRequest) (target str
 type CallRequest struct {
 	Business, Phone, Purpose, Allowed, OnBehalf string
 }
+
+// Computers runs tasks on computers with Ziz Desktop that this person may
+// operate (their own, or a relative's / colleague's they help).
+type Computers interface {
+	List(handle string) []ComputerInfo
+	Start(ctx context.Context, handle, computer, instruction string) error
+	Stop(handle, computer string) bool
+}
+
+type ComputerInfo struct {
+	Name         string
+	Online, Busy bool
+	OS           string // mac | windows | "" (never connected)
+}
+
+// SetComputer lets Ziz operate the person's Mac.
+func (a *Agent) SetComputer(c Computers) { a.computer = c }
 
 // SetCaller lets Ziz phone businesses (voice calls).
 func (a *Agent) SetCaller(c Caller) { a.caller = c }
@@ -115,7 +133,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	msgs = append(msgs, claude.UserText(text))
 
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.computerLine(handle),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 
@@ -294,4 +312,28 @@ func SplitBubbles(s string) []string {
 		return []string{strings.TrimSpace(s)}
 	}
 	return out
+}
+
+func (a *Agent) computerLine(handle string) string {
+	if a.computer == nil {
+		return ""
+	}
+	list := a.computer.List(handle)
+	if len(list) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\nКомпьютеры, которыми ты можешь управлять для этого человека (computer_task):")
+	for _, c := range list {
+		state := "не в сети"
+		switch {
+		case c.Busy:
+			state = "в сети, сейчас выполняет задачу"
+		case c.Online:
+			state = "в сети"
+		}
+		osName := map[string]string{"mac": "Mac", "windows": "Windows"}[c.OS]
+		fmt.Fprintf(&b, "\n- «%s» %s — %s", c.Name, osName, state)
+	}
+	return b.String()
 }
