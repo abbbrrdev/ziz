@@ -26,6 +26,8 @@ func TestDialString(t *testing.T) {
 		{"87077287356", "7", "77077287356"},
 		{"+77077287356", "+", "+77077287356"},
 		{"+998901234567", "8", "998901234567"},
+		{"+77077287356", "10", "7077287356"},
+		{"=007077287356", "8", "007077287356"},
 	} {
 		if got := DialString(c.phone, c.format); got != c.want {
 			t.Errorf("DialString(%q, %q) = %q, want %q", c.phone, c.format, got, c.want)

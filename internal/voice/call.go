@@ -117,7 +117,7 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 	if err := s.Enabled(); err != nil {
 		return "", err
 	}
-	if digits(req.Phone) == "" {
+	if digits(req.Phone) == "" && !strings.HasPrefix(req.Phone, "=") {
 		return "", errors.New("нужен номер заведения в формате +7…")
 	}
 	target = req.Phone
@@ -139,6 +139,9 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 
 // DialString renders +7… the way the provider expects it (see Service.DialFormat).
 func DialString(phone, format string) string {
+	if lit, ok := strings.CutPrefix(phone, "="); ok { // literal, for probing the provider's dial plan
+		return lit
+	}
 	d := digits(phone)
 	if d == "" || d[0] != '7' || len(d) != 11 {
 		return d // not a Kazakh/Russian number: international digits as is
@@ -148,6 +151,8 @@ func DialString(phone, format string) string {
 		return d
 	case "+":
 		return "+" + d
+	case "10":
+		return d[1:] // national, 7011234567
 	default:
 		return "8" + d[1:]
 	}
