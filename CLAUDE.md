@@ -181,6 +181,17 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz, MCP-серверов.
 - `./bin/ziz-wa` — бот (Telegram + WhatsApp). `./bin/ziz-wa chat` — в терминале.
 
+## Прод-сервер
+- Ziz работает на заводском сервере botest (Ubuntu 26.04, x86_64), systemd-сервис `ziz`
+  в /opt/ziz под пользователем ziz. Доступ: `ssh botest@100.95.143.21` (Tailscale),
+  в локальной сети 192.168.1.85.
+- Деплой только с Mac: `make test && make wa-server && deploy/deploy-server.sh botest@100.95.143.21`.
+  Скрипт сам берёт бинарник с WhatsApp, раскрывает ключи из Keychain, переносит
+  state.json и whatsapp.db только при первой установке.
+- Логи: `ssh -t botest@100.95.143.21 sudo journalctl -u ziz -f`.
+- Сессия WhatsApp живёт на сервере — не запускать `bin/ziz-wa` на Mac с той же
+  папкой data/ (и вообще одну копию бота на один токен/номер).
+
 ## Состояние (ноябрь 2026)
 - Работает: Telegram (@Act1on1Bot), WhatsApp (номер +77077287356, WhatsApp
   Business, привязан как связанное устройство), kino.kz (кино + афиша —
