@@ -14,7 +14,7 @@ echo "→ Подтягиваю зависимости (whatsmeow, sqlite)…"
 go get go.mau.fi/whatsmeow@latest modernc.org/sqlite@latest google.golang.org/protobuf@latest
 go mod tidy
 
-ldflags="-s -w -X github.com/rauan/ziz/internal/app.Version=0.4.0-wa"
+ldflags="-s -w -X github.com/rauan/ziz/internal/app.Version=0.5.0-wa"
 if [[ "${1:-}" == "server" ]]; then
   for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "../bin/ziz-wa-linux-$arch" .

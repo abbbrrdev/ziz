@@ -57,6 +57,13 @@ type Config struct {
 	Router        string        // ZIZ_ROUTER: local-first | cloud | local
 	LocalMaxSteps int           // ZIZ_LOCAL_MAX_STEPS: model calls per message before escalating
 	LocalMaxInput int           // ZIZ_LOCAL_MAX_INPUT: longer messages go straight to the cloud
+
+	TwoGISKey string // ZIZ_2GIS_KEY: 2GIS Catalog API key (places, phones); empty = no place search
+
+	// Ziz writing to businesses (restaurants, barbers…) in WhatsApp on the person's behalf.
+	Outreach        string        // ZIZ_OUTREACH: off | test | live (default test)
+	OutreachTestTo  string        // ZIZ_OUTREACH_TEST_TO: in test mode every business message goes here (+7…)
+	OutreachTimeout time.Duration // ZIZ_OUTREACH_TIMEOUT: tell the person if the business is silent this long
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -169,6 +176,20 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.LocalURL == "" || c.LocalModel == "" {
 		c.Router = "cloud" // no local model configured
+	}
+
+	if c.TwoGISKey, err = resolveSecret(os.Getenv("ZIZ_2GIS_KEY")); err != nil {
+		return nil, fmt.Errorf("ZIZ_2GIS_KEY: %w", err)
+	}
+	c.Outreach = strings.ToLower(get("ZIZ_OUTREACH", "test"))
+	switch c.Outreach {
+	case "off", "test", "live":
+	default:
+		return nil, fmt.Errorf("ZIZ_OUTREACH must be off, test or live")
+	}
+	c.OutreachTestTo = NormalizeHandle(get("ZIZ_OUTREACH_TEST_TO", ""))
+	if c.OutreachTimeout, err = time.ParseDuration(get("ZIZ_OUTREACH_TIMEOUT", "15m")); err != nil {
+		return nil, fmt.Errorf("ZIZ_OUTREACH_TIMEOUT: %w", err)
 	}
 
 	if c.PollInterval, err = time.ParseDuration(get("ZIZ_POLL_INTERVAL", "1s")); err != nil {

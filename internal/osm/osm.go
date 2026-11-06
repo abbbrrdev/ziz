@@ -1,0 +1,287 @@
+// Package osm finds places in OpenStreetMap through the free Overpass API —
+// no key, open data (ODbL: show "© OpenStreetMap" when listing results).
+// Coverage in Kazakhstan is thinner than 2GIS: phones are often missing, so
+// Ziz falls back to web search for the number.
+package osm
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rauan/ziz/internal/places"
+)
+
+type Client struct {
+	URL       string
+	UserAgent string
+	HTTP      *http.Client
+}
+
+func New() *Client {
+	return &Client{
+		URL:       "https://overpass-api.de/api/interpreter",
+		UserAgent: "Ziz/0.5 (personal assistant bot)",
+		HTTP:      &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+func (c *Client) Source() string { return "OpenStreetMap" }
+
+// category maps a word stem to an OSM tag filter and a Russian label.
+type category struct {
+	stems  []string
+	filter string
+	label  string
+}
+
+var categories = []category{
+	{[]string{"ресторан", "restaurant", "поесть", "поужин", "пообед"}, `["amenity"="restaurant"]`, "ресторан"},
+	{[]string{"кафе", "cafe", "кофейн", "кофе", "coffee"}, `["amenity"="cafe"]`, "кафе"},
+	{[]string{"бар", "паб", "pub", "bar"}, `["amenity"~"^(bar|pub)$"]`, "бар"},
+	{[]string{"фастфуд", "fast", "шаурм", "донер", "бургер"}, `["amenity"="fast_food"]`, "фастфуд"},
+	{[]string{"кальян", "hookah"}, `["amenity"="hookah_lounge"]`, "кальянная"},
+	{[]string{"барбер", "barber", "парикмахер", "стрижк"}, `["shop"="hairdresser"]`, "парикмахерская"},
+	{[]string{"салон", "маникюр", "ногт", "космет", "beauty"}, `["shop"="beauty"]`, "салон красоты"},
+	{[]string{"мойк", "автомойк", "wash"}, `["amenity"="car_wash"]`, "автомойка"},
+	{[]string{"сто", "автосервис", "шиномонтаж", "ремонт авто"}, `["shop"~"^(car_repair|tyres)$"]`, "автосервис"},
+	{[]string{"стоматолог", "зуб", "dentist"}, `["amenity"="dentist"]`, "стоматология"},
+	{[]string{"фитнес", "спортзал", "зал", "gym", "fitness"}, `["leisure"="fitness_centre"]`, "фитнес"},
+	{[]string{"баня", "сауна", "sauna"}, `["leisure"="sauna"]`, "сауна"},
+	{[]string{"гостиниц", "отел", "hotel"}, `["tourism"="hotel"]`, "гостиница"},
+}
+
+var cuisines = []struct {
+	stems []string
+	osm   string
+	label string
+}{
+	{[]string{"грузин", "хинкал", "хачапур"}, "georgian", "грузинская"},
+	{[]string{"итальян", "паст"}, "italian", "итальянская"},
+	{[]string{"пицц"}, "pizza", "пицца"},
+	{[]string{"япон", "суши", "ролл"}, "japanese|sushi", "японская"},
+	{[]string{"корей"}, "korean", "корейская"},
+	{[]string{"китай"}, "chinese", "китайская"},
+	{[]string{"казах", "бешбармак"}, "kazakh", "казахская"},
+	{[]string{"узбек", "плов"}, "uzbek", "узбекская"},
+	{[]string{"турец", "турк"}, "turkish", "турецкая"},
+	{[]string{"стейк", "мяс"}, "steak_house", "стейки"},
+	{[]string{"бургер"}, "burger", "бургеры"},
+	{[]string{"шаурм", "донер"}, "kebab|shawarma", "шаурма"},
+}
+
+var stopwords = map[string]bool{"в": true, "на": true, "и": true, "с": true, "рядом": true, "недалеко": true, "хороший": true,
+	"хорошее": true, "лучший": true, "где": true, "кухня": true, "кухни": true, "кухней": true, "место": true, "заведение": true,
+	"поблизости": true, "около": true, "возле": true, "центр": true, "центре": true, "сегодня": true, "вечером": true}
+
+// Search implements places.Finder.
+func (c *Client) Search(ctx context.Context, query string, lat, lon float64, radius, limit int, now time.Time) ([]places.Place, error) {
+	q, ok := buildQuery(query, lat, lon, min(max(radius, 500), 30_000))
+	if !ok {
+		return nil, fmt.Errorf("osm: не понял, что искать в «%s»", query)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, strings.NewReader(url.Values{"data": {q}}.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", c.UserAgent)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("overpass: %s", resp.Status)
+	}
+	var raw struct {
+		Elements []element `json:"elements"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("overpass: decode: %w", err)
+	}
+
+	type ranked struct {
+		p    places.Place
+		dist float64
+	}
+	var out []ranked
+	for _, e := range raw.Elements {
+		if p, ok := e.place(); ok {
+			out = append(out, ranked{p, distKm(lat, lon, p.Lat, p.Lon)})
+		}
+	}
+	// places with a phone first (Ziz can book them), then the nearest
+	slices.SortStableFunc(out, func(a, b ranked) int {
+		ca, cb := len(a.p.Phones) > 0 || a.p.WhatsApp != "", len(b.p.Phones) > 0 || b.p.WhatsApp != ""
+		if ca != cb {
+			if ca {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.dist, b.dist)
+	})
+	res := make([]places.Place, 0, min(len(out), limit))
+	for _, r := range out[:min(len(out), max(limit, 1))] {
+		res = append(res, r.p)
+	}
+	return res, nil
+}
+
+// buildQuery turns "грузинский ресторан на Кунаева" into Overpass QL.
+// Words that are neither a category nor a cuisine become a name filter.
+func buildQuery(query string, lat, lon float64, radius int) (string, bool) {
+	var filters []string
+	var cuisine []string
+	var name []string
+	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'а' && r <= 'я' || r == 'ё' || strings.ContainsRune("әғқңөұүһі", r))
+	})
+	for _, w := range words {
+		matched := false
+		for _, c := range categories {
+			if hasStem(w, c.stems) {
+				if !slices.Contains(filters, c.filter) {
+					filters = append(filters, c.filter)
+				}
+				matched = true
+			}
+		}
+		for _, cu := range cuisines {
+			if hasStem(w, cu.stems) {
+				// «грузинский» and «Хинкальная» both mean Georgian food: match the cuisine tag or the word in the name
+				cuisine = append(cuisine, cu.osm, regexp.QuoteMeta(w))
+				matched = true
+			}
+		}
+		if !matched && !stopwords[w] && len([]rune(w)) >= 3 {
+			name = append(name, regexp.QuoteMeta(w))
+		}
+	}
+	if len(cuisine) > 0 && len(filters) == 0 {
+		filters = []string{`["amenity"~"^(restaurant|cafe|fast_food)$"]`}
+	}
+	extra := ""
+	if len(cuisine) > 0 {
+		extra += fmt.Sprintf(`[~"^(cuisine|name|name:ru)$"~"%s",i]`, strings.Join(cuisine, "|"))
+	}
+	if len(name) > 0 {
+		// a street or district name doesn't match the place's name — search it in the address too
+		extra += fmt.Sprintf(`[~"^(name|name:ru|name:kk|addr:street|brand)$"~"%s",i]`, strings.Join(name, "|"))
+	}
+	if len(filters) == 0 {
+		if len(name) == 0 {
+			return "", false
+		}
+		filters = []string{`["amenity"]`, `["shop"]`, `["leisure"]`, `["tourism"]`} // just a name, e.g. «Хинкальная»
+	}
+	around := fmt.Sprintf("(around:%d,%g,%g)", radius, lat, lon)
+	var b strings.Builder
+	b.WriteString("[out:json][timeout:25];\n(\n")
+	for _, f := range filters {
+		fmt.Fprintf(&b, "  nwr%s%s%s[\"name\"];\n", around, f, extra)
+	}
+	b.WriteString(");\nout center tags 60;")
+	return b.String(), true
+}
+
+func hasStem(w string, stems []string) bool {
+	for _, s := range stems {
+		if strings.HasPrefix(w, s) || (len([]rune(s)) <= 3 && w == s) {
+			if len([]rune(s)) <= 3 && w != s { // "бар" must not match "барбер", "сто" — "стол"
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+type element struct {
+	Type   string                      `json:"type"`
+	ID     int64                       `json:"id"`
+	Lat    float64                     `json:"lat"`
+	Lon    float64                     `json:"lon"`
+	Center *struct{ Lat, Lon float64 } `json:"center"`
+	Tags   map[string]string           `json:"tags"`
+}
+
+func (e element) place() (places.Place, bool) {
+	t := e.Tags
+	name := cmp.Or(t["name:ru"], t["name"])
+	if name == "" {
+		return places.Place{}, false
+	}
+	p := places.Place{
+		ID:      fmt.Sprintf("osm:%s/%d", e.Type, e.ID),
+		Name:    name,
+		Kind:    kind(t),
+		Website: cmp.Or(t["website"], t["contact:website"], t["contact:instagram"]),
+		Hours:   t["opening_hours"],
+		Lat:     e.Lat, Lon: e.Lon,
+		URL: fmt.Sprintf("https://www.openstreetmap.org/%s/%d", e.Type, e.ID),
+	}
+	if e.Center != nil {
+		p.Lat, p.Lon = e.Center.Lat, e.Center.Lon
+	}
+	if st := t["addr:street"]; st != "" {
+		p.Address = strings.TrimSpace(st + ", " + t["addr:housenumber"])
+		p.Address = strings.TrimSuffix(p.Address, ",")
+	}
+	for _, k := range []string{"phone", "contact:phone", "contact:mobile", "mobile"} {
+		for v := range strings.SplitSeq(t[k], ";") {
+			if ph := places.Phone(v); ph != "" && !slices.Contains(p.Phones, ph) {
+				p.Phones = append(p.Phones, ph)
+			}
+		}
+	}
+	p.WhatsApp = places.Phone(t["contact:whatsapp"])
+	return p, true
+}
+
+var labels = map[string]string{
+	"restaurant": "ресторан", "cafe": "кафе", "bar": "бар", "pub": "паб", "fast_food": "фастфуд",
+	"hookah_lounge": "кальянная", "hairdresser": "парикмахерская", "beauty": "салон красоты",
+	"car_wash": "автомойка", "car_repair": "автосервис", "tyres": "шиномонтаж", "dentist": "стоматология",
+	"fitness_centre": "фитнес", "sauna": "сауна", "hotel": "гостиница",
+}
+
+func kind(t map[string]string) string {
+	k := cmp.Or(labels[t["amenity"]], labels[t["shop"]], labels[t["leisure"]], labels[t["tourism"]])
+	if c := t["cuisine"]; c != "" {
+		var cs []string
+		for v := range strings.SplitSeq(c, ";") {
+			label := v
+			for _, cu := range cuisines {
+				if slices.Contains(strings.Split(cu.osm, "|"), v) {
+					label = cu.label
+				}
+			}
+			cs = append(cs, label)
+		}
+		k = strings.TrimPrefix(k+", кухня: "+strings.Join(cs, ", "), ", ")
+	}
+	return k
+}
+
+func distKm(lat1, lon1, lat2, lon2 float64) float64 {
+	const r = 6371
+	rad := math.Pi / 180
+	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * r * math.Asin(math.Sqrt(a))
+}

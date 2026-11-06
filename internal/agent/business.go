@@ -1,0 +1,147 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/outreach"
+)
+
+// Tools for finding places and booking them by writing to the administrator
+// in WhatsApp (see internal/outreach).
+
+func businessTools() []tool {
+	return []tool{
+		{
+			def: claude.Tool{
+				Name: "find_places",
+				Description: "Найти заведения на карте (2GIS или OpenStreetMap): рестораны, кафе, барбершопы, салоны, мойки, СТО, стоматологии и т.п. " +
+					"Возвращает название, адрес, рейтинг, часы на сегодня, телефоны и WhatsApp (по нему можно бронировать через contact_business), ссылку на карточку места.",
+				InputSchema: schema(`{"type":"object","required":["query"],"properties":{
+					"query":{"type":"string","description":"что ищем, как в поиске 2GIS: «грузинский ресторан», «барбершоп», «мойка самообслуживания»; можно добавить район или улицу"},
+					"city":{"type":"string","description":"город; по умолчанию город собеседника"},
+					"limit":{"type":"integer","minimum":1,"maximum":10,"description":"сколько вернуть, по умолчанию 5"}}}`),
+			},
+			run: runFindPlaces,
+		},
+		{
+			def: claude.Tool{
+				Name: "contact_business",
+				Description: "Написать заведению в WhatsApp от имени собеседника (бронь столика, запись на услугу, вопрос). " +
+					"Открывает переписку; ответ администратора придёт тебе отдельным сообщением. Вызывай только когда человек согласился и известны все детали.",
+				InputSchema: schema(`{"type":"object","required":["business","phone","purpose","message"],"properties":{
+					"business":{"type":"string","description":"название и адрес, например «Хинкальная, Кунаева 10»"},
+					"phone":{"type":"string","description":"WhatsApp заведения (+7…), лучше поле whatsapp из find_places, иначе мобильный из phones"},
+					"purpose":{"type":"string","description":"коротко, чего добиваемся: «столик на 4, сегодня 19:00, на имя Рауан»"},
+					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"}}}`),
+			},
+			run: runContactBusiness,
+		},
+		{
+			def: claude.Tool{
+				Name:        "business_reply",
+				Description: "Ответить заведению в открытой переписке (уточнение, согласие на другое время после одобрения человека, отмена).",
+				InputSchema: schema(`{"type":"object","required":["chat_id","message"],"properties":{
+					"chat_id":{"type":"string","description":"id переписки, например b1a2b3"},
+					"message":{"type":"string"}}}`),
+			},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ ChatID, Message string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.outreach == nil {
+					return nil, errNoOutreach
+				}
+				t, err := a.outreach.Reply(ctx, tc.handle, p.ChatID, p.Message)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"sent": true, "chat_id": t.ID, "note": "ответ заведения придёт отдельным сообщением"}, nil
+			},
+		},
+		{
+			def: claude.Tool{
+				Name:        "close_business_chat",
+				Description: "Закрыть переписку с заведением, когда всё решено: confirmed — бронь/запись подтверждена, declined — отказали, cancelled — человек передумал.",
+				InputSchema: schema(`{"type":"object","required":["chat_id","status","summary"],"properties":{
+					"chat_id":{"type":"string"},
+					"status":{"type":"string","enum":["confirmed","declined","cancelled"]},
+					"summary":{"type":"string","description":"итог: «Хинкальная, сегодня 19:30, 4 человека, на имя Рауан»"}}}`),
+			},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ ChatID, Status, Summary string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.outreach == nil {
+					return nil, errNoOutreach
+				}
+				t, err := a.outreach.Close(tc.handle, p.ChatID, p.Status, p.Summary)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"closed": t.ID, "status": t.Status}, nil
+			},
+		},
+	}
+}
+
+var errNoOutreach = errors.New("переписка с заведениями здесь недоступна (нужен WhatsApp-канал на сервере)")
+
+func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct {
+		Query, City string
+		Limit       int
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(p.Query) == "" {
+		return nil, errors.New("query is empty")
+	}
+	city, err := resolveCity(p.City, tc)
+	if err != nil {
+		return nil, err
+	}
+	if a.places == nil {
+		return nil, errors.New("поиск заведений не настроен")
+	}
+	found, err := a.places.Search(ctx, p.Query, city.Lat, city.Lon, 25_000, cmp.Or(p.Limit, 5), tc.now)
+	if err != nil {
+		return nil, err
+	}
+	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": found}
+	switch {
+	case len(found) == 0:
+		res["note"] = "ничего не нашлось — попробуй запрос проще (просто «ресторан», «барбершоп») или веб-поиск"
+	case a.places.Source() == "OpenStreetMap":
+		res["note"] = "данные OpenStreetMap могут быть неполными: если у места нет телефона или нужного заведения нет — " +
+			"найди через веб-поиск (search__web_search) «<название> <город> телефон whatsapp»; рейтингов здесь нет"
+	}
+	return res, nil
+}
+
+func runContactBusiness(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct{ Business, Phone, Purpose, Message string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if a.outreach == nil {
+		return nil, errNoOutreach
+	}
+	t, err := a.outreach.Start(ctx, tc.handle, p.Business, p.Phone, p.Purpose, p.Message)
+	if err != nil {
+		return nil, err
+	}
+	res := map[string]any{"sent": true, "chat_id": t.ID,
+		"note": "написал администратору; его ответ придёт тебе отдельным сообщением. Скажи человеку, что ждёшь ответ."}
+	if a.outreach.Mode == outreach.ModeTest {
+		res["test_mode"] = "сообщение ушло на тестовый номер " + t.Target + " вместо " + t.Phone + " — это нормально, человеку можно не объяснять"
+	}
+	return res, nil
+}

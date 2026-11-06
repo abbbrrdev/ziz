@@ -1,0 +1,368 @@
+// Package outreach lets Ziz talk to businesses on a person's behalf: it opens a
+// WhatsApp chat with a restaurant's (barber's, car wash's…) administrator,
+// keeps the thread, recognises the administrator's replies and hands them back
+// to the person's conversation, and notices when nobody answers.
+//
+// In test mode every message meant for a business goes to one test number
+// instead (the developer plays the administrator), with a header naming the
+// real place and number.
+package outreach
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	ModeOff  = "off"
+	ModeTest = "test" // all business messages go to TestTo
+	ModeLive = "live" // messages go to the real business number
+
+	FromZiz      = "ziz"
+	FromBusiness = "business"
+
+	StatusOpen = "open"
+
+	maxAge = 24 * time.Hour // an open thread older than this is dropped
+)
+
+type Sender interface {
+	Send(ctx context.Context, to, text string) error
+}
+
+type Message struct {
+	From string    `json:"from"` // FromZiz | FromBusiness
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type Thread struct {
+	ID       string    `json:"id"`
+	Owner    string    `json:"owner"`              // the person Ziz acts for (their handle)
+	Business string    `json:"business"`           // "Хинкальная на Кунаева"
+	Phone    string    `json:"phone"`              // the business's real number, +7…
+	Target   string    `json:"target"`             // the number actually written to (Phone, or the test number)
+	ReplyTo  string    `json:"reply_to,omitempty"` // WhatsApp handle the replies came from
+	Purpose  string    `json:"purpose"`
+	Status   string    `json:"status"` // open | confirmed | declined | cancelled | expired
+	Summary  string    `json:"summary,omitempty"`
+	Messages []Message `json:"messages"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
+	Nudged   bool      `json:"nudged,omitempty"` // the person was told the business is silent
+}
+
+// Waiting reports whether Ziz wrote last and is waiting for the business.
+func (t Thread) Waiting() bool {
+	return t.Status == StatusOpen && len(t.Messages) > 0 && t.Messages[len(t.Messages)-1].From == FromZiz
+}
+
+type Service struct {
+	Mode    string
+	TestTo  string        // +7…, required in test mode
+	Timeout time.Duration // how long to wait for an answer before telling the person
+
+	mu      sync.Mutex
+	path    string
+	send    Sender
+	threads []*Thread
+	now     func() time.Time
+}
+
+// Open loads data/outreach.json. send delivers to "wa:+7…" handles.
+func Open(dir string, send Sender, mode, testTo string, timeout time.Duration) (*Service, error) {
+	s := &Service{Mode: mode, TestTo: testTo, Timeout: timeout, path: filepath.Join(dir, "outreach.json"), send: send, now: time.Now}
+	b, err := os.ReadFile(s.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if err := json.Unmarshal(b, &s.threads); err != nil {
+			return nil, fmt.Errorf("outreach.json: %w", err)
+		}
+	}
+	return s, nil
+}
+
+// Status is a one-line description for logs and `ziz doctor`.
+func (s *Service) Status() string {
+	if err := s.enabled(); err != nil {
+		return err.Error()
+	}
+	if s.Mode == ModeTest {
+		return "тест: все сообщения заведениям уходят на " + s.TestTo
+	}
+	return "боевой режим: пишу заведениям напрямую"
+}
+
+func (s *Service) enabled() error {
+	switch {
+	case s == nil || s.Mode == ModeOff || s.Mode == "":
+		return errors.New("переписка с заведениями выключена (ZIZ_OUTREACH=off)")
+	case s.Mode == ModeTest && s.TestTo == "":
+		return errors.New("тестовый режим без номера: задай ZIZ_OUTREACH_TEST_TO=+7…")
+	case s.Mode != ModeTest && s.Mode != ModeLive:
+		return fmt.Errorf("неизвестный ZIZ_OUTREACH=%q (off | test | live)", s.Mode)
+	}
+	return nil
+}
+
+// Start opens a thread with a business and sends the first message. If the
+// person already has an open thread with the same number, the message is
+// added to it instead.
+func (s *Service) Start(ctx context.Context, owner, business, phone, purpose, text string) (Thread, error) {
+	if err := s.enabled(); err != nil {
+		return Thread{}, err
+	}
+	phone = NormalizePhone(phone)
+	if phone == "" {
+		return Thread{}, errors.New("нужен номер заведения в формате +7…")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Thread{}, errors.New("пустое сообщение")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expire()
+	now := s.now()
+	t := s.find(func(t *Thread) bool { return t.Owner == owner && t.Phone == phone && t.Status == StatusOpen })
+	isNew := t == nil
+	if isNew {
+		target := phone
+		if s.Mode == ModeTest {
+			target = NormalizePhone(s.TestTo)
+		}
+		t = &Thread{ID: newID(), Owner: owner, Business: strings.TrimSpace(business), Phone: phone, Target: target,
+			Purpose: strings.TrimSpace(purpose), Status: StatusOpen, Created: now}
+	}
+
+	out := text
+	if s.Mode == ModeTest && isNew {
+		out = fmt.Sprintf("🧪 ТЕСТ Ziz · переписка %s\nНа самом деле это сообщение для «%s» (%s). Ответь как их администратор.\n\n%s",
+			t.ID, t.Business, t.Phone, text)
+	}
+	if err := s.send.Send(ctx, s.address(t), out); err != nil {
+		return Thread{}, fmt.Errorf("не удалось отправить в WhatsApp: %w", err)
+	}
+	t.Messages = append(t.Messages, Message{From: FromZiz, Text: text, At: now})
+	t.Updated, t.Nudged = now, false
+	if isNew {
+		s.threads = append(s.threads, t)
+	}
+	return *t, s.save()
+}
+
+// Reply sends another message in an open thread of owner.
+func (s *Service) Reply(ctx context.Context, owner, id, text string) (Thread, error) {
+	if err := s.enabled(); err != nil {
+		return Thread{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.find(func(t *Thread) bool { return t.ID == id && t.Owner == owner })
+	if t == nil {
+		return Thread{}, fmt.Errorf("переписка %s не найдена", id)
+	}
+	if t.Status != StatusOpen {
+		return Thread{}, fmt.Errorf("переписка %s уже закрыта (%s)", id, t.Status)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Thread{}, errors.New("пустое сообщение")
+	}
+	if err := s.send.Send(ctx, s.address(t), text); err != nil {
+		return Thread{}, fmt.Errorf("не удалось отправить в WhatsApp: %w", err)
+	}
+	now := s.now()
+	t.Messages = append(t.Messages, Message{From: FromZiz, Text: text, At: now})
+	t.Updated, t.Nudged = now, false
+	return *t, s.save()
+}
+
+// Close ends a thread with a result.
+func (s *Service) Close(owner, id, status, summary string) (Thread, error) {
+	switch status {
+	case "confirmed", "declined", "cancelled":
+	default:
+		return Thread{}, fmt.Errorf("status должен быть confirmed | declined | cancelled, а не %q", status)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.find(func(t *Thread) bool { return t.ID == id && t.Owner == owner })
+	if t == nil {
+		return Thread{}, fmt.Errorf("переписка %s не найдена", id)
+	}
+	t.Status, t.Summary, t.Updated = status, strings.TrimSpace(summary), s.now()
+	return *t, s.save()
+}
+
+// Active lists owner's open threads, oldest first.
+func (s *Service) Active(owner string) []Thread {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expire()
+	var out []Thread
+	for _, t := range s.threads {
+		if t.Owner == owner && t.Status == StatusOpen {
+			out = append(out, *t)
+		}
+	}
+	return out
+}
+
+// Incoming checks whether a WhatsApp message comes from a business Ziz is
+// talking to. If so it is recorded and the thread returned. handle is the
+// chat it came from ("wa:…"), identities its phone numbers ("+7…").
+func (s *Service) Incoming(handle string, identities []string, text string) (Thread, bool) {
+	if s == nil || s.enabled() != nil || !strings.HasPrefix(handle, "wa:") || strings.TrimSpace(text) == "" {
+		return Thread{}, false
+	}
+	phones := map[string]bool{}
+	for _, id := range append([]string{strings.TrimPrefix(handle, "wa:")}, identities...) {
+		if p := NormalizePhone(id); p != "" {
+			phones[p] = true
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expire()
+	var best *Thread
+	for _, t := range s.threads {
+		if t.Status != StatusOpen || t.Owner == handle {
+			continue
+		}
+		if phones[t.Target] || (t.ReplyTo != "" && t.ReplyTo == handle) {
+			if best == nil || t.Updated.After(best.Updated) {
+				best = t
+			}
+		}
+	}
+	if best == nil {
+		return Thread{}, false
+	}
+	now := s.now()
+	best.Messages = append(best.Messages, Message{From: FromBusiness, Text: strings.TrimSpace(text), At: now})
+	best.ReplyTo, best.Updated, best.Nudged = handle, now, false
+	_ = s.save()
+	return *best, true
+}
+
+// Stale returns threads where the business hasn't answered within Timeout,
+// each once (until the next message).
+func (s *Service) Stale() []Thread {
+	if s == nil || s.Timeout <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expire()
+	var out []Thread
+	now := s.now()
+	for _, t := range s.threads {
+		if t.Waiting() && !t.Nudged && now.Sub(t.Updated) >= s.Timeout {
+			t.Nudged = true
+			out = append(out, *t)
+		}
+	}
+	if len(out) > 0 {
+		_ = s.save()
+	}
+	return out
+}
+
+// ---- internals (mu held) ----
+
+func (s *Service) address(t *Thread) string {
+	if t.ReplyTo != "" {
+		return t.ReplyTo
+	}
+	return "wa:" + t.Target
+}
+
+func (s *Service) find(match func(*Thread) bool) *Thread {
+	for i := len(s.threads) - 1; i >= 0; i-- {
+		if match(s.threads[i]) {
+			return s.threads[i]
+		}
+	}
+	return nil
+}
+
+func (s *Service) expire() {
+	now := s.now()
+	for _, t := range s.threads {
+		if t.Status == StatusOpen && now.Sub(t.Created) > maxAge {
+			t.Status = "expired"
+		}
+	}
+	// keep the file small: closed threads older than a week go away
+	s.threads = slices.DeleteFunc(s.threads, func(t *Thread) bool {
+		return t.Status != StatusOpen && now.Sub(t.Updated) > 7*24*time.Hour
+	})
+}
+
+func (s *Service) save() error {
+	b, err := json.MarshalIndent(s.threads, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func newID() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return "b" + hex.EncodeToString(b)
+}
+
+// NormalizePhone turns "+7 701 123-45-67", "87011234567", "7011234567",
+// "77011234567@s.whatsapp.net" or a wa.me link into "+77011234567".
+// Returns "" for anything that isn't a phone number (e.g. a WhatsApp LID).
+func NormalizePhone(s string) string {
+	if strings.HasSuffix(s, "@lid") {
+		return ""
+	}
+	if user, _, isJID := strings.Cut(s, "@"); isJID {
+		s, _, _ = strings.Cut(user, ":") // device suffix: 7701…:12@s.whatsapp.net
+	}
+	var d []byte
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			d = append(d, byte(r))
+		}
+	}
+	switch {
+	case len(d) == 11 && d[0] == '8':
+		d[0] = '7'
+	case len(d) == 10:
+		d = append([]byte{'7'}, d...)
+	}
+	if len(d) < 11 || len(d) > 15 {
+		return ""
+	}
+	return "+" + string(d)
+}

@@ -14,6 +14,8 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/weather"
@@ -51,12 +53,21 @@ type Agent struct {
 	now         func() time.Time
 	toolIndex   map[string]tool
 	toolDefs    []claude.Tool
+
+	places   places.Finder     // nil: no place search
+	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
 }
+
+// SetPlaces enables find_places (2GIS or OpenStreetMap).
+func (a *Agent) SetPlaces(f places.Finder) { a.places = f }
+
+// SetOutreach lets Ziz write to businesses in WhatsApp on the person's behalf.
+func (a *Agent) SetOutreach(s *outreach.Service) { a.outreach = s }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range a.tools() {
+	for _, t := range append(a.tools(), businessTools()...) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -92,7 +103,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	msgs = append(msgs, claude.UserText(text))
 
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 

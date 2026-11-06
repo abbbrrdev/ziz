@@ -26,12 +26,15 @@ import (
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
+	"github.com/rauan/ziz/internal/osm"
+	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/rates"
 	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/scheduler"
 	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
+	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -96,6 +99,8 @@ type app struct {
 	store  *store.Store
 	agent  *agent.Agent
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
+
+	outreach *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 }
 
 func setup() (*app, error) {
@@ -110,6 +115,11 @@ func setup() (*app, error) {
 	}
 	mcpServers := connectMCPServers(cfg.MCPServers, log)
 	ag := agent.New(newLLM(cfg), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	if cfg.TwoGISKey != "" {
+		ag.SetPlaces(twogis.New(cfg.TwoGISKey))
+	} else {
+		ag.SetPlaces(osm.New()) // free: OpenStreetMap; phones it lacks Ziz looks up with web search
+	}
 	return &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel)}, nil
 }
 
@@ -278,6 +288,15 @@ func (a *app) allowed(d *dispatcher, r router, handle string, identities []strin
 // incoming applies the allow-list and hands a message to the dispatcher.
 // On a first contact with an unknown city, Ziz also offers the location button.
 func (a *app) incoming(d *dispatcher, r router, handle, text string, identities ...string) {
+	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
+	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
+		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
+		d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
+			"Это написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; "+
+			"меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]",
+			t.Business, t.ID, strings.TrimSpace(text)))
+		return
+	}
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
@@ -405,6 +424,16 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
 
+	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
+		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
+			return fmt.Errorf("outreach: %w", err)
+		}
+		a.agent.SetOutreach(a.outreach)
+		a.log.Info("outreach", "status", a.outreach.Status())
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchOutreach(ctx, d) }()
+	}
+
 	for _, p := range r.plugins {
 		if err := p.Start(ctx, &host{a: a, d: d, r: r}); err != nil {
 			return fmt.Errorf("%s: %w", p.Name(), err)
@@ -485,6 +514,25 @@ func serve(ctx context.Context, plugins []Channel) error {
 	<-ctx.Done()
 	a.log.Info("shutting down")
 	return nil
+}
+
+// watchOutreach tells the person when a business hasn't answered in time.
+func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		for _, t := range a.outreach.Stale() {
+			a.log.Info("business silent", "chat", t.ID, "business", t.Business, "owner", t.Owner)
+			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: «%s» не отвечает в WhatsApp уже %d мин (переписка %s, цель: %s). "+
+				"Коротко скажи мне и предложи: подождать ещё или написать в другое место из найденных. Звонить ты пока не умеешь — скоро научишься.]",
+				t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose))
+		}
+	}
 }
 
 func nameHint(first string) string {
@@ -723,6 +771,47 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		fmt.Printf("✅ kino.kz: %d фильмов в прокате\n", len(movies))
 	} else {
 		ok("kino.kz", err)
+	}
+
+	if cfg.TwoGISKey != "" {
+		city, _ := kino.CityByID(cfg.DefaultCity)
+		places, err := twogis.New(cfg.TwoGISKey).Search(ctx, "кафе", city.Lat, city.Lon, 10_000, 3, time.Now())
+		switch {
+		case err != nil:
+			ok("2GIS", err)
+		case len(places) == 0:
+			fmt.Println("⚠️  2GIS: ключ принят, но поиск пустой")
+		default:
+			fmt.Printf("✅ 2GIS: нашёл «%s» (телефонов: %d, WhatsApp: %t)\n", places[0].Name, len(places[0].Phones), places[0].WhatsApp != "")
+		}
+	} else {
+		city, _ := kino.CityByID(cfg.DefaultCity)
+		osmCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		places, err := osm.New().Search(osmCtx, "ресторан", city.Lat, city.Lon, 5_000, 20, time.Now())
+		cancel()
+		if err != nil {
+			ok("OpenStreetMap (поиск заведений)", err)
+		} else {
+			withPhone := 0
+			for _, p := range places {
+				if len(p.Phones) > 0 || p.WhatsApp != "" {
+					withPhone++
+				}
+			}
+			fmt.Printf("✅ поиск заведений: OpenStreetMap (бесплатно), ресторанов рядом с центром: %d, с телефоном: %d\n", len(places), withPhone)
+		}
+	}
+	switch {
+	case !cfg.Has(config.ChannelWhatsApp):
+		fmt.Println("   переписка с заведениями: нужен канал whatsapp")
+	case cfg.Outreach == outreach.ModeOff:
+		fmt.Println("   переписка с заведениями выключена (ZIZ_OUTREACH=off)")
+	case cfg.Outreach == outreach.ModeTest && cfg.OutreachTestTo == "":
+		ok("переписка с заведениями", fmt.Errorf("ZIZ_OUTREACH=test, но не задан ZIZ_OUTREACH_TEST_TO=+7…"))
+	case cfg.Outreach == outreach.ModeTest:
+		fmt.Printf("✅ переписка с заведениями: ТЕСТ — всё уходит на %s\n", cfg.OutreachTestTo)
+	default:
+		fmt.Println("✅ переписка с заведениями: боевой режим — пишу заведениям напрямую")
 	}
 
 	for _, s := range cfg.MCPServers {

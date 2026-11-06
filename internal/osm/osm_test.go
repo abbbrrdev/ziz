@@ -1,0 +1,67 @@
+package osm
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBuildQuery(t *testing.T) {
+	q, ok := buildQuery("грузинский ресторан на Кунаева", 51.13, 71.43, 20000)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	for _, want := range []string{`["amenity"="restaurant"]`, `[~"^(cuisine|name|name:ru)$"~"georgian|грузинский",i]`, `"кунаева"`, `(around:20000,51.13,71.43)`} {
+		if !strings.Contains(q, want) {
+			t.Errorf("query lacks %s:\n%s", want, q)
+		}
+	}
+	if strings.Contains(q, `"ресторан`) || strings.Contains(q, `|на`) {
+		t.Errorf("category words and stopwords must not become name filters:\n%s", q)
+	}
+
+	q, _ = buildQuery("барбершоп", 0, 0, 1000)
+	if !strings.Contains(q, `"hairdresser"`) || strings.Contains(q, `bar|pub`) {
+		t.Errorf("барбершоп must be a hairdresser, not a bar:\n%s", q)
+	}
+
+	q, _ = buildQuery("Хинкальная", 0, 0, 1000) // a dish in the name → Georgian place or that name
+	if !strings.Contains(q, "хинкальная") || !strings.Contains(q, "georgian") {
+		t.Errorf("name query:\n%s", q)
+	}
+	q, _ = buildQuery("Rumi", 0, 0, 1000) // just a name → search everywhere by name
+	if !strings.Contains(q, `["shop"]`) || !strings.Contains(q, "rumi") {
+		t.Errorf("name query:\n%s", q)
+	}
+	if _, ok := buildQuery("в на", 0, 0, 1000); ok {
+		t.Error("nothing to search must be refused")
+	}
+}
+
+func TestSearch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") == "" || !strings.Contains(r.FormValue("data"), "georgian") {
+			t.Errorf("bad request: %q", r.FormValue("data"))
+		}
+		w.Write([]byte(`{"elements":[
+			{"type":"node","id":1,"lat":51.20,"lon":71.43,"tags":{"name":"Далёкий без телефона","amenity":"restaurant","cuisine":"georgian"}},
+			{"type":"way","id":2,"center":{"lat":51.14,"lon":71.43},"tags":{"name":"Хинкальная","amenity":"restaurant","cuisine":"georgian;kazakh",
+				"addr:street":"Кунаева","addr:housenumber":"10","phone":"+7 701 111 22 33; 8 (7172) 00-00-00","contact:whatsapp":"+77011112233","opening_hours":"Mo-Su 11:00-23:00"}},
+			{"type":"node","id":3,"lat":51.13,"lon":71.43,"tags":{"amenity":"restaurant"}}]}`))
+	}))
+	defer srv.Close()
+	c := New()
+	c.URL = srv.URL
+	ps, err := c.Search(context.Background(), "грузинский ресторан", 51.13, 71.43, 20000, 5, time.Now())
+	if err != nil || len(ps) != 2 {
+		t.Fatalf("ps=%+v err=%v", ps, err)
+	}
+	p := ps[0] // the one with a phone comes first even though it's farther than nothing
+	if p.Name != "Хинкальная" || p.Address != "Кунаева, 10" || p.WhatsApp != "+77011112233" || len(p.Phones) != 2 ||
+		p.Phones[1] != "+77172000000" || p.Kind != "ресторан, кухня: грузинская, казахская" || p.URL != "https://www.openstreetmap.org/way/2" {
+		t.Fatalf("place = %+v", p)
+	}
+}
