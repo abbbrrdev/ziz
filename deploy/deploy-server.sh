@@ -8,6 +8,12 @@ set -euo pipefail
 host=${1:?"использование: deploy/deploy-server.sh user@server"}
 cd "$(dirname "$0")/.."
 
+# Telegram (getUpdates) и WhatsApp (одна сессия) не терпят две запущенные копии.
+if pgrep -f "bin/ziz" >/dev/null 2>&1; then
+  echo "⚠️  На этом Mac запущен ziz — останови его (Ctrl+C), иначе он будет конфликтовать с сервером." >&2
+  exit 1
+fi
+
 echo "→ Определяю архитектуру сервера…"
 arch=$(ssh "$host" uname -m)
 case "$arch" in
@@ -16,9 +22,15 @@ case "$arch" in
   *) echo "Неизвестная архитектура: $arch" >&2; exit 1 ;;
 esac
 bin=bin/ziz-linux-$goarch
+rebuild="GOOS=linux GOARCH=$goarch CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o $bin ./cmd/ziz"
 if grep -qE '^ZIZ_CHANNEL=.*whatsapp' .env; then
-  bin=bin/ziz-wa-linux-$goarch   # сборка с WhatsApp: make wa-server
-  [[ -f $bin ]] || { echo "Нет $bin — сначала: make wa-server" >&2; exit 1; }
+  bin=bin/ziz-wa-linux-$goarch   # сборка с WhatsApp
+  rebuild="make wa-server"
+fi
+[[ -f $bin ]] || { echo "Нет $bin — сначала: $rebuild" >&2; exit 1; }
+if [[ -n $(find cmd internal whatsapp -name '*.go' -newer "$bin" 2>/dev/null | head -1) ]]; then
+  echo "Код новее, чем $bin — пересобери: $rebuild" >&2
+  exit 1
 fi
 echo "  $arch → $bin"
 
@@ -39,30 +51,44 @@ while IFS= read -r line || [[ -n $line ]]; do
 done < .env > "$tmp/ziz.env"
 chmod 600 "$tmp/ziz.env"
 
+# Всё кладём в приватную папку ~/.ziz-deploy (700), а не в общий /tmp:
+# там ключи из .env и сессия WhatsApp.
 echo "→ Копирую файлы на сервер…"
-scp -q "$bin" "$host:/tmp/ziz.bin"
-scp -q "$tmp/ziz.env" "$host:/tmp/ziz.env"
-scp -q deploy/ziz.service "$host:/tmp/ziz.service"
-if [[ -f data/state.json ]] && ! ssh "$host" test -e /opt/ziz/data/state.json 2>/dev/null; then
-  scp -q data/state.json "$host:/tmp/ziz.state.json"   # переносим память Ziz при первой установке
-fi
+ssh "$host" 'rm -rf ~/.ziz-deploy && mkdir -m 700 ~/.ziz-deploy'
+scp -q "$bin" "$host:.ziz-deploy/ziz.bin"
+scp -q "$tmp/ziz.env" "$host:.ziz-deploy/ziz.env"
+scp -q deploy/ziz.service "$host:.ziz-deploy/ziz.service"
+# Память и сессия WhatsApp ставятся только при первой установке (сервер их не перезапишет).
+if [[ -f data/state.json ]]; then scp -q data/state.json "$host:.ziz-deploy/state.json"; fi
+if [[ -f data/whatsapp.db ]]; then scp -q data/whatsapp.db "$host:.ziz-deploy/whatsapp.db"; fi
 
 echo "→ Устанавливаю сервис (может спросить пароль sudo)…"
 ssh -t "$host" 'set -e
+S="$HOME/.ziz-deploy"
 id ziz >/dev/null 2>&1 || sudo useradd --system --home-dir /opt/ziz --shell /usr/sbin/nologin ziz
 sudo mkdir -p /opt/ziz/bin /opt/ziz/data
-sudo install -m 755 /tmp/ziz.bin /opt/ziz/bin/ziz
-sudo install -m 600 -o ziz -g ziz /tmp/ziz.env /opt/ziz/.env
-if [ -f /tmp/ziz.state.json ]; then sudo install -m 600 -o ziz -g ziz /tmp/ziz.state.json /opt/ziz/data/state.json; fi
+sudo systemctl stop ziz 2>/dev/null || true
+sudo install -m 755 "$S/ziz.bin" /opt/ziz/bin/ziz
+sudo install -m 600 -o ziz -g ziz "$S/ziz.env" /opt/ziz/.env
+for f in state.json whatsapp.db; do
+  if [ -f "$S/$f" ] && ! sudo test -e "/opt/ziz/data/$f"; then
+    sudo install -m 600 -o ziz -g ziz "$S/$f" "/opt/ziz/data/$f"
+    echo "  перенёс $f с Mac (первая установка)"
+  fi
+done
 sudo chown -R ziz:ziz /opt/ziz/data
-sudo install -m 644 /tmp/ziz.service /etc/systemd/system/ziz.service
-sudo shred -u /tmp/ziz.env 2>/dev/null || true
-sudo find /tmp -maxdepth 1 -name "ziz.*" -delete
+sudo chmod 700 /opt/ziz/data
+sudo install -m 644 "$S/ziz.service" /etc/systemd/system/ziz.service
+shred -u "$S/ziz.env" 2>/dev/null || true
+rm -rf "$S"
 sudo systemctl daemon-reload
 sudo systemctl enable ziz >/dev/null 2>&1
 sudo systemctl restart ziz
 sleep 3
-sudo systemctl --no-pager --lines=15 status ziz'
+sudo systemctl --no-pager --lines=20 status ziz'
 
 echo
-echo "✅ Ziz работает на сервере. Логи: ssh $host sudo journalctl -u ziz -f"
+echo "✅ Ziz работает на сервере. Логи: ssh -t $host sudo journalctl -u ziz -f"
+if [[ -f data/whatsapp.db ]]; then
+  echo "⚠️  Сессия WhatsApp теперь на сервере — больше не запускай ziz-wa на Mac с этой же папкой data/."
+fi
