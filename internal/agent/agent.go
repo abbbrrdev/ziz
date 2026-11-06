@@ -56,7 +56,19 @@ type Agent struct {
 
 	places   places.Finder     // nil: no place search
 	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
+	caller   Caller            // nil: Ziz can't phone businesses
 }
+
+// Caller places a phone call in the background; the result comes back to
+// the person's conversation later. It returns the number actually dialled.
+type Caller func(ctx context.Context, owner string, req CallRequest) (target string, err error)
+
+type CallRequest struct {
+	Business, Phone, Purpose, Allowed, OnBehalf string
+}
+
+// SetCaller lets Ziz phone businesses (voice calls).
+func (a *Agent) SetCaller(c Caller) { a.caller = c }
 
 // SetPlaces enables find_places (2GIS or OpenStreetMap).
 func (a *Agent) SetPlaces(f places.Finder) { a.places = f }

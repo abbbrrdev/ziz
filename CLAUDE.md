@@ -71,6 +71,16 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   «барбер», «мойка»…) + кухня («грузинский») + остальные слова как имя/улица. Телефонов
   в OSM мало — недостающий номер агент ищет веб-поиском. Парсить сайт 2gis.kz нельзя
   (правила 2GIS, их внутренний платный API). Общий тип — `internal/places`.
+- `internal/voice` — звонки заведениям, только stdlib: SIP по UDP (dialer.go: INVITE с
+  digest-auth 401/407, CANCEL, ACK, BYE, REGISTER для doctor), STUN для NAT завода,
+  RTP G.711 μ-law/A-law с пейсингом по 20 мс и тишиной (rtp.go), минимальный
+  WebSocket-клиент (ws.go), сессия OpenAI Realtime (realtime.go: audio/pcmu напрямую,
+  без перекодирования; semantic_vad; транскрипция; инструмент finish_call). call.go —
+  Service: тест-режим (все звонки на ZIZ_OUTREACH_TEST_TO), не больше 2 звонков сразу,
+  45 с на дозвон, 4 мин на разговор. Итог приходит в разговор владельца заметкой
+  «[Звонок в … завершён …]» через app.callNote. Zadarma: АТС 560107, внутренний 100
+  (логин 560107-100, pbx.zadarma.com), CallerID +77273123599. Ручной тест на сервере:
+  `sudo -u ziz ./bin/ziz call +7… "что узнать"`.
 - `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.
@@ -246,9 +256,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   напоминания, погода+смог (Open-Meteo), курс валют (НБ РК), утренний
   брифинг по расписанию, голосовые сообщения в Telegram и WhatsApp
   (расшифровка через OpenAI), MCP-клиент с веб-поиском (Parallel, keyless),
-  поиск заведений 2GIS и брони через переписку в WhatsApp (тестовый режим).
+  поиск заведений (OpenStreetMap / 2GIS), брони через переписку в WhatsApp и
+  голосовые звонки через Zadarma + OpenAI Realtime (оба в тестовом режиме).
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).
 - Идеи в очереди: время намаза Aladhan в брифинг, SMS-канал (USB-модем /
-  Android-шлюз), бронь kino.kz до экрана оплаты, звонки заведениям (Zadarma + голосовой агент, Broni),
+  Android-шлюз), бронь kino.kz до экрана оплаты, продакшн-WhatsApp (Business API),
   другие MCP-серверы (например документация/код).

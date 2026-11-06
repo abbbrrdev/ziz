@@ -64,6 +64,18 @@ type Config struct {
 	Outreach        string        // ZIZ_OUTREACH: off | test | live (default test)
 	OutreachTestTo  string        // ZIZ_OUTREACH_TEST_TO: in test mode every business message goes here (+7…)
 	OutreachTimeout time.Duration // ZIZ_OUTREACH_TIMEOUT: tell the person if the business is silent this long
+
+	// Phone calls to businesses: SIP (Zadarma PBX extension) + OpenAI Realtime voice.
+	Calls         string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
+	SIPServer     string // ZIZ_SIP_SERVER, e.g. pbx.zadarma.com
+	SIPUser       string // ZIZ_SIP_USER, e.g. 560107-100
+	SIPPassword   string // ZIZ_SIP_PASSWORD
+	CallerID      string // ZIZ_CALLER_ID, informational (set in the provider's panel)
+	STUN          string // ZIZ_STUN, default stun.l.google.com:19302; "off" to disable
+	VoiceModel    string // ZIZ_VOICE_MODEL, default gpt-realtime-2.1
+	Voice         string // ZIZ_VOICE, default marin
+	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
+	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -190,6 +202,31 @@ func Load(envFile string) (*Config, error) {
 	c.OutreachTestTo = NormalizeHandle(get("ZIZ_OUTREACH_TEST_TO", ""))
 	if c.OutreachTimeout, err = time.ParseDuration(get("ZIZ_OUTREACH_TIMEOUT", "15m")); err != nil {
 		return nil, fmt.Errorf("ZIZ_OUTREACH_TIMEOUT: %w", err)
+	}
+
+	c.Calls = strings.ToLower(get("ZIZ_CALLS", "test"))
+	switch c.Calls {
+	case "off", "test", "live":
+	default:
+		return nil, fmt.Errorf("ZIZ_CALLS must be off, test or live")
+	}
+	c.SIPServer = get("ZIZ_SIP_SERVER", "pbx.zadarma.com")
+	c.SIPUser = get("ZIZ_SIP_USER", "")
+	if c.SIPPassword, err = resolveSecret(os.Getenv("ZIZ_SIP_PASSWORD")); err != nil {
+		return nil, fmt.Errorf("ZIZ_SIP_PASSWORD: %w", err)
+	}
+	c.CallerID = get("ZIZ_CALLER_ID", "")
+	c.STUN = get("ZIZ_STUN", "stun.l.google.com:19302")
+	if strings.EqualFold(c.STUN, "off") {
+		c.STUN = ""
+	}
+	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
+	c.Voice = get("ZIZ_VOICE", "marin")
+	if c.ZadarmaKey, err = resolveSecret(os.Getenv("ZIZ_ZADARMA_KEY")); err != nil {
+		return nil, fmt.Errorf("ZIZ_ZADARMA_KEY: %w", err)
+	}
+	if c.ZadarmaSecret, err = resolveSecret(os.Getenv("ZIZ_ZADARMA_SECRET")); err != nil {
+		return nil, fmt.Errorf("ZIZ_ZADARMA_SECRET: %w", err)
 	}
 
 	if c.PollInterval, err = time.ParseDuration(get("ZIZ_POLL_INTERVAL", "1s")); err != nil {

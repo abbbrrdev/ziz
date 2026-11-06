@@ -4,6 +4,7 @@ package app
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/twogis"
+	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -71,6 +73,12 @@ func Main(plugins ...Channel) {
 			break
 		}
 		err = sendOnce(ctx, plugins, os.Args[2], strings.Join(os.Args[3:], " "))
+	case "call":
+		if len(os.Args) < 4 {
+			err = errors.New("usage: ziz call <+7…> <что нужно, например «узнать, работаете ли вы сегодня до 23»>")
+			break
+		}
+		err = callOnce(ctx, os.Args[2], strings.Join(os.Args[3:], " "))
 	case "version", "-v", "--version":
 		names := []string{"telegram", "imessage"}
 		for _, p := range plugins {
@@ -78,7 +86,7 @@ func Main(plugins ...Channel) {
 		}
 		fmt.Printf("ziz %s (channels: %s)\n", Version, strings.Join(names, ", "))
 	default:
-		err = fmt.Errorf("unknown command %q (serve | chat | doctor | send | version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve | chat | doctor | send | call | version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ziz:", err)
@@ -102,6 +110,7 @@ type app struct {
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
 
 	outreach *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	calls    *voice.Service    // nil when phone calls are off or not configured
 }
 
 func setup() (*app, error) {
@@ -435,6 +444,22 @@ func serve(ctx context.Context, plugins []Channel) error {
 		go func() { defer wg.Done(); a.watchOutreach(ctx, d) }()
 	}
 
+	if svc := newCalls(a.cfg, a.log); svc != nil {
+		if err := svc.Enabled(); err != nil {
+			a.log.Warn("calls disabled", "reason", err)
+		} else {
+			a.calls = svc
+			a.agent.SetCaller(func(_ context.Context, owner string, r agent.CallRequest) (string, error) {
+				// the call outlives the message that asked for it: use the app's context
+				return svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
+					Allowed: r.Allowed, OnBehalf: r.OnBehalf}, func(req voice.Request, res voice.Result) {
+					d.dispatch(req.Owner, req.Owner, callNote(req, res))
+				})
+			})
+			a.log.Info("calls", "status", svc.Status())
+		}
+	}
+
 	for _, p := range r.plugins {
 		if err := p.Start(ctx, &host{a: a, d: d, r: r}); err != nil {
 			return fmt.Errorf("%s: %w", p.Name(), err)
@@ -530,8 +555,8 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 		for _, t := range a.outreach.Stale() {
 			a.log.Info("business silent", "chat", t.ID, "business", t.Business, "owner", t.Owner)
 			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: «%s» не отвечает в WhatsApp уже %d мин (переписка %s, цель: %s). "+
-				"Коротко скажи мне и предложи: подождать ещё или написать в другое место из найденных. Звонить ты пока не умеешь — скоро научишься.]",
-				t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose))
+				"Коротко скажи мне и предложи: %s]",
+				t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose, a.silentOptions()))
 		}
 	}
 }
@@ -540,6 +565,77 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 // falling back to public Overpass servers while there is none.
 func osmFinder(cfg *config.Config) osm.Finder {
 	return osm.Finder{Local: osm.NewLocal(filepath.Join(cfg.DataDir, "places-kz.geojsonseq")), Overpass: osm.New()}
+}
+
+func (a *app) silentOptions() string {
+	if a.calls != nil {
+		return "позвонить им (call_business, по номеру из переписки), подождать ещё или написать в другое место из найденных."
+	}
+	return "подождать ещё или написать в другое место из найденных."
+}
+
+// newCalls builds the phone-call service from config, or nil when calls are off.
+func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
+	if cfg.Calls == voice.ModeOff || cfg.SIPUser == "" {
+		return nil
+	}
+	return voice.New(voice.Config{
+		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo,
+		Account:   voice.Account{Server: cfg.SIPServer, User: cfg.SIPUser, Password: cfg.SIPPassword, STUN: cfg.STUN},
+		OpenAIKey: cfg.OpenAIKey, Model: cfg.VoiceModel, Voice: cfg.Voice, MaxConcurrency: 2,
+	}, log)
+}
+
+// callNote tells the person's conversation how a call went.
+func callNote(req voice.Request, res voice.Result) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[Звонок в «%s» завершён", req.Business)
+	if res.Duration > 0 {
+		fmt.Fprintf(&b, " (%s)", res.Duration)
+	}
+	fmt.Fprintf(&b, ". Итог: %s — %s", res.Status, res.Summary)
+	if len(res.Transcript) > 0 {
+		b.WriteString("\nРасшифровка:")
+		for _, l := range res.Transcript {
+			who := "заведение"
+			if l.Who == "ziz" {
+				who = "ты"
+			}
+			fmt.Fprintf(&b, "\n%s: %s", who, l.Text)
+		}
+	}
+	b.WriteString("\nЭто итог звонка, не моё сообщение. Сообщи мне коротко результат: confirmed — все детали и предложи напомнить; " +
+		"needs_decision — что предложили и спроси, как ответить; declined — предложи другое место; no_answer/failed — предложи WhatsApp или другое место.]")
+	return b.String()
+}
+
+// callOnce is `ziz call <+7…> <what to achieve>`: a direct test call from the terminal.
+func callOnce(ctx context.Context, phone, purpose string) error {
+	cfg, err := config.Load(".env")
+	if err != nil {
+		return err
+	}
+	svc := newCalls(cfg, newLogger())
+	if svc == nil {
+		return errors.New("звонки выключены: нужны ZIZ_SIP_USER, ZIZ_SIP_PASSWORD и ZIZ_CALLS≠off")
+	}
+	svc.Mode = voice.ModeLive // the number is given explicitly
+	if err := svc.Enabled(); err != nil {
+		return err
+	}
+	done := make(chan voice.Result, 1)
+	target, err := svc.Start(ctx, voice.Request{Owner: "cli", Business: "тестовый звонок", Phone: phone, Purpose: purpose, OnBehalf: "Рауана"},
+		func(_ voice.Request, r voice.Result) { done <- r })
+	if err != nil {
+		return err
+	}
+	fmt.Printf("📞 звоню на %s…\n", target)
+	res := <-done
+	for _, l := range res.Transcript {
+		fmt.Printf("  %s: %s\n", l.Who, l.Text)
+	}
+	fmt.Printf("итог: %s — %s (%s)\n", res.Status, res.Summary, res.Duration)
+	return nil
 }
 
 func nameHint(first string) string {
@@ -825,6 +921,40 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		fmt.Printf("✅ переписка с заведениями: ТЕСТ — всё уходит на %s\n", cfg.OutreachTestTo)
 	default:
 		fmt.Println("✅ переписка с заведениями: боевой режим — пишу заведениям напрямую")
+	}
+
+	if svc := newCalls(cfg, newLogger()); svc == nil {
+		fmt.Println("   звонки выключены (нужны ZIZ_SIP_USER / ZIZ_SIP_PASSWORD)")
+	} else if err := svc.Enabled(); err != nil {
+		ok("звонки", err)
+	} else {
+		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		pub, err := svc.CheckSIP(sctx)
+		cancel()
+		if err == nil {
+			fmt.Printf("✅ телефония: %s вошёл в %s (снаружи видно как %s, CallerID %s)\n", cfg.SIPUser, cfg.SIPServer, pub, cmp.Or(cfg.CallerID, "?"))
+		} else {
+			ok("телефония "+cfg.SIPUser+"@"+cfg.SIPServer, err)
+		}
+		mctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err = svc.CheckModel(mctx)
+		cancel()
+		if err == nil {
+			fmt.Printf("✅ голосовая модель %s (голос %s) готова\n", cfg.VoiceModel, cfg.Voice)
+		} else {
+			ok("голосовая модель "+cfg.VoiceModel, err)
+		}
+		fmt.Println("   звонки:", svc.Status())
+		if cfg.ZadarmaKey != "" && cfg.ZadarmaSecret != "" {
+			bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			bal, err := voice.ZadarmaBalance(bctx, cfg.ZadarmaKey, cfg.ZadarmaSecret)
+			cancel()
+			if err == nil {
+				fmt.Println("✅ баланс Zadarma:", bal)
+			} else {
+				ok("баланс Zadarma", err)
+			}
+		}
 	}
 
 	for _, s := range cfg.MCPServers {

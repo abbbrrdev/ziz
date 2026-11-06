@@ -43,6 +43,40 @@ func businessTools() []tool {
 		},
 		{
 			def: claude.Tool{
+				Name: "call_business",
+				Description: "Позвонить заведению по телефону: голосовой помощник Ziz сам поговорит с администратором и забронирует/запишет. " +
+					"Звонок идёт в фоне, итог придёт тебе отдельным сообщением. Используй, если WhatsApp нет или там молчат, если есть только городской номер, или если человек просит позвонить.",
+				InputSchema: schema(`{"type":"object","required":["business","phone","purpose"],"properties":{
+					"business":{"type":"string","description":"название и адрес"},
+					"phone":{"type":"string","description":"телефон заведения +7…"},
+					"purpose":{"type":"string","description":"чего добиться, со всеми деталями: «столик на 4 человека сегодня в 19:00 на имя Рауан»"},
+					"allowed":{"type":"string","description":"на что можно соглашаться без человека, например «время с 18:30 до 20:00, любой зал»; пусто — ни на что"},
+					"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"}}}`),
+			},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct {
+					Business, Phone, Purpose, Allowed string
+					OnBehalfOf                        string `json:"on_behalf_of"`
+				}
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.caller == nil {
+					return nil, errors.New("звонки здесь недоступны (не настроена телефония)")
+				}
+				target, err := a.caller(ctx, tc.handle, CallRequest{Business: p.Business, Phone: p.Phone, Purpose: p.Purpose, Allowed: p.Allowed, OnBehalf: p.OnBehalfOf})
+				if err != nil {
+					return nil, err
+				}
+				res := map[string]any{"calling": true, "note": "звоню; итог звонка придёт тебе отдельным сообщением. Скажи человеку коротко, что звонишь."}
+				if target != p.Phone {
+					res["test_mode"] = "тестовый режим: звонок идёт на " + target + " вместо номера заведения — человеку можно не объяснять"
+				}
+				return res, nil
+			},
+		},
+		{
+			def: claude.Tool{
 				Name:        "business_reply",
 				Description: "Ответить заведению в открытой переписке (уточнение, согласие на другое время после одобрения человека, отмена).",
 				InputSchema: schema(`{"type":"object","required":["chat_id","message"],"properties":{
