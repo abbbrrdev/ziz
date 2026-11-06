@@ -10,7 +10,11 @@ import (
 )
 
 func TestBuildQuery(t *testing.T) {
-	q, ok := buildQuery("грузинский ресторан на Кунаева", 51.13, 71.43, 20000)
+	build := func(query string, lat, lon float64, r int) (string, bool) {
+		s, ok := parseQuery(query)
+		return s.overpass(lat, lon, r), ok
+	}
+	q, ok := build("грузинский ресторан на Кунаева", 51.13, 71.43, 20000)
 	if !ok {
 		t.Fatal("not ok")
 	}
@@ -23,20 +27,20 @@ func TestBuildQuery(t *testing.T) {
 		t.Errorf("category words and stopwords must not become name filters:\n%s", q)
 	}
 
-	q, _ = buildQuery("барбершоп", 0, 0, 1000)
+	q, _ = build("барбершоп", 0, 0, 1000)
 	if !strings.Contains(q, `"hairdresser"`) || strings.Contains(q, `bar|pub`) {
 		t.Errorf("барбершоп must be a hairdresser, not a bar:\n%s", q)
 	}
 
-	q, _ = buildQuery("Хинкальная", 0, 0, 1000) // a dish in the name → Georgian place or that name
+	q, _ = build("Хинкальная", 0, 0, 1000) // a dish in the name → Georgian place or that name
 	if !strings.Contains(q, "хинкальная") || !strings.Contains(q, "georgian") {
 		t.Errorf("name query:\n%s", q)
 	}
-	q, _ = buildQuery("Rumi", 0, 0, 1000) // just a name → search everywhere by name
+	q, _ = build("Rumi", 0, 0, 1000) // just a name → search everywhere by name
 	if !strings.Contains(q, `["shop"]`) || !strings.Contains(q, "rumi") {
 		t.Errorf("name query:\n%s", q)
 	}
-	if _, ok := buildQuery("в на", 0, 0, 1000); ok {
+	if _, ok := build("в на", 0, 0, 1000); ok {
 		t.Error("nothing to search must be refused")
 	}
 }

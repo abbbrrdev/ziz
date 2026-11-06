@@ -62,8 +62,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   `Connect(ctx, name, url, token)` — хендшейк + список инструментов одним вызовом.
 - `internal/twogis` — 2GIS Catalog API (catalog.api.2gis.com/3.0/items, ключ ZIZ_2GIS_KEY, необязателен):
   поиск заведений с адресом, рейтингом, часами на сегодня, телефонами и WhatsApp.
-- `internal/osm` — бесплатный поиск заведений в OpenStreetMap (Overpass API, без ключа) —
-  используется, когда нет ZIZ_2GIS_KEY. Текст запроса → теги: категория («ресторан»,
+- `internal/osm` — бесплатный поиск заведений в OpenStreetMap, когда нет ZIZ_2GIS_KEY.
+  Основной источник — локальная выгрузка data/places-kz.geojsonseq (osm.Local, поиск в
+  памяти, файл перечитывается при изменении). Её делает deploy/update-places.sh на сервере
+  (Geofabrik kazakhstan-latest.osm.pbf → osmium tags-filter → export geojsonseq), раз в
+  неделю через /etc/cron.weekly/ziz-places. Публичные Overpass-серверы (osm.Client) —
+  только запасной вариант: они часто отвечают 502/504. Запрос → категория («ресторан»,
   «барбер», «мойка»…) + кухня («грузинский») + остальные слова как имя/улица. Телефонов
   в OSM мало — недостающий номер агент ищет веб-поиском. Парсить сайт 2gis.kz нельзя
   (правила 2GIS, их внутренний платный API). Общий тип — `internal/places`.
@@ -230,6 +234,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   Скрипт сам берёт бинарник с WhatsApp, раскрывает ключи из Keychain, переносит
   state.json и whatsapp.db только при первой установке.
 - Логи: `ssh -t botest@100.95.143.21 sudo journalctl -u ziz -f`.
+- Выгрузка заведений OpenStreetMap: `scp deploy/update-places.sh botest@100.95.143.21: &&
+  ssh -t botest@100.95.143.21 bash update-places.sh --install` (один раз; дальше сама раз в неделю).
 - Сессия WhatsApp живёт на сервере — не запускать `bin/ziz-wa` на Mac с той же
   папкой data/ (и вообще одну копию бота на один токен/номер).
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -118,7 +119,7 @@ func setup() (*app, error) {
 	if cfg.TwoGISKey != "" {
 		ag.SetPlaces(twogis.New(cfg.TwoGISKey))
 	} else {
-		ag.SetPlaces(osm.New()) // free: OpenStreetMap; phones it lacks Ziz looks up with web search
+		ag.SetPlaces(osmFinder(cfg)) // free: OpenStreetMap; phones it lacks Ziz looks up with web search
 	}
 	return &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel)}, nil
 }
@@ -535,6 +536,12 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 	}
 }
 
+// osmFinder searches the weekly OpenStreetMap extract (deploy/update-places.sh),
+// falling back to public Overpass servers while there is none.
+func osmFinder(cfg *config.Config) osm.Finder {
+	return osm.Finder{Local: osm.NewLocal(filepath.Join(cfg.DataDir, "places-kz.geojsonseq")), Overpass: osm.New()}
+}
+
 func nameHint(first string) string {
 	if first == "" {
 		return ""
@@ -785,12 +792,18 @@ func doctor(ctx context.Context, plugins []Channel) error {
 			fmt.Printf("✅ 2GIS: нашёл «%s» (телефонов: %d, WhatsApp: %t)\n", places[0].Name, len(places[0].Phones), places[0].WhatsApp != "")
 		}
 	} else {
+		f := osmFinder(cfg)
+		if n, mod, err := f.Local.Count(); err == nil {
+			fmt.Printf("✅ выгрузка OpenStreetMap: %d заведений, обновлена %s\n", n, mod.Format("2006-01-02"))
+		} else {
+			fmt.Printf("⚠️  %v\n   пока ищу через публичные серверы OpenStreetMap (ненадёжно)\n", err)
+		}
 		city, _ := kino.CityByID(cfg.DefaultCity)
 		osmCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		places, err := osm.New().Search(osmCtx, "ресторан", city.Lat, city.Lon, 5_000, 20, time.Now())
+		places, err := f.Search(osmCtx, "ресторан", city.Lat, city.Lon, 5_000, 1000, time.Now())
 		cancel()
 		if err != nil {
-			ok("OpenStreetMap (поиск заведений)", err)
+			ok("поиск заведений (OpenStreetMap)", err)
 		} else {
 			withPhone := 0
 			for _, p := range places {
@@ -798,7 +811,7 @@ func doctor(ctx context.Context, plugins []Channel) error {
 					withPhone++
 				}
 			}
-			fmt.Printf("✅ поиск заведений: OpenStreetMap (бесплатно), ресторанов рядом с центром: %d, с телефоном: %d\n", len(places), withPhone)
+			fmt.Printf("✅ поиск заведений: ресторанов в 5 км от центра (%s): %d, с телефоном: %d\n", city.Name, len(places), withPhone)
 		}
 	}
 	switch {
