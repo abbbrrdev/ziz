@@ -1,12 +1,21 @@
 import AVFoundation
 import Foundation
+import Speech
 
-/// Listens to the microphone: reports the loudness (for the animation),
-/// notices when the person starts and stops talking, and gives back a
-/// 16 kHz mono WAV of what was said.
+/// Listens to the microphone. At the same time it
+///   - recognises speech on this Mac (Apple Speech, Russian) and reports the
+///     live text, so the person sees what Ziz heard while talking;
+///   - reports the loudness for the animation;
+///   - keeps a 16 kHz mono WAV — sent to the server only if the Mac can't
+///     recognise speech itself (no Siri/Dictation languages, permission denied).
+/// Push-to-talk stops it on key release; the island mode stops on silence.
 final class Listener {
-    var onLevel: ((Float) -> Void)?          // 0…1, on the main queue
-    var onFinished: ((Data?) -> Void)?       // WAV, or nil if nothing was said; on the main queue
+    var onLevel: ((Float) -> Void)?                     // 0…1, main queue
+    var onPartial: ((String) -> Void)?                  // live transcript, main queue
+    var onFinished: ((_ text: String, _ wav: Data?) -> Void)? // main queue; text may be empty (then use wav)
+
+    /// Stop by itself after the person stops talking (island mode). Off for push-to-talk.
+    var autoStop = true
 
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?
@@ -18,12 +27,14 @@ final class Listener {
     private var started = Date()
     private let lock = NSLock()
 
-    /// Is there a microphone at all?
-    static var hasMicrophone: Bool {
-        AVCaptureDevice.default(for: .audio) != nil
-    }
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var transcript = ""
 
-    static func permission() async -> Bool {
+    static var hasMicrophone: Bool { AVCaptureDevice.default(for: .audio) != nil }
+
+    static func micPermission() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
@@ -31,39 +42,15 @@ final class Listener {
         }
     }
 
-    func start() throws {
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw ServerError(message: "нет микрофона") }
-        converter = AVAudioConverter(from: format, to: target)
-        lock.lock()
-        pcm = Data()
-        heardSpeech = false
-        lastLoud = Date()
-        started = Date()
-        running = true
-        lock.unlock()
-
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
-            self?.process(buffer)
+    static func speechPermission() async -> Bool {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: return true
+        case .notDetermined:
+            return await withCheckedContinuation { c in
+                SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+            }
+        default: return false
         }
-        engine.prepare()
-        try engine.start()
-    }
-
-    /// Stops listening; with send = false the recording is thrown away (the person started typing).
-    func stop(send: Bool) {
-        lock.lock()
-        guard running else { lock.unlock(); return }
-        running = false
-        let data = pcm
-        let spoke = heardSpeech
-        lock.unlock()
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        guard send else { return }
-        let wav = spoke && data.count > 16000 ? Listener.wav(data) : nil // at least half a second
-        DispatchQueue.main.async { self.onFinished?(wav) }
     }
 
     var isRunning: Bool {
@@ -72,8 +59,77 @@ final class Listener {
         return running
     }
 
+    /// useSpeech: recognise on this Mac (needs the Speech Recognition permission).
+    func start(useSpeech: Bool) throws {
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw ServerError(message: "нет микрофона") }
+        converter = AVAudioConverter(from: format, to: target)
+        lock.lock()
+        pcm = Data()
+        transcript = ""
+        heardSpeech = false
+        lastLoud = Date()
+        started = Date()
+        running = true
+        lock.unlock()
+
+        if useSpeech, let recognizer, recognizer.isAvailable {
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+            request = req
+            task = recognizer.recognitionTask(with: req) { [weak self] result, _ in
+                guard let self, let result else { return }
+                let text = result.bestTranscription.formattedString
+                self.lock.lock()
+                self.transcript = text
+                self.lock.unlock()
+                DispatchQueue.main.async { self.onPartial?(text) }
+            }
+        }
+
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            self?.process(buffer)
+        }
+        engine.prepare()
+        try engine.start()
+    }
+
+    /// Stops; with send = false everything is thrown away (cancel / the person started typing).
+    func stop(send: Bool) {
+        lock.lock()
+        guard running else { lock.unlock(); return }
+        running = false
+        lock.unlock()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        request?.endAudio()
+        guard send else {
+            task?.cancel()
+            task = nil
+            request = nil
+            return
+        }
+        // give the recogniser a moment for its final result
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            self.task?.finish()
+            self.task = nil
+            self.request = nil
+            self.lock.lock()
+            let text = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            let data = self.pcm
+            let spoke = self.heardSpeech
+            self.lock.unlock()
+            let wav = text.isEmpty && spoke && data.count > 16000 ? Listener.wav(data) : nil
+            self.onFinished?(text, wav)
+        }
+    }
+
     private func process(_ buffer: AVAudioPCMBuffer) {
-        // loudness for the animation and for "has the person stopped talking?"
+        request?.append(buffer)
+
         var rms: Float = 0
         if let ch = buffer.floatChannelData?[0] {
             let n = Int(buffer.frameLength)
@@ -84,7 +140,6 @@ final class Listener {
         let level = min(1, rms * 12)
         DispatchQueue.main.async { self.onLevel?(level) }
 
-        // convert to 16 kHz mono 16-bit
         if let converter {
             let ratio = target.sampleRate / buffer.format.sampleRate
             let cap = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
@@ -105,16 +160,15 @@ final class Listener {
             }
         }
 
-        // voice activity: speech → silence for 1.2 s → done; nothing at all for 7 s → give up; 30 s max
         let now = Date()
         lock.lock()
         if level > 0.08 {
             heardSpeech = true
             lastLoud = now
         }
-        let done = (heardSpeech && now.timeIntervalSince(lastLoud) > 1.2) ||
-            (!heardSpeech && now.timeIntervalSince(started) > 7) ||
-            now.timeIntervalSince(started) > 30
+        let auto = autoStop
+        let done = auto && ((heardSpeech && now.timeIntervalSince(lastLoud) > 1.2) ||
+            (!heardSpeech && now.timeIntervalSince(started) > 7)) || now.timeIntervalSince(started) > 60
         lock.unlock()
         if done {
             DispatchQueue.main.async { self.stop(send: true) }

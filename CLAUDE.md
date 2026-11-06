@@ -9,14 +9,25 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `server/` — Go-сервер (модуль github.com/rauan/ziz): cmd/, internal/, whatsapp/ (свой
   go.mod), deploy/, Makefile, .env, data/, bin/. Все пути ниже вида `internal/…` —
   внутри server/. Скрипты считают пути от server/ (`cd "$(dirname "$0")/.."`).
-- `macos/` — Ziz для Mac (Swift, SwiftPM; открыть в Xcode: `open macos/Package.swift`).
-  Без окна: иконка ✦ в меню-баре, ⌥Space — шар «слушаю» у курсора (AVAudioEngine,
-  авто-стоп по тишине 1.2 с) + панель-остров у выреза (SwiftUI, Island.swift): можно
-  печатать вместо голоса, там же статус и ответ. Токен — в Связке ключей. Сам
-  регистрируется на сервере (адрес зашит build.sh из server/.env ZIZ_DESKTOP_URL),
-  меню «Связать с Telegram/WhatsApp…» показывает код. Исполнение: CGEvent (Input.swift),
-  ScreenCaptureKit (Screen.swift), кольцо кликов (Overlay.swift), Esc — стоп.
-  Сборка: `make macos` → macos/build/Ziz.app (подпись Apple Development, без hardened runtime).
+- `macos/` — Ziz для Mac (Swift). Проект Xcode генерируется XcodeGen из macos/project.yml
+  (`make macos` / `macos/build.sh` → Ziz.xcodeproj, не в git → ⌘R в Xcode; адрес сервера
+  из server/.env ZIZ_DESKTOP_URL → $(ZIZ_SERVER) в Info.plist; Team ID — из сертификата
+  Apple Development). `macos/build.sh app` — сборка из терминала (XProtect её блокирует,
+  нотаризации нет — не обходить). Package.swift оставлен для `swift build`.
+  Без окна: иконка ✦ в меню-баре. Как Clicky (github.com/dabit3/clicky):
+  удерживать ⌃⌥ (PushToTalk.swift, глобальный монитор flagsChanged; <0.3 с или ⌃⌥+клавиша —
+  отмена) → «пилюля» у курсора с иконкой приложения впереди, волной и живым текстом
+  (Apple Speech ru-RU на устройстве, Listener.swift; без NSSpeechRecognitionUsageDescription
+  или разрешения — WAV → /desktop/transcribe). Отпустил → скриншот (Screen.captureShot,
+  JPEG ≤1280, окна Ziz исключены) + текст + имя приложения → POST /desktop/ask. Ответ —
+  Job «answer»: text (вслух), point (стрелка летит по дуге к элементу с подписью,
+  Overlay.point) или paste (TextInserter: буфер + ⌘V в запомненное приложение, старый
+  буфер возвращается). ⌥Space — остров у выреза (Island.swift): сказать или напечатать
+  то же самое, тоже через /desktop/ask. Токен — в Связке ключей; сам регистрируется,
+  меню «Связать с Telegram/WhatsApp…» показывает код. Исполнение задач: CGEvent
+  (Input.swift), ScreenCaptureKit, кольцо кликов (Overlay.mark), Esc — стоп.
+  voiceAvailable/speechAvailable: без ключей в Info.plist (голый бинарник из Xcode/SwiftPM)
+  к микрофону/Speech не обращаемся — иначе macOS убивает приложение.
 - `windows/` — Ziz для Windows (Go, свой go.mod, только syscall): иконка в трее с меню,
   Ctrl+Alt+Space — панель сверху с полем ввода (EDIT) + шар у курсора + запись winmm с
   авто-стопом; SendInput, GDI BitBlt, PowerShell System.Speech; окна исключены из
@@ -126,6 +137,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   память, кино, напоминания и computer_task; ответ уходит на экран (Job «answer»).
   desktop.WithDevice/DeviceFrom в ctx: computer_task с этого компьютера идёт на него
   же и итог показывается там, а не в чате.
+  Быстрый путь /desktop/ask (ask.go): {text, screenshot, app, width, height} → Asker.Decide
+  (ZIZ_VISION_MODEL, по умолчанию основная модель) выбирает одно: ответ словами,
+  point_at{target, explanation} → Asker.Locate (ZIZ_COMPUTER_MODEL «наведи курсор на…»,
+  координаты move = ответ, в пикселях скриншота) → Job{answer, text, point}; write_text →
+  Job{answer, text, paste}; do_on_computer → обычная задача Runner'а; ask_ziz (только
+  связанный компьютер) → hub.Assistant. /desktop/transcribe — WAV → {text}.
 - `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.

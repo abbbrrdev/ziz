@@ -19,11 +19,19 @@ struct Action: Codable {
     var path: [Point]?
 }
 
+struct AskPoint: Codable {
+    var x: Int
+    var y: Int
+    var label: String?
+}
+
 struct Job: Codable {
     var id: String
-    var kind: String // step | screenshot | confirm | done
+    var kind: String // step | screenshot | confirm | say | answer | linked | done
     var actions: [Action]?
     var text: String?
+    var point: AskPoint? // answer: fly the pointer here (pixels of the screenshot sent with the question)
+    var paste: String?   // answer: paste this where the cursor is
 }
 
 struct JobResult: Codable {
@@ -98,6 +106,29 @@ final class Client {
         let body = try JSONSerialization.data(withJSONObject: ["text": text])
         let (data, resp) = try await session.data(for: request("desktop/task", body: body))
         try check(resp, data)
+    }
+
+    /// The hotkey request: words + what's on the screen. The answer comes as an «answer» job.
+    func ask(text: String, shot: Shot?, app: String) async throws {
+        var body: [String: Any] = ["text": text, "app": app]
+        if let shot {
+            body["screenshot"] = shot.jpeg.base64EncodedString()
+            body["width"] = shot.width
+            body["height"] = shot.height
+        }
+        let (data, resp) = try await session.data(for: request("desktop/ask", body: try JSONSerialization.data(withJSONObject: body)))
+        try check(resp, data)
+    }
+
+    /// Speech to text on the server (when this Mac can't recognise speech itself).
+    func transcribe(_ wav: Data) async throws -> String {
+        var req = request("desktop/transcribe", body: wav)
+        req.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 90
+        let (data, resp) = try await session.data(for: req)
+        try check(resp, data)
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return obj?["text"] as? String ?? ""
     }
 
     /// Sends the spoken request (WAV); returns what the server heard.

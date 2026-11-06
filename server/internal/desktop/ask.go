@@ -1,0 +1,290 @@
+package desktop
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Ask is the quick path from the computer: the person holds the hotkey and
+// says (or types) something, the app sends it with a screenshot and the name
+// of the app in front. One look at the screen decides how to help:
+//
+//   - answer in words (read aloud);
+//   - point_at: show where something is — a pointer flies to it (teaching);
+//   - write_text: write text and paste it where the cursor is;
+//   - do_on_computer: do it with the mouse and keyboard (the Runner);
+//   - ask_ziz: anything that isn't about the screen (cinema, reminders…) —
+//     only for computers linked to a chat account.
+
+type AskRequest struct {
+	Text       string `json:"text"`
+	Screenshot string `json:"screenshot,omitempty"` // base64 JPEG/PNG
+	App        string `json:"app,omitempty"`        // the app in front: «Safari», «Почта»
+	Width      int    `json:"width,omitempty"`      // screenshot size in pixels
+	Height     int    `json:"height,omitempty"`
+}
+
+// Target is where the pointer should fly, in screenshot pixels.
+type Target struct {
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+	Label string `json:"label,omitempty"`
+}
+
+// Asker makes the quick decision (Model) and finds exact coordinates for
+// pointing with the computer-use model (Grounder), which is far better at
+// pixels than a general model.
+type Asker struct {
+	BaseURL  string
+	Key      string
+	Model    string
+	Grounder string
+	HTTP     *http.Client
+}
+
+func NewAsker(key, model, grounder string) *Asker {
+	return &Asker{BaseURL: "https://api.openai.com/v1", Key: key, Model: model, Grounder: grounder,
+		HTTP: &http.Client{Timeout: 90 * time.Second}}
+}
+
+const askInstructions = `Ты — Ziz, помощник на компьютере человека (%s). Ты видишь его экран (скриншот) и знаешь, какое приложение сейчас впереди.
+Человек нажал горячую клавишу и сказал или написал просьбу. Реши, как лучше помочь, и сделай ровно одно:
+- просто ответить словами — на вопросы «что это», «что значит», «как лучше»; 1–3 короткие фразы, их прочитают вслух;
+- point_at — показать, где на экране нужная кнопка, поле или пункт меню: «где…», «как мне…», «куда нажать», «покажи». Объясни простыми словами, что там нажать. Сам не нажимай;
+- write_text — написать текст и вставить его туда, где курсор: «ответь на письмо», «напиши сообщение», «перепиши вежливо», «переведи». Пиши от лица человека, в его стиле, готовый текст без кавычек и пояснений;
+- do_on_computer — сделать самому мышью и клавиатурой: «открой…», «закрой…», «почини…», «заполни…», «сделай за меня»;%s
+Если просьба непонятна — коротко переспроси словами. Отвечай по-русски, если человек не говорит на другом языке.`
+
+const askZizLine = `
+- ask_ziz — всё, что не про экран: кино и билеты, напоминания, погода, курс, брони, звонки, «что ты обо мне знаешь». Передай просьбу как есть.`
+
+func askTools(linked bool) []item {
+	str := func(desc string) item { return item{"type": "string", "description": desc} }
+	tool := func(name, desc string, props item, req ...string) item {
+		return item{"type": "function", "name": name, "description": desc,
+			"parameters": item{"type": "object", "properties": props, "required": req}}
+	}
+	tools := []item{
+		tool("point_at", "Показать на экране, где нужный элемент; указатель долетит до него.",
+			item{"target": str("что именно найти на скриншоте, чтобы можно было однозначно указать: «кнопка Отправить внизу письма»"),
+				"explanation": str("что сказать человеку: где это и что сделать, 1–2 простые фразы")},
+			"target", "explanation"),
+		tool("write_text", "Вставить готовый текст туда, где стоит курсор в текущем приложении.",
+			item{"text": str("готовый текст для вставки"), "note": str("очень коротко, что вставил: «Вставил ответ на письмо»")},
+			"text"),
+		tool("do_on_computer", "Сделать задачу самому мышью и клавиатурой.",
+			item{"instruction": str("что сделать, подробно и однозначно")}, "instruction"),
+	}
+	if linked {
+		tools = append(tools, tool("ask_ziz", "Передать просьбу всему Ziz (сервисы, память, напоминания).",
+			item{"request": str("просьба как есть")}, "request"))
+	}
+	return tools
+}
+
+// Decision is what the quick look decided.
+type Decision struct {
+	Say    string // text to show/say
+	Point  string // what to point at (target description)
+	Write  string // text to paste
+	Do     string // instruction for the Runner
+	AskZiz string // request for the whole Ziz
+}
+
+func (a *Asker) Decide(ctx context.Context, req AskRequest, os string, linked bool) (Decision, error) {
+	extra := ""
+	if linked {
+		extra = askZizLine
+	}
+	osName := map[string]string{"mac": "Mac", "windows": "Windows"}[os]
+	content := []item{{"type": "input_text", "text": fmt.Sprintf("Приложение впереди: %s\nПросьба: %s", cmpStr(req.App, "неизвестно"), req.Text)}}
+	if req.Screenshot != "" {
+		content = append(content, item{"type": "input_image", "image_url": dataURL(req.Screenshot), "detail": "high"})
+	}
+	body := item{
+		"model":        a.Model,
+		"instructions": fmt.Sprintf(askInstructions, cmpStr(osName, "компьютер"), extra),
+		"tools":        askTools(linked),
+		"input":        []item{{"role": "user", "content": content}},
+		"store":        false,
+	}
+	resp, err := a.post(ctx, body)
+	if err != nil {
+		return Decision{}, err
+	}
+	var d Decision
+	var said []string
+	for _, raw := range resp.Output {
+		var it struct {
+			Type, Name, Arguments string
+			Content               []struct{ Type, Text string }
+		}
+		_ = json.Unmarshal(raw, &it)
+		switch it.Type {
+		case "message":
+			for _, c := range it.Content {
+				if t := strings.TrimSpace(c.Text); t != "" {
+					said = append(said, t)
+				}
+			}
+		case "function_call":
+			var p struct{ Target, Explanation, Text, Note, Instruction, Request string }
+			_ = json.Unmarshal([]byte(it.Arguments), &p)
+			switch it.Name {
+			case "point_at":
+				d.Point, d.Say = p.Target, p.Explanation
+			case "write_text":
+				d.Write, d.Say = p.Text, cmpStr(p.Note, "Вставил текст")
+			case "do_on_computer":
+				d.Do = p.Instruction
+			case "ask_ziz":
+				d.AskZiz = cmpStr(p.Request, req.Text)
+			}
+		}
+	}
+	if d.Say == "" {
+		d.Say = strings.Join(said, "\n")
+	}
+	if d.Say == "" && d.Point == "" && d.Write == "" && d.Do == "" && d.AskZiz == "" {
+		return d, errors.New("модель ничего не ответила")
+	}
+	return d, nil
+}
+
+// Locate finds the element on the screenshot with the computer-use model:
+// it is asked to hover over it, and the move coordinates are the answer.
+func (a *Asker) Locate(ctx context.Context, screenshot, target string) (Target, bool) {
+	if screenshot == "" || target == "" {
+		return Target{}, false
+	}
+	body := item{
+		"model": a.Grounder,
+		"tools": []item{{"type": "computer"}},
+		"input": []item{{"role": "user", "content": []item{
+			{"type": "input_text", "text": "Наведи курсор мыши на: " + target + ". Только наведи (move), ничего не нажимай."},
+			{"type": "input_image", "image_url": dataURL(screenshot), "detail": "original"},
+		}}},
+		"store": false,
+	}
+	resp, err := a.post(ctx, body)
+	if err != nil {
+		return Target{}, false
+	}
+	for _, raw := range resp.Output {
+		var c computerCall
+		if json.Unmarshal(raw, &c) != nil {
+			continue
+		}
+		for _, act := range c.allActions() {
+			if (act.X != 0 || act.Y != 0) && act.Type != "scroll" {
+				return Target{X: act.X, Y: act.Y, Label: shortLabel(target)}, true
+			}
+		}
+	}
+	return Target{}, false
+}
+
+func (a *Asker) post(ctx context.Context, body item) (*response, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.BaseURL+"/responses", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+a.Key)
+	hresp, err := a.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer hresp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(hresp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	var r response
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("openai: %s", hresp.Status)
+	}
+	if hresp.StatusCode != http.StatusOK {
+		msg := hresp.Status
+		if r.Error != nil {
+			msg = r.Error.Message
+		}
+		return nil, errors.New("openai: " + msg)
+	}
+	return &r, nil
+}
+
+func dataURL(b64 string) string {
+	if strings.HasPrefix(b64, "data:") {
+		return b64
+	}
+	mime := "image/jpeg"
+	if strings.HasPrefix(b64, "iVBOR") { // PNG magic in base64
+		mime = "image/png"
+	}
+	return "data:" + mime + ";base64," + b64
+}
+
+func shortLabel(s string) string {
+	if r := []rune(s); len(r) > 40 {
+		return string(r[:40]) + "…"
+	}
+	return s
+}
+
+func cmpStr(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return s
+}
+
+// handleAsk runs one request from the computer in the background and sends
+// the result back as an «answer» job (text, optional pointer, optional paste)
+// or starts a computer task.
+func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
+	ctx, cancel := context.WithTimeout(WithDevice(context.WithoutCancel(ctx), d), 3*time.Minute)
+	defer cancel()
+	st := h.Status(d)
+	dec, err := h.Ask.Decide(ctx, req, st.OS, d.Linked() && h.Assistant != nil)
+	if err != nil {
+		h.Log.Warn("desktop: ask", "device", d.Name, "err", err)
+		h.Show(d.ID, "answer", "Не получилось: "+err.Error())
+		return
+	}
+	h.Log.Info("desktop: ask", "device", d.Name, "text", req.Text, "app", req.App,
+		"point", dec.Point, "write", len(dec.Write) > 0, "do", dec.Do != "", "ziz", dec.AskZiz != "")
+	switch {
+	case dec.Do != "":
+		if err := h.Start(ctx, Task{Device: d, Instruction: dec.Do}); err != nil {
+			h.Show(d.ID, "answer", err.Error())
+		}
+	case dec.AskZiz != "":
+		reply, err := h.Assistant(ctx, d, dec.AskZiz)
+		if err != nil {
+			reply = "Не получилось: " + err.Error()
+		}
+		h.Show(d.ID, "answer", reply)
+	case dec.Write != "":
+		h.send(d.ID, Job{Kind: "answer", Text: dec.Say, Paste: dec.Write})
+	case dec.Point != "":
+		j := Job{Kind: "answer", Text: dec.Say}
+		if t, ok := h.Ask.Locate(ctx, req.Screenshot, dec.Point); ok {
+			j.Point = &t
+		}
+		h.send(d.ID, j)
+	default:
+		h.Show(d.ID, "answer", dec.Say)
+	}
+}

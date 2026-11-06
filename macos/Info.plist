@@ -18,13 +18,15 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
-	<!-- the Ziz server; build.sh fills it from server/.env (ZIZ_DESKTOP_URL) -->
+	<!-- the Ziz server: Xcode/build.sh fill it from server/.env (ZIZ_DESKTOP_URL) -->
 	<key>ZizServer</key>
-	<string>__ZIZ_SERVER__</string>
+	<string>$(ZIZ_SERVER)</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Чтобы вы могли сказать Ziz голосом, что сделать на компьютере.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Чтобы видеть ваши слова, пока вы говорите, — распознавание прямо на этом Mac.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<!-- the server is reached over Tailscale (WireGuard-encrypted) by plain http -->

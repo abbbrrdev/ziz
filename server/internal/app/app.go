@@ -601,6 +601,9 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 	hub := desktop.NewHub(reg, run, a.log)
 	a.desktop = hub
 	hub.OpenRegistration = a.cfg.DesktopOpen
+	if a.cfg.OpenAIKey != "" && a.cfg.VisionModel != "" {
+		hub.Ask = desktop.NewAsker(a.cfg.OpenAIKey, a.cfg.VisionModel, a.cfg.ComputerModel)
+	}
 	if a.speech != nil {
 		hub.Speech = a.speech
 	}

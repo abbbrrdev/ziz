@@ -1,0 +1,46 @@
+# Проект Xcode для Ziz (XcodeGen). Не правь Ziz.xcodeproj руками — он генерируется:
+#   make macos   (или macos/build.sh) → откроется Xcode → ⌘R
+# ZIZ_SERVER и ZIZ_TEAM подставляет build.sh (из server/.env и сертификата Apple Development).
+name: Ziz
+options:
+  bundleIdPrefix: kz.ziz
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+targets:
+  Ziz:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Ziz
+    settings:
+      base:
+        PRODUCT_NAME: Ziz
+        PRODUCT_BUNDLE_IDENTIFIER: kz.ziz.mac
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ZIZ_SERVER: "${ZIZ_SERVER}"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "${ZIZ_TEAM}"
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_APP_SANDBOX: NO
+        COMBINE_HIDPI_IMAGES: YES
+    dependencies:
+      - sdk: AppKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ScreenCaptureKit.framework
+      - sdk: Carbon.framework
+      - sdk: AVFoundation.framework
+      - sdk: Speech.framework
+      - sdk: Security.framework
+schemes:
+  Ziz:
+    build:
+      targets:
+        Ziz: all
+    run:
+      config: Debug

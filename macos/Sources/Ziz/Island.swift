@@ -16,6 +16,12 @@ final class IslandModel: ObservableObject {
     @Published var level: CGFloat = 0 // microphone loudness 0…1
     @Published var hint = ""          // small grey line under the status
 
+    // the pill next to the cursor (push-to-talk)
+    enum Pill { case hidden, listening, thinking }
+    @Published var pill: Pill = .hidden
+    @Published var live = ""          // what Apple Speech has heard so far
+    @Published var appIcon: NSImage?
+
     var onSubmit: ((String) -> Void)?
     var onTyping: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -125,6 +131,38 @@ struct OrbView: View {
     }
 }
 
+/// The pill next to the cursor while holding ⌃⌥: the app in front, a waveform,
+/// and the words as they are recognised; then a spinner while Ziz thinks.
+struct PillView: View {
+    @ObservedObject var model: IslandModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let icon = model.appIcon {
+                Image(nsImage: icon).resizable().frame(width: 22, height: 22)
+            }
+            if model.pill == .thinking {
+                ProgressView().controlSize(.small).tint(.white)
+            } else {
+                Waveform(level: model.level, active: true).frame(width: 30, height: 20)
+            }
+            Text(model.pill == .thinking ? (model.live.isEmpty ? "Смотрю на экран…" : model.live)
+                                         : (model.live.isEmpty ? "Слушаю…" : model.live))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(.white)
+                .lineLimit(2)
+                .truncationMode(.head)
+                .frame(maxWidth: 320, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Capsule(style: .continuous).fill(Color.black.opacity(0.9)))
+        .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .fixedSize()
+    }
+}
+
 /// A panel that can take keyboard input without activating the app (like Spotlight).
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -136,6 +174,7 @@ final class IslandWindows {
     let model = IslandModel()
     private let island: KeyPanel
     private let orb: NSPanel
+    private let pill: NSPanel
     private var hideWork: DispatchWorkItem?
 
     init() {
@@ -160,6 +199,53 @@ final class IslandWindows {
         orb.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         orb.sharingType = .none
         orb.contentView = NSHostingView(rootView: OrbView(model: model))
+
+        pill = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 60), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        pill.isOpaque = false
+        pill.backgroundColor = .clear
+        pill.hasShadow = true
+        pill.ignoresMouseEvents = true
+        pill.level = .screenSaver
+        pill.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        pill.sharingType = .none
+        let ph = NSHostingView(rootView: PillView(model: model))
+        ph.sizingOptions = [.intrinsicContentSize]
+        pill.contentView = ph
+    }
+
+    // MARK: the pill (push-to-talk)
+
+    func showPill(appIcon: NSImage?) {
+        model.appIcon = appIcon
+        model.live = ""
+        model.level = 0
+        model.pill = .listening
+        let m = NSEvent.mouseLocation
+        pill.setFrameOrigin(NSPoint(x: m.x + 18, y: m.y - 64))
+        resizePill()
+        pill.orderFrontRegardless()
+    }
+
+    func resizePill() {
+        guard let v = pill.contentView else { return }
+        v.layoutSubtreeIfNeeded()
+        let size = v.fittingSize
+        var origin = pill.frame.origin
+        if let screen = NSScreen.screens.first?.frame, origin.x + size.width > screen.maxX - 8 {
+            origin.x = screen.maxX - size.width - 8
+        }
+        pill.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    func pillThinking() {
+        model.pill = .thinking
+        resizePill()
+    }
+
+    func hidePill() {
+        model.pill = .hidden
+        model.level = 0
+        pill.orderOut(nil)
     }
 
     var isOpen: Bool { model.mode != .hidden }

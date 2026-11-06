@@ -1,7 +1,7 @@
 // swift-tools-version:5.9
-// Ziz для Mac: иконка в меню-баре, ⌥Space — сказать или написать задачу,
+// Ziz для Mac: иконка в меню-баре, удерживать ⌃⌥ — сказать, ⌥Space — сказать или написать,
 // панель-остров у выреза экрана, Ziz сам работает мышью и клавиатурой.
-// Сборка: macos/build.sh → macos/build/Ziz.app. Открыть в Xcode: open macos/Package.swift
+// Обычно: make macos → проект Xcode (XcodeGen) → ⌘R. Без Xcode: macos/build.sh app
 import PackageDescription
 
 let package = Package(
@@ -17,6 +17,7 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("Speech"),
                 .linkedFramework("Security"),
             ]
         )

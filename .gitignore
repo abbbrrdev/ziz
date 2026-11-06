@@ -5,3 +5,6 @@ bin/
 build/
 .DS_Store
 *.exe
+.swiftpm/
+macos/Ziz.xcodeproj/
+xcuserdata/

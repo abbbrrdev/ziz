@@ -27,9 +27,11 @@ import (
 // Job is what a computer should do next.
 type Job struct {
 	ID      string   `json:"id"`
-	Kind    string   `json:"kind"` // step | screenshot | confirm | say | done
+	Kind    string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done
 	Actions []Action `json:"actions,omitempty"`
-	Text    string   `json:"text,omitempty"` // status line / question / phrase to speak / final answer
+	Text    string   `json:"text,omitempty"`  // status line / question / phrase to speak / final answer
+	Point   *Target  `json:"point,omitempty"` // answer: fly the pointer here (screenshot pixels of the ask)
+	Paste   string   `json:"paste,omitempty"` // answer: paste this where the cursor is
 }
 
 // Action mirrors the Responses API computer actions.
@@ -106,6 +108,8 @@ type Hub struct {
 	OpenRegistration bool
 	// Assistant handles requests from linked computers; nil → computer control only.
 	Assistant Assistant
+	// Ask is the quick «look at the screen and help» path; nil → /desktop/ask is off.
+	Ask *Asker
 
 	mu    sync.Mutex
 	conns map[string]*conn // by device ID
@@ -319,12 +323,15 @@ func (h *Hub) do(ctx context.Context, id string, j Job) (Result, error) {
 	}
 }
 
-// Show sends a message to a computer without waiting (say / done).
-func (h *Hub) Show(id, kind, text string) {
+// Show sends a message to a computer without waiting (say / answer / done).
+func (h *Hub) Show(id, kind, text string) { h.send(id, Job{Kind: kind, Text: text}) }
+
+// send delivers a job that needs no reply.
+func (h *Hub) send(id string, j Job) {
 	h.mu.Lock()
 	c := h.conn(id)
 	c.seq++
-	j := Job{ID: fmt.Sprintf("j%d", c.seq), Kind: kind, Text: text}
+	j.ID = fmt.Sprintf("j%d", c.seq)
 	jobs := c.jobs
 	h.mu.Unlock()
 	select {
@@ -414,6 +421,41 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"started": true, "text": text})
+	}))
+	// the hotkey: a request plus a screenshot — show / write / do / whole Ziz
+	mux.HandleFunc("POST /desktop/ask", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		if h.Ask == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "на сервере не настроен ИИ для экрана"})
+			return
+		}
+		var req AskRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"text", "screenshot"}`})
+			return
+		}
+		h.touch(d)
+		go h.handleAsk(r.Context(), d, req)
+		writeJSON(w, http.StatusOK, map[string]bool{"started": true})
+	}))
+	// speech to text only (when the computer can't recognise speech itself)
+	mux.HandleFunc("POST /desktop/transcribe", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+		if h.Speech == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "распознавание речи не настроено на сервере"})
+			return
+		}
+		audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
+		if err != nil || len(audio) < 1000 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "пустая запись"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		text, err := h.Speech.Transcribe(ctx, audio, r.Header.Get("Content-Type"))
+		cancel()
+		if err != nil || strings.TrimSpace(text) == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "не расслышал, скажите ещё раз"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"text": strings.TrimSpace(text)})
 	}))
 	mux.HandleFunc("POST /desktop/register", func(w http.ResponseWriter, r *http.Request) {
 		if !h.OpenRegistration {

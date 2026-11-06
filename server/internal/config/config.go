@@ -83,6 +83,7 @@ type Config struct {
 	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
 	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool
 	DesktopOpen   bool   // ZIZ_DESKTOP_REGISTER=open (default) lets freshly installed apps register themselves
+	VisionModel   string // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
 	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
 }
@@ -243,6 +244,11 @@ func Load(envFile string) (*Config, error) {
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
 	c.DesktopOpen = !strings.EqualFold(get("ZIZ_DESKTOP_REGISTER", "open"), "closed")
+	visionDefault := ""
+	if c.Provider == "openai" {
+		visionDefault = c.Model
+	}
+	c.VisionModel = get("ZIZ_VISION_MODEL", visionDefault)
 	if c.DesktopToken != "" && len(c.DesktopToken) < 16 {
 		return nil, fmt.Errorf("ZIZ_DESKTOP_TOKEN: нужен длинный секрет (от 16 символов)")
 	}
