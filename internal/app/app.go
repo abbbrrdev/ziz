@@ -23,9 +23,11 @@ import (
 	"github.com/rauan/ziz/internal/httpapi"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/rates"
+	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/scheduler"
 	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
@@ -131,6 +133,20 @@ func connectMCPServers(servers []config.MCPServer, log *slog.Logger) []agent.MCP
 }
 
 func newLLM(cfg *config.Config) agent.LLM {
+	cloud := cloudLLM(cfg)
+	if cfg.Router == llmrouter.ModeCloud {
+		return cloud
+	}
+	lc := local.New(cfg.LocalURL, cfg.LocalModel)
+	lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
+	return &llmrouter.Router{
+		Local: lc, Cloud: cloud, Mode: cfg.Router, Timeout: cfg.LocalTimeout,
+		MaxLocalStep: cfg.LocalMaxSteps, MaxInput: cfg.LocalMaxInput, Log: newLogger(),
+	}
+}
+
+// cloudLLM is the big model: OpenAI or Anthropic.
+func cloudLLM(cfg *config.Config) agent.LLM {
 	if cfg.Provider == config.ProviderOpenAI {
 		return openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning)
 	}
@@ -464,6 +480,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 
 	a.log.Info("Ziz is online 🟢", "version", Version, "channels", strings.Join(a.cfg.Channels, ","),
+		"router", a.cfg.Router, "local", a.cfg.LocalModel,
 		"provider", a.cfg.Provider, "model", a.cfg.Model)
 	<-ctx.Done()
 	a.log.Info("shutting down")
@@ -677,13 +694,28 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		}
 	}
 
-	resp, err := newLLM(cfg).Create(ctx, claude.Request{
-		MaxTokens: 32, Messages: []claude.Message{claude.UserText("Скажи одно слово: «работаю»")},
-	})
+	ping := claude.Request{MaxTokens: 32, Messages: []claude.Message{claude.UserText("Скажи одно слово: «работаю»")}}
+	resp, err := cloudLLM(cfg).Create(ctx, ping)
 	if err == nil {
-		fmt.Printf("✅ модель %s отвечает: %q\n", cfg.Model, trim(resp.Text(), 60))
+		fmt.Printf("✅ облачная модель %s отвечает: %q\n", cfg.Model, trim(resp.Text(), 60))
 	} else {
-		ok("модель "+cfg.Model, err)
+		ok("облачная модель "+cfg.Model, err)
+	}
+	if cfg.Router != llmrouter.ModeCloud {
+		lc := local.New(cfg.LocalURL, cfg.LocalModel)
+		lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
+		start := time.Now()
+		lctx, cancel := context.WithTimeout(ctx, 2*cfg.LocalTimeout)
+		resp, err := lc.Create(lctx, ping)
+		cancel()
+		if err == nil {
+			fmt.Printf("✅ локальная модель %s (%s) отвечает за %s: %q\n", cfg.LocalModel, cfg.Router,
+				time.Since(start).Round(100*time.Millisecond), trim(resp.Text(), 60))
+		} else {
+			ok("локальная модель "+cfg.LocalModel+" на "+cfg.LocalURL, err)
+		}
+	} else {
+		fmt.Println("   локальная модель не настроена (ZIZ_LOCAL_URL / ZIZ_LOCAL_MODEL) — всё идёт в облако")
 	}
 
 	movies, err := kino.New().Movies(ctx, cfg.DefaultCity, time.Now(), time.Now().AddDate(0, 0, 3))

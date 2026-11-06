@@ -47,6 +47,16 @@ type Config struct {
 	STTModel  string // OpenAI audio transcription model, ZIZ_STT_MODEL
 
 	MCPServers []MCPServer // ZIZ_MCP_SERVERS=name=url,name2=url2
+
+	// Local model (OpenAI-compatible server, e.g. Ollama) tried before the cloud one.
+	LocalURL      string        // ZIZ_LOCAL_URL, e.g. http://127.0.0.1:11434/v1; empty = cloud only
+	LocalModel    string        // ZIZ_LOCAL_MODEL, e.g. qwen3:8b
+	LocalKey      string        // ZIZ_LOCAL_KEY, optional
+	LocalNoThink  bool          // ZIZ_LOCAL_THINK=off (default for qwen3*): skip the thinking phase
+	LocalTimeout  time.Duration // ZIZ_LOCAL_TIMEOUT, per local call
+	Router        string        // ZIZ_ROUTER: local-first | cloud | local
+	LocalMaxSteps int           // ZIZ_LOCAL_MAX_STEPS: model calls per message before escalating
+	LocalMaxInput int           // ZIZ_LOCAL_MAX_INPUT: longer messages go straight to the cloud
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -128,6 +138,37 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.Has(ChannelTelegram) && c.TelegramToken == "" {
 		return nil, errors.New("ZIZ_CHANNEL includes telegram but TELEGRAM_BOT_TOKEN is empty (get one from @BotFather)")
+	}
+
+	c.LocalURL = strings.TrimRight(get("ZIZ_LOCAL_URL", ""), "/")
+	c.LocalModel = get("ZIZ_LOCAL_MODEL", "")
+	if c.LocalKey, err = resolveSecret(os.Getenv("ZIZ_LOCAL_KEY")); err != nil {
+		return nil, fmt.Errorf("ZIZ_LOCAL_KEY: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_LOCAL_THINK", "")) {
+	case "off", "false", "0":
+		c.LocalNoThink = true
+	case "on", "true", "1":
+	default:
+		c.LocalNoThink = strings.HasPrefix(strings.ToLower(c.LocalModel), "qwen3")
+	}
+	if c.LocalTimeout, err = time.ParseDuration(get("ZIZ_LOCAL_TIMEOUT", "40s")); err != nil {
+		return nil, fmt.Errorf("ZIZ_LOCAL_TIMEOUT: %w", err)
+	}
+	if c.LocalMaxSteps, err = strconv.Atoi(get("ZIZ_LOCAL_MAX_STEPS", "4")); err != nil {
+		return nil, fmt.Errorf("ZIZ_LOCAL_MAX_STEPS: %w", err)
+	}
+	if c.LocalMaxInput, err = strconv.Atoi(get("ZIZ_LOCAL_MAX_INPUT", "700")); err != nil {
+		return nil, fmt.Errorf("ZIZ_LOCAL_MAX_INPUT: %w", err)
+	}
+	c.Router = strings.ToLower(get("ZIZ_ROUTER", "local-first"))
+	switch c.Router {
+	case "local-first", "cloud", "local":
+	default:
+		return nil, fmt.Errorf("ZIZ_ROUTER must be local-first, cloud or local")
+	}
+	if c.LocalURL == "" || c.LocalModel == "" {
+		c.Router = "cloud" // no local model configured
 	}
 
 	if c.PollInterval, err = time.ParseDuration(get("ZIZ_POLL_INTERVAL", "1s")); err != nil {

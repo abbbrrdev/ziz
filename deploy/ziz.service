@@ -1,6 +1,6 @@
 [Unit]
 Description=Ziz — AI friend in Telegram
-After=network-online.target
+After=network-online.target ollama.service
 Wants=network-online.target
 
 [Service]

@@ -71,6 +71,7 @@ func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store
 // (Ziz may answer with several short bubbles).
 func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, error) {
 	now := a.now().In(a.loc)
+	ctx = claude.WithTurn(ctx) // routing state for all model calls of this message
 
 	if cmd := strings.ToLower(strings.TrimSpace(text)); cmd == "/reset" || cmd == "/сброс" {
 		if err := a.store.ResetHistory(handle); err != nil {
@@ -126,6 +127,13 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
 		reply = "👍"
+	}
+	if t := claude.TurnFrom(ctx); t != nil {
+		model := "cloud"
+		if !t.Cloud && t.Local > 0 {
+			model = "local"
+		}
+		a.log.Info("answered", "handle", handle, "model", model, "steps", t.Steps, "local_steps", t.Local, "escalated", t.Reason)
 	}
 	if err := a.store.AppendHistory(handle,
 		store.Turn{Role: "user", Text: text, At: now},
