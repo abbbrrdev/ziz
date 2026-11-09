@@ -1,4 +1,5 @@
-package voice
+// Package ws implements the small RFC 6455 subset used by Ziz.
+package ws
 
 import (
 	"bufio"
@@ -19,15 +20,13 @@ import (
 	"time"
 )
 
-// wsConn is a minimal RFC 6455 client: text messages, ping/pong, close.
-// Enough for the OpenAI Realtime API without pulling in a dependency.
-type wsConn struct {
+type Conn struct {
 	conn net.Conn
 	r    *bufio.Reader
 	wmu  sync.Mutex
 }
 
-func dialWS(ctx context.Context, rawURL string, hdr http.Header) (*wsConn, error) {
+func Dial(ctx context.Context, rawURL string, hdr http.Header) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -56,7 +55,6 @@ func dialWS(ctx context.Context, rawURL string, hdr http.Header) (*wsConn, error
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-
 	keyBytes := make([]byte, 16)
 	_, _ = rand.Read(keyBytes)
 	key := base64.StdEncoding.EncodeToString(keyBytes)
@@ -89,8 +87,10 @@ func dialWS(ctx context.Context, rawURL string, hdr http.Header) (*wsConn, error
 		return nil, errors.New("ws: bad Sec-WebSocket-Accept")
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return &wsConn{conn: conn, r: br}, nil
+	return &Conn{conn: conn, r: br}, nil
 }
+
+func FromConn(conn net.Conn, r *bufio.Reader) *Conn { return &Conn{conn: conn, r: r} }
 
 const (
 	opCont   = 0x0
@@ -101,7 +101,7 @@ const (
 	opPong   = 0xA
 )
 
-func (c *wsConn) writeFrame(op byte, payload []byte) error {
+func (c *Conn) writeFrame(op byte, payload []byte) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	hdr := []byte{0x80 | op, 0}
@@ -109,14 +109,14 @@ func (c *wsConn) writeFrame(op byte, payload []byte) error {
 	switch {
 	case n < 126:
 		hdr[1] = byte(n)
-	case n <= 0xFFFF:
+	case n <= 0xffff:
 		hdr[1] = 126
 		hdr = binary.BigEndian.AppendUint16(hdr, uint16(n))
 	default:
 		hdr[1] = 127
 		hdr = binary.BigEndian.AppendUint64(hdr, uint64(n))
 	}
-	hdr[1] |= 0x80 // clients must mask
+	hdr[1] |= 0x80
 	mask := make([]byte, 4)
 	_, _ = rand.Read(mask)
 	hdr = append(hdr, mask...)
@@ -128,19 +128,15 @@ func (c *wsConn) writeFrame(op byte, payload []byte) error {
 	_, err := c.conn.Write(append(hdr, masked...))
 	return err
 }
-
-// WriteText sends one text message.
-func (c *wsConn) WriteText(b []byte) error { return c.writeFrame(opText, b) }
-
-// ReadMessage returns the next text or binary message, answering pings.
-func (c *wsConn) ReadMessage() ([]byte, error) {
+func (c *Conn) WriteText(b []byte) error { return c.writeFrame(opText, b) }
+func (c *Conn) ReadMessage() ([]byte, error) {
 	var msg []byte
 	for {
 		var h [2]byte
 		if _, err := io.ReadFull(c.r, h[:]); err != nil {
 			return nil, err
 		}
-		fin, op := h[0]&0x80 != 0, h[0]&0x0f
+		fin, op := h[0]&0x80 != 0, h[0]&0xf
 		n := uint64(h[1] & 0x7f)
 		switch n {
 		case 126:
@@ -192,8 +188,4 @@ func (c *wsConn) ReadMessage() ([]byte, error) {
 		}
 	}
 }
-
-func (c *wsConn) Close() error {
-	_ = c.writeFrame(opClose, []byte{0x03, 0xE8}) // 1000 normal closure
-	return c.conn.Close()
-}
+func (c *Conn) Close() error { _ = c.writeFrame(opClose, []byte{3, 232}); return c.conn.Close() }

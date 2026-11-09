@@ -8,13 +8,15 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/rauan/ziz/internal/ws"
 )
 
 // realtime is a session with the OpenAI Realtime API: G.711 audio in and
 // out (no resampling needed), server-side turn detection, transcripts and
 // function calls.
 type realtime struct {
-	ws *wsConn
+	ws *ws.Conn
 }
 
 type rtEvent struct {
@@ -39,7 +41,7 @@ func dialRealtime(ctx context.Context, c rtConfig, pt int) (*realtime, error) {
 	u := c.URL + "?model=" + url.QueryEscape(c.Model)
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ws, err := dialWS(dctx, u, http.Header{"Authorization": {"Bearer " + c.Key}})
+	ws, err := ws.Dial(dctx, u, http.Header{"Authorization": {"Bearer " + c.Key}})
 	if err != nil {
 		return nil, fmt.Errorf("realtime: %w", err)
 	}

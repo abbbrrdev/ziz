@@ -89,6 +89,8 @@ type Config struct {
 	DesktopToken  string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
 	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
 	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool
+	BrowserBin    string // ZIZ_BROWSER_BIN: Chromium executable (default google-chrome-stable)
+	BrowserMax    int    // ZIZ_BROWSER_MAX: simultaneous cloud browser sessions (default 2)
 	DesktopOpen   bool   // ZIZ_DESKTOP_REGISTER=open (default) lets freshly installed apps register themselves
 	VisionModel   string // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
@@ -276,6 +278,10 @@ func Load(envFile string) (*Config, error) {
 	}
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
+	c.BrowserBin = get("ZIZ_BROWSER_BIN", "google-chrome-stable")
+	if c.BrowserMax, err = strconv.Atoi(get("ZIZ_BROWSER_MAX", "2")); err != nil || c.BrowserMax < 1 {
+		return nil, errors.New("ZIZ_BROWSER_MAX: укажи целое число не меньше 1")
+	}
 	c.DesktopOpen = !strings.EqualFold(get("ZIZ_DESKTOP_REGISTER", "open"), "closed")
 	visionDefault := ""
 	if c.Provider == "openai" {

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/rauan/ziz/internal/ws"
 )
 
 func TestDialString(t *testing.T) {
@@ -206,7 +208,7 @@ func fakeRealtime(t *testing.T) *httptest.Server {
 		fmt.Fprintf(brw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
 			base64.StdEncoding.EncodeToString(sum[:]))
 		brw.Flush()
-		ws := &wsConn{conn: conn, r: brw.Reader}
+		ws := ws.FromConn(conn, brw.Reader)
 		write := func(v any) { // server frames are not masked
 			b, _ := json.Marshal(v)
 			hdr := []byte{0x81}
@@ -507,7 +509,7 @@ func fakeRealtimeAskZiz(t *testing.T) *httptest.Server {
 		fmt.Fprintf(brw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
 			base64.StdEncoding.EncodeToString(sum[:]))
 		brw.Flush()
-		ws := &wsConn{conn: conn, r: brw.Reader}
+		ws := ws.FromConn(conn, brw.Reader)
 		write := func(v any) {
 			b, _ := json.Marshal(v)
 			hdr := []byte{0x81}
@@ -630,7 +632,7 @@ func fakeRealtimeEndCall(t *testing.T) *httptest.Server {
 		fmt.Fprintf(brw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
 			base64.StdEncoding.EncodeToString(sum[:]))
 		brw.Flush()
-		ws := &wsConn{conn: conn, r: brw.Reader}
+		ws := ws.FromConn(conn, brw.Reader)
 		write := func(v any) {
 			b, _ := json.Marshal(v)
 			hdr := []byte{0x81}
