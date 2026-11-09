@@ -37,6 +37,7 @@ type Request struct {
 	Phone    string // +7…
 	Purpose  string // «столик на 4 сегодня в 19:00»
 	Allowed  string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
+	Ref      string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
 }
 
 type Line struct {

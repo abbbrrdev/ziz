@@ -22,6 +22,7 @@ import (
 	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -69,6 +70,9 @@ type Agent struct {
 	mailTestTo string // ZIZ_MAIL_TEST_TO: where those replies go while mailMode == test
 
 	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
+
+	tasks     *task.Store  // nil: long-running tasks disabled (tests that don't set it)
+	taskLocks *task.Locker // serializes Advance calls per task id
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -77,6 +81,7 @@ type Caller func(ctx context.Context, owner string, req CallRequest) (target str
 
 type CallRequest struct {
 	Business, Phone, Purpose, Allowed, OnBehalf string
+	TaskID                                      string // links the call to a long-running task (internal/task), if any
 }
 
 // Computers runs tasks on computers with Ziz Desktop that this person may
@@ -116,10 +121,14 @@ func (a *Agent) SetMail(g *google.Service, m *mail.Client, mode, testTo string) 
 // voice) that put confirmed reservations straight into it.
 func (a *Agent) SetCalendar(c *calendar.Service) { a.calendar = c }
 
+// SetTasks enables the long-running task engine (task_create and friends,
+// Advance).
+func (a *Agent) SetTasks(t *task.Store) { a.tasks, a.taskLocks = t, task.NewLocker() }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -155,38 +164,14 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	msgs = append(msgs, claude.UserText(text))
 
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.computerLine(handle),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.computerLine(handle) + a.tasksLine(handle),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 
-	var reply string
-	for step := 0; ; step++ {
-		if step == maxSteps {
-			reply = "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?"
-			break
-		}
-		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: a.toolDefs})
-		if err != nil {
-			return nil, err
-		}
-		a.log.Debug("llm", "handle", handle, "step", step, "stop", resp.StopReason,
-			"in", resp.Usage.InputTokens, "out", resp.Usage.OutputTokens, "cached", resp.Usage.CacheRead)
-
-		if resp.StopReason != "tool_use" {
-			reply = resp.Text()
-			break
-		}
-
-		msgs = append(msgs, claude.Message{Role: "assistant", Content: resp.Content})
-		var results []claude.Block
-		for _, b := range resp.Content {
-			if b.Type == "tool_use" {
-				results = append(results, a.runTool(ctx, tc, b))
-			}
-		}
-		msgs = append(msgs, claude.Message{Role: "user", Content: results})
+	reply, err := a.runConversation(ctx, tc, system, msgs)
+	if err != nil {
+		return nil, err
 	}
-
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
 		reply = "👍"
@@ -205,6 +190,38 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		a.log.Warn("save history", "err", err)
 	}
 	return SplitBubbles(reply), nil
+}
+
+// runConversation runs the tool-use loop for one exchange and returns the
+// model's final text reply, unprocessed (no 👍 fallback, not yet
+// bubble-split or recorded to history — callers with different reply
+// semantics, namely Handle and Advance, do that themselves). msgs must
+// already end with the new message to answer.
+func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude.Block, msgs []claude.Message) (string, error) {
+	for step := 0; ; step++ {
+		if step == maxSteps {
+			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
+		}
+		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: a.toolDefs})
+		if err != nil {
+			return "", err
+		}
+		a.log.Debug("llm", "handle", tc.handle, "step", step, "stop", resp.StopReason,
+			"in", resp.Usage.InputTokens, "out", resp.Usage.OutputTokens, "cached", resp.Usage.CacheRead)
+
+		if resp.StopReason != "tool_use" {
+			return resp.Text(), nil
+		}
+
+		msgs = append(msgs, claude.Message{Role: "assistant", Content: resp.Content})
+		var results []claude.Block
+		for _, b := range resp.Content {
+			if b.Type == "tool_use" {
+				results = append(results, a.runTool(ctx, tc, b))
+			}
+		}
+		msgs = append(msgs, claude.Message{Role: "user", Content: results})
+	}
 }
 
 // Briefing composes the morning briefing for handle: weather, air quality,

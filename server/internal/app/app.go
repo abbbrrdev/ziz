@@ -42,6 +42,7 @@ import (
 	"github.com/rauan/ziz/internal/scheduler"
 	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/voice"
@@ -128,6 +129,7 @@ type app struct {
 	mail      *mail.Client      // nil alongside google
 	mailWatch *mail.Watch       // nil alongside google
 	calendar  *calendar.Service // always set: the built-in calendar works without Google
+	tasks     *task.Store       // always set: long-running tasks need no external configuration
 	clock     func() time.Time  // overridden in tests; nil means time.Now
 }
 
@@ -183,6 +185,13 @@ func setup() (*app, error) {
 	}
 	a.calendar = calSvc
 	ag.SetCalendar(calSvc)
+
+	taskStore, err := task.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("tasks: %w", err)
+	}
+	a.tasks = taskStore
+	ag.SetTasks(taskStore)
 	return a, nil
 }
 
@@ -354,6 +363,12 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
 	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
 		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
+		if a.tasks != nil {
+			if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
+				a.advanceTask(d.ctx, d, tk.ID, fmt.Sprintf("заведение «%s» ответило в WhatsApp (переписка %s): «%s»", t.Business, t.ID, strings.TrimSpace(text)))
+				return
+			}
+		}
 		d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
 			"Это написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; "+
 			"меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]",
@@ -515,6 +530,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		go func() { defer wg.Done(); a.watchMail(ctx, d) }()
 	}
 
+	wg.Add(1)
+	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
+
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
 			return fmt.Errorf("outreach: %w", err)
@@ -537,9 +555,13 @@ func serve(ctx context.Context, plugins []Channel) error {
 			a.agent.SetCaller(func(_ context.Context, owner string, r agent.CallRequest) (string, error) {
 				// the call outlives the message that asked for it: use the app's context
 				return svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
-					Allowed: r.Allowed, OnBehalf: r.OnBehalf}, func(req voice.Request, res voice.Result) {
+					Allowed: r.Allowed, OnBehalf: r.OnBehalf, Ref: r.TaskID}, func(req voice.Request, res voice.Result) {
 					if res.Status == "confirmed" && res.StartsAt != "" {
 						a.scheduleCallEvent(ctx, req, res)
+					}
+					if req.Ref != "" {
+						a.advanceTask(ctx, d, req.Ref, fmt.Sprintf("звонок в «%s» завершён: %s — %s", req.Business, res.Status, res.Summary))
+						return
 					}
 					d.dispatch(req.Owner, req.Owner, callNote(req, res))
 				})
@@ -628,6 +650,65 @@ func serve(ctx context.Context, plugins []Channel) error {
 	<-ctx.Done()
 	a.log.Info("shutting down")
 	return nil
+}
+
+// advanceTask runs Agent.Advance for one task and, if the model actually had
+// something to say, sends it straight to the owner's chat — bypassing
+// Handle/dispatch, since Advance already ran the full tool loop and decided
+// the final wording itself (an empty reply here must stay silent, which
+// feeding it back through Handle would not preserve).
+func (a *app) advanceTask(ctx context.Context, d *dispatcher, taskID, event string) {
+	reply, err := a.agent.Advance(ctx, taskID, event)
+	if err != nil {
+		a.log.Error("task advance", "id", taskID, "err", err)
+		return
+	}
+	if reply == "" {
+		return
+	}
+	t, err := a.tasks.Get(taskID)
+	if err != nil {
+		a.log.Error("task advance: lookup owner", "id", taskID, "err", err)
+		return
+	}
+	if err := d.out.Send(ctx, t.Owner, reply); err != nil {
+		a.log.Warn("task advance: send", "id", taskID, "err", err)
+	}
+}
+
+// watchTasks fires Agent.Advance on a schedule: NextCheck times that have
+// passed (the task itself set these, via task_update) and deadlines that
+// passed with nothing resolved (Advance is asked to tell the person honestly
+// and suggest alternatives — see persona.go / docs/tasks/10-long-tasks.md).
+func (a *app) watchTasks(ctx context.Context, d *dispatcher) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		a.tickTasks(ctx, d)
+	}
+}
+
+// tickTasks is watchTasks' per-tick body, split out so tests can call it
+// directly instead of waiting on the real one-minute ticker.
+func (a *app) tickTasks(ctx context.Context, d *dispatcher) {
+	now := a.now()
+	for _, t := range a.tasks.Due(now) {
+		if _, err := a.tasks.Update(t.ID, func(x *task.Task) { x.NextCheck = time.Time{} }); err != nil {
+			a.log.Warn("task: clear next_check", "id", t.ID, "err", err)
+		}
+		a.advanceTask(ctx, d, t.ID, "наступило время проверки («"+t.Goal+"»)")
+	}
+	for _, t := range a.tasks.Overdue(now) {
+		if _, err := a.tasks.Update(t.ID, func(x *task.Task) { x.DeadlineNotified = true }); err != nil {
+			a.log.Warn("task: mark deadline notified", "id", t.ID, "err", err)
+		}
+		a.advanceTask(ctx, d, t.ID, "дедлайн прошёл без результата")
+	}
 }
 
 // watchOutreach tells the person when a business hasn't answered in time.
@@ -1429,6 +1510,20 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		} else {
 			fmt.Printf("✅ календарь: встроенный Ziz (подписка %s) + Google Calendar по подключению (connect_calendar)\n", ics)
 		}
+	}
+
+	if taskStore, err := task.Open(cfg.DataDir); err != nil {
+		ok("долгие дела", err)
+	} else {
+		active := 0
+		seen := map[string]bool{}
+		for h := range cfg.AllowedHandles {
+			if !seen[h] {
+				seen[h] = true
+				active += len(taskStore.Active(h, 1<<30))
+			}
+		}
+		fmt.Printf("✅ долгие дела: data/tasks.json, активных у белого списка: %d\n", active)
 	}
 
 	if svc := newCalls(cfg, newLogger()); svc == nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/task"
 )
 
 // Tools for finding places and booking them by writing to the administrator
@@ -39,7 +40,8 @@ func businessTools() []tool {
 					"business":{"type":"string","description":"название и адрес, например «Хинкальная, Кунаева 10»"},
 					"phone":{"type":"string","description":"WhatsApp заведения (+7…), лучше поле whatsapp из find_places, иначе мобильный из phones"},
 					"purpose":{"type":"string","description":"коротко, чего добиваемся: «столик на 4, сегодня 19:00, на имя Рауан»"},
-					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"}}}`),
+					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"},
+					"task_id":{"type":"string","description":"если это шаг долгого дела (task_create) — его id, чтобы переписка привязалась к делу"}}}`),
 			},
 			run: runContactBusiness,
 		},
@@ -53,12 +55,14 @@ func businessTools() []tool {
 					"phone":{"type":"string","description":"телефон заведения +7…"},
 					"purpose":{"type":"string","description":"чего добиться, со всеми деталями: «столик на 4 человека сегодня в 19:00 на имя Рауан»"},
 					"allowed":{"type":"string","description":"на что можно соглашаться без человека, например «время с 18:30 до 20:00, любой зал»; пусто — ни на что"},
-					"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"}}}`),
+					"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"},
+					"task_id":{"type":"string","description":"если это шаг долгого дела (task_create) — его id, чтобы звонок привязался к делу"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				var p struct {
 					Business, Phone, Purpose, Allowed string
 					OnBehalfOf                        string `json:"on_behalf_of"`
+					TaskID                            string `json:"task_id"`
 				}
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
@@ -66,9 +70,16 @@ func businessTools() []tool {
 				if a.caller == nil {
 					return nil, errors.New("звонки здесь недоступны (не настроена телефония)")
 				}
-				target, err := a.caller(ctx, tc.handle, CallRequest{Business: p.Business, Phone: p.Phone, Purpose: p.Purpose, Allowed: p.Allowed, OnBehalf: p.OnBehalfOf})
+				linkID := cmp.Or(p.TaskID, tc.taskID)
+				target, err := a.caller(ctx, tc.handle, CallRequest{Business: p.Business, Phone: p.Phone, Purpose: p.Purpose,
+					Allowed: p.Allowed, OnBehalf: p.OnBehalfOf, TaskID: linkID})
 				if err != nil {
 					return nil, err
+				}
+				if linkID != "" && a.tasks != nil {
+					if err := a.tasks.AddLink(linkID, task.LinkCall, p.Phone); err != nil {
+						a.log.Warn("task: link call", "task", linkID, "err", err)
+					}
 				}
 				res := map[string]any{"calling": true, "note": "звоню; итог звонка придёт тебе отдельным сообщением. Скажи человеку коротко, что звонишь."}
 				if target != p.Phone {
@@ -234,7 +245,10 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 }
 
 func runContactBusiness(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-	var p struct{ Business, Phone, Purpose, Message string }
+	var p struct {
+		Business, Phone, Purpose, Message string
+		TaskID                            string `json:"task_id"`
+	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
 	}
@@ -244,6 +258,11 @@ func runContactBusiness(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 	t, err := a.outreach.Start(ctx, tc.handle, p.Business, p.Phone, p.Purpose, p.Message)
 	if err != nil {
 		return nil, err
+	}
+	if linkID := cmp.Or(p.TaskID, tc.taskID); linkID != "" && a.tasks != nil {
+		if err := a.tasks.AddLink(linkID, task.LinkOutreach, t.ID); err != nil {
+			a.log.Warn("task: link outreach thread", "task", linkID, "chat", t.ID, "err", err)
+		}
 	}
 	res := map[string]any{"sent": true, "chat_id": t.ID,
 		"note": "написал администратору; его ответ придёт тебе отдельным сообщением. Скажи человеку, что ждёшь ответ."}

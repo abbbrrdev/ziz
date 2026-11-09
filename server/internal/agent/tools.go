@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/task"
 )
 
 // When no category is given, kino_events spans all of them — capped per
@@ -26,6 +27,7 @@ type toolCtx struct {
 	handle string
 	city   int
 	now    time.Time
+	taskID string // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
 }
 
 type tool struct {
@@ -143,10 +145,14 @@ func (a *Agent) tools() []tool {
 					"text — готовое сообщение от тебя, в твоём стиле, например «через час Шымыр в Chaplin MEGA, не опоздай 🍿».",
 				InputSchema: schema(`{"type":"object","required":["at","text"],"properties":{
 					"at":{"type":"string","description":"локальное время YYYY-MM-DD HH:MM"},
-					"text":{"type":"string"}}}`),
+					"text":{"type":"string"},
+					"task_id":{"type":"string","description":"если это напоминание по долгому делу (task_create) — его id"}}}`),
 			},
 			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-				var p struct{ At, Text string }
+				var p struct {
+					At, Text string
+					TaskID   string `json:"task_id"`
+				}
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
 				}
@@ -158,7 +164,15 @@ func (a *Agent) tools() []tool {
 					return nil, errors.New("this time is already in the past")
 				}
 				r, err := a.store.AddReminder(tc.handle, at, p.Text)
-				return map[string]string{"id": r.ID, "at": at.Format("2006-01-02 15:04")}, err
+				if err != nil {
+					return nil, err
+				}
+				if linkID := cmp.Or(p.TaskID, tc.taskID); linkID != "" && a.tasks != nil {
+					if err := a.tasks.AddLink(linkID, task.LinkReminder, r.ID); err != nil {
+						a.log.Warn("task: link reminder", "task", linkID, "err", err)
+					}
+				}
+				return map[string]string{"id": r.ID, "at": at.Format("2006-01-02 15:04")}, nil
 			},
 		},
 		{
