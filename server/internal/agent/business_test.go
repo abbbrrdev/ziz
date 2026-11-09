@@ -60,6 +60,83 @@ func TestBookingThroughWhatsApp(t *testing.T) {
 	}
 }
 
+// TestBusinessReplyTargetsCorrectThreadWithTwoOpen is a regression test for
+// a bug where business_reply's chat_id field lacked a `json:"chat_id"` tag,
+// so Go's case-insensitive-only matching never populated it from the
+// model's snake_case argument. It only "worked" by accident when exactly
+// one thread was open (outreach.resolve's single-open-thread fallback);
+// with two, resolve("") returns an ambiguous error instead of guessing.
+func TestBusinessReplyTargetsCorrectThreadWithTwoOpen(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	wa := &waSender{}
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetOutreach(svc)
+
+	th1, err := svc.Start(context.Background(), "tg:1", "Хинкальная", "+77011112233", "столик", "Здравствуйте")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th2, err := svc.Start(context.Background(), "tg:1", "Барбершоп", "+77022223344", "запись", "Здравствуйте")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+		claude.Block{Type: "tool_use", ID: "x", Name: "business_reply",
+			Input: json.RawMessage(`{"chat_id":"` + th2.ID + `","message":"Давайте на 15:00"}`)})
+	if res.IsError {
+		t.Fatalf("business_reply with two open threads should resolve chat_id, got %+v", res)
+	}
+	if !strings.Contains(res.Content, th2.ID) {
+		t.Fatalf("result should reference thread 2 (%s), got %+v", th2.ID, res)
+	}
+	if last := wa.text[len(wa.text)-1]; last != "Давайте на 15:00" {
+		t.Fatalf("message should have gone to the targeted thread, got %q", last)
+	}
+	// thread 1 must be untouched
+	active := svc.Active("tg:1")
+	for _, th := range active {
+		if th.ID == th1.ID && len(th.Messages) != 1 {
+			t.Fatalf("thread 1 should be untouched: %+v", th)
+		}
+	}
+}
+
+// TestCloseBusinessChatTargetsCorrectThreadWithTwoOpen is the same
+// regression, for close_business_chat.
+func TestCloseBusinessChatTargetsCorrectThreadWithTwoOpen(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	wa := &waSender{}
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetOutreach(svc)
+
+	th1, err := svc.Start(context.Background(), "tg:1", "Хинкальная", "+77011112233", "столик", "Здравствуйте")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th2, err := svc.Start(context.Background(), "tg:1", "Барбершоп", "+77022223344", "запись", "Здравствуйте")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+		claude.Block{Type: "tool_use", ID: "x", Name: "close_business_chat",
+			Input: json.RawMessage(`{"chat_id":"` + th2.ID + `","status":"confirmed","summary":"Записались на 15:00"}`)})
+	if res.IsError || !strings.Contains(res.Content, th2.ID) {
+		t.Fatalf("close_business_chat with two open threads should close thread 2, got %+v", res)
+	}
+	active := svc.Active("tg:1")
+	if len(active) != 1 || active[0].ID != th1.ID {
+		t.Fatalf("only thread 1 should remain open: %+v", active)
+	}
+}
+
 func TestBookingToolsWithoutOutreach(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},

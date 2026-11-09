@@ -137,7 +137,10 @@ func businessTools() []tool {
 					"message":{"type":"string"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-				var p struct{ ChatID, Message string }
+				var p struct {
+					ChatID  string `json:"chat_id"`
+					Message string
+				}
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
 				}
