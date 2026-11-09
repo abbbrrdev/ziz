@@ -8,11 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/places"
@@ -58,6 +61,11 @@ type Agent struct {
 	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
 	caller   Caller            // nil: Ziz can't phone businesses
 	computer Computers         // nil: no Ziz Desktop
+
+	google     *google.Service // nil: mail not configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail       *mail.Client
+	mailMode   string // cfg.Outreach (off|test|live): test mode redirects replies to strangers
+	mailTestTo string // ZIZ_MAIL_TEST_TO: where those replies go while mailMode == test
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -94,10 +102,17 @@ func (a *Agent) SetPlaces(f places.Finder) { a.places = f }
 // SetOutreach lets Ziz write to businesses in WhatsApp on the person's behalf.
 func (a *Agent) SetOutreach(s *outreach.Service) { a.outreach = s }
 
+// SetMail enables the email tools (internal/google + internal/mail). mode
+// and testTo mirror ZIZ_OUTREACH/ZIZ_MAIL_TEST_TO: in test mode, mail to
+// anyone other than the connected account itself is redirected to testTo.
+func (a *Agent) SetMail(g *google.Service, m *mail.Client, mode, testTo string) {
+	a.google, a.mail, a.mailMode, a.mailTestTo = g, m, mode, testTo
+}
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range append(a.tools(), businessTools()...) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -228,6 +243,9 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 	if len(todays) > 0 {
 		facts = append(facts, "Напоминания на сегодня:\n"+strings.Join(todays, "\n"))
 	}
+	if a.google != nil && a.mail != nil && a.google.Connected(handle) {
+		facts = append(facts, a.mailBriefingFacts(ctx, handle)...)
+	}
 	if len(facts) == 0 {
 		return "", errors.New("briefing: no data available (weather, rates and reminders all failed)")
 	}
@@ -247,6 +265,66 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 		return "", errors.New("briefing: empty reply from the model")
 	}
 	return text, nil
+}
+
+// mailBriefingFacts looks at up to 3 important overnight emails for the
+// morning briefing, using the same free rules + one short model call per
+// candidate as the background poller (internal/mail.Candidate, JudgeEmail).
+// Any failure (no token, Gmail error) is logged and simply yields no facts —
+// the rest of the briefing still goes out.
+func (a *Agent) mailBriefingFacts(ctx context.Context, handle string) []string {
+	token, err := a.google.Token(ctx, handle)
+	if err != nil {
+		a.log.Warn("briefing: mail token", "handle", handle, "err", err)
+		return nil
+	}
+	msgs, err := a.mail.Search(ctx, token, "newer_than:1d -category:promotions -category:social -category:forums", 8)
+	if err != nil {
+		a.log.Warn("briefing: mail search", "handle", handle, "err", err)
+		return nil
+	}
+	var facts []string
+	for _, m := range msgs {
+		if len(facts) >= 3 {
+			break
+		}
+		if !mail.Candidate(m) {
+			continue
+		}
+		important, reason, err := a.JudgeEmail(ctx, m.From, m.Subject, m.Snippet)
+		if err != nil || !important {
+			continue
+		}
+		facts = append(facts, fmt.Sprintf("Письмо от %s: «%s» — %s.", m.From, m.Subject, reason))
+	}
+	return facts
+}
+
+// JudgeEmail makes one short, cheap model call deciding whether a message
+// that already passed the free rules (internal/mail.Candidate) deserves a
+// proactive notice: from a real person, bank, government body, with a
+// deadline or money involved — not a newsletter or notification. Used by
+// both the background poller and mailBriefingFacts.
+func (a *Agent) JudgeEmail(ctx context.Context, from, subject, snippet string) (important bool, reason string, err error) {
+	prompt := fmt.Sprintf("Письмо от %q, тема %q, начало текста: %q.\n"+
+		"Это важное письмо, которое стоит показать человеку сразу (от конкретного человека, банка, госоргана, "+
+		"с дедлайном или деньгами), а не рассылка/уведомление/реклама?\n"+
+		`Ответь строго JSON без markdown и пояснений: {"important": true/false, "reason": "одна короткая причина по-русски"}`,
+		from, subject, snippet)
+	resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: 150, Messages: []claude.Message{claude.UserText(prompt)}})
+	if err != nil {
+		return false, "", err
+	}
+	text := strings.TrimSpace(resp.Text())
+	text = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "```json"), "```"), "```")
+	var out struct {
+		Important bool   `json:"important"`
+		Reason    string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &out); err != nil {
+		return false, "", fmt.Errorf("judge email: bad model response %q: %w", text, err)
+	}
+	return out.Important, out.Reason, nil
 }
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {

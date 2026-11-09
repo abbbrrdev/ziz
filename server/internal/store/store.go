@@ -37,6 +37,11 @@ type User struct {
 	BriefingTime    string `json:"briefing_time,omitempty"`
 	BriefingSent    string `json:"briefing_sent,omitempty"`
 	BriefingOffered bool   `json:"briefing_offered,omitempty"`
+
+	// MailNotify is whether Ziz may proactively mention new important mail
+	// (internal/mail). Turned on automatically when email is connected;
+	// toggled from chat ("не присылай письма") via set_mail_notify.
+	MailNotify bool `json:"mail_notify,omitempty"`
 }
 
 type Reminder struct {
@@ -248,6 +253,14 @@ func (st *Store) SetBriefingTime(handle, hhmm string) error {
 	u := st.userLocked(handle, 0)
 	u.BriefingTime = hhmm
 	u.BriefingSent = "" // lets the scheduler fire today, e.g. if the time just passed
+	return st.saveLocked()
+}
+
+// SetMailNotify turns proactive "important mail" messages on or off for handle.
+func (st *Store) SetMailNotify(handle string, on bool) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).MailNotify = on
 	return st.saveLocked()
 }
 

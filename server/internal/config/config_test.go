@@ -66,3 +66,43 @@ func TestLoadMCPServers(t *testing.T) {
 		t.Fatal("entry without '=' must fail")
 	}
 }
+
+func TestLoadGoogleMailRequiresPublicURLAndSecretKey(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_GOOGLE_CLIENT_ID", "client-1")
+	t.Setenv("ZIZ_GOOGLE_CLIENT_SECRET", "secret-1")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("Google client without ZIZ_PUBLIC_URL/ZIZ_SECRET_KEY must fail")
+	}
+
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz/")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("still missing ZIZ_SECRET_KEY")
+	}
+
+	t.Setenv("ZIZ_SECRET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") // 32 zero bytes, base64
+	c, err := Load("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != "https://ziz.example.kz" { // trailing slash trimmed
+		t.Fatalf("PublicURL = %q", c.PublicURL)
+	}
+	if len(c.SecretKey) != 32 {
+		t.Fatalf("SecretKey len = %d", len(c.SecretKey))
+	}
+	if c.MailPoll.String() != "5m0s" || c.MailNotifyLimit != 5 {
+		t.Fatalf("defaults: poll=%v limit=%d", c.MailPoll, c.MailNotifyLimit)
+	}
+}
+
+func TestLoadWithoutGoogleDoesNotRequirePublicURL(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != "" || c.GoogleClientID != "" {
+		t.Fatalf("%+v", c)
+	}
+}

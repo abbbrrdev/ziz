@@ -145,6 +145,47 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   связанный компьютер) → hub.Assistant. /desktop/transcribe — WAV → {text}.
 - `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
+- `internal/web` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`, по умолчанию
+  127.0.0.1:8790; снаружи виден через reverse proxy на `ZIZ_PUBLIC_URL`) — отдельно
+  от локальной панели `ZIZ_HTTP_ADDR` (там `/v1/send` без пароля). `web.New` сразу
+  поднимает `/`, `/privacy` (нужна для Google OAuth) и `/healthz`; другие пакеты
+  регистрируют свои маршруты через `web.Handle` (например `/oauth/google/callback`
+  в `app.serve`). Миддлвары: лимит тела 1 МиБ, таймаут 20с, заголовки безопасности,
+  логирование без query-параметров (там коды OAuth). Это минимальный срез задачи 0
+  (docs/tasks/00-public-url.md) под нужды почты — generic одноразовые ссылки
+  (`web.OneTimeLink`) и `deploy/setup-tunnel.sh` ещё не сделаны.
+- `internal/crypt` — AES-256-GCM для секретов на диске (сейчас — токены Google),
+  ключ `ZIZ_SECRET_KEY` (32 байта, base64; `openssl rand -base64 32`).
+- `internal/google` — OAuth 2.0 (authorization code + PKCE) на чистом net/http для
+  одного человека за раз: `Connect(handle, scopes)` → ссылка на вход Google (её
+  модель отдаёт человеку как есть), `Callback` обменивает код на токен,
+  `Token(ctx, handle)` отдаёт живой access-токен (сам обновляет по refresh-токену).
+  Скоупы запрашиваются инкрементально (`include_granted_scopes=true`) — задача 2
+  (календарь) добавит свои без потери доступа к почте. Токены — в
+  `data/google.json`, зашифрованы `internal/crypt`. `prompt=consent` ставится
+  только при первом подключении или расширении скоупов — иначе Google не всегда
+  выдаёт refresh-токен повторно.
+- `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
+  History/Profile) и дешёвые правила важности письма (`Candidate`, пропуск
+  рассылок по лейблам Gmail) + состояние опроса на человека в data/mail.json
+  (`Watch`: history id, дневной лимит уведомлений). `Get` отдаёт текст без HTML
+  и вложений, обрезанный до ~4000 символов. Заготовка под `mail.Provider` для
+  IMAP (mail.ru/Yandex, пароль приложения через одноразовую веб-форму, не в
+  чат) — пока не сделана, но формы `Message`/`Full`/`Draft` этому не мешают.
+  Инструменты агента (internal/agent/mail.go): `connect_email`, `email_search`,
+  `email_read`, `email_draft_reply` (только готовит черновик), `email_send_draft`
+  (ТОЛЬКО после явного «да» в чате — это в описании инструмента и в persona.go),
+  `email_disconnect`, `set_mail_notify`. Тестовый режим (`ZIZ_OUTREACH=test`):
+  ответ незнакомому адресату реально уходит на `ZIZ_MAIL_TEST_TO`, в тексте и
+  превью — пометка, человеку это не показывается.
+  Фоновый опрос (`app.watchMail`, раз в `ZIZ_MAIL_POLL`, по умолчанию 5м): по
+  history id, дешёвые правила → для кандидатов один короткий вызов модели
+  (`agent.JudgeEmail`) → в чат идёт `[Пришло письмо от … Ответить?]`, как
+  обычная системная пометка (аналог ответа заведения). Лимит уведомлений в день
+  — `ZIZ_MAIL_NOTIFY_LIMIT`, тихие часы 22:00–09:00 зашиты (`mail.QuietHours`).
+  `agent.Agent.Briefing` добавляет туда же 1–3 важных письма за ночь той же
+  логикой. Включается у человека автоматически при подключении почты,
+  выключается/включается фразой (`set_mail_notify`).
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.
 - `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер),
   launchd plist (Mac), скрипты для отдельного macOS-пользователя.
@@ -319,7 +360,13 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   брифинг по расписанию, голосовые сообщения в Telegram и WhatsApp
   (расшифровка через OpenAI), MCP-клиент с веб-поиском (Parallel, keyless),
   поиск заведений (OpenStreetMap / 2GIS), брони через переписку в WhatsApp и
-  голосовые звонки через Zadarma + OpenAI Realtime (оба в тестовом режиме).
+  голосовые звонки через Zadarma + OpenAI Realtime (оба в тестовом режиме),
+  почта (Gmail): подключение через OAuth, поиск и чтение писем, ответ только
+  после подтверждения в чате, фоновые уведомления о важных письмах и их же в
+  утреннем брифинге (тестовый режим ответов — на `ZIZ_MAIL_TEST_TO`). Нужен
+  публичный HTTPS-адрес (`ZIZ_PUBLIC_URL`) для OAuth-callback — минимальный
+  `internal/web` под это сделан, полноценная задача 0 (туннель, generic
+  одноразовые ссылки) — нет.
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).
 - Идеи в очереди: время намаза Aladhan в брифинг, SMS-канал (USB-модем /

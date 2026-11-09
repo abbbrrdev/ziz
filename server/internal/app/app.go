@@ -26,10 +26,12 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/httpapi"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
+	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/osm"
@@ -43,6 +45,7 @@ import (
 	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/weather"
+	"github.com/rauan/ziz/internal/web"
 )
 
 // Version is set at build time with -ldflags "-X github.com/rauan/ziz/internal/app.Version=…".
@@ -118,6 +121,19 @@ type app struct {
 	outreach *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	calls    *voice.Service    // nil when phone calls are off or not configured
 	desktop  *desktop.Hub      // nil when Ziz Desktop is off
+
+	web       *web.Server      // public HTTPS endpoints: OAuth callbacks, one-time links
+	google    *google.Service  // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail      *mail.Client     // nil alongside google
+	mailWatch *mail.Watch      // nil alongside google
+	clock     func() time.Time // overridden in tests; nil means time.Now
+}
+
+func (a *app) now() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
 }
 
 func setup() (*app, error) {
@@ -137,7 +153,26 @@ func setup() (*app, error) {
 	} else {
 		ag.SetPlaces(osmFinder(cfg)) // free: OpenStreetMap; phones it lacks Ziz looks up with web search
 	}
-	return &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel)}, nil
+
+	webSrv := web.New(cfg.PublicURL, log)
+	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv}
+
+	if cfg.GoogleClientID != "" { // config.Load already required ZIZ_PUBLIC_URL and ZIZ_SECRET_KEY alongside it
+		gsvc, err := google.Open(cfg.DataDir, google.Config{
+			ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret,
+			RedirectURL: webSrv.URL("/oauth/google/callback"),
+		}, cfg.SecretKey)
+		if err != nil {
+			return nil, fmt.Errorf("google: %w", err)
+		}
+		mailWatch, err := mail.OpenWatch(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("mail: %w", err)
+		}
+		a.google, a.mail, a.mailWatch = gsvc, mail.New(), mailWatch
+		ag.SetMail(gsvc, a.mail, cfg.Outreach, cfg.MailTestTo)
+	}
+	return a, nil
 }
 
 // connectMCPServers connects to every configured MCP server and lists its
@@ -446,6 +481,28 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
 
+	if a.google != nil {
+		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
+	}
+	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.log.Info("public web listening", "addr", a.cfg.PublicAddr, "public_url", cmp.Or(a.cfg.PublicURL, "(не задан)"))
+		if err := webSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			a.log.Error("public web", "err", err)
+		}
+	}()
+	context.AfterFunc(ctx, func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = webSrv.Shutdown(shutdownCtx)
+	})
+	if a.google != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchMail(ctx, d) }()
+	}
+
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
 			return fmt.Errorf("outreach: %w", err)
@@ -573,6 +630,120 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: «%s» не отвечает в WhatsApp уже %d мин (переписка %s, цель: %s). "+
 				"Коротко скажи мне и предложи: %s]",
 				t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose, a.silentOptions()))
+		}
+	}
+}
+
+// handleGoogleCallback finishes a connect_email flow: exchanges the code for
+// tokens, seeds the mail-polling cursor so the person isn't flooded with old
+// mail, and tells them in chat that it worked.
+func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
+	q := r.URL.Query()
+	if msg := q.Get("error"); msg != "" {
+		web.WriteHTML(w, http.StatusOK, "Не получилось подключить почту", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
+		return
+	}
+	handle, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
+	if err != nil {
+		a.log.Warn("google oauth callback", "err", err)
+		web.WriteHTML(w, http.StatusBadRequest, "Не получилось подключить почту", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
+		return
+	}
+
+	addr := "аккаунт Google"
+	if token, err := a.google.Token(r.Context(), handle); err == nil {
+		if hid, email, err := a.mail.Profile(r.Context(), token); err == nil {
+			_ = a.mailWatch.Seed(handle, hid)
+			if email != "" {
+				_ = a.google.SetEmail(handle, email)
+				addr = email
+			}
+		} else {
+			a.log.Warn("mail: profile after connect", "handle", handle, "err", err)
+		}
+	}
+	if err := a.store.SetMailNotify(handle, true); err != nil {
+		a.log.Warn("mail: set notify", "handle", handle, "err", err)
+	}
+	a.log.Info("mail connected", "handle", handle)
+	d.dispatch(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
+		"(можно выключить фразой).]", addr))
+	web.WriteHTML(w, http.StatusOK, "Почта подключена", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+}
+
+// watchMail polls every connected mailbox for new mail and tells the person
+// about the important ones (internal/mail.Candidate filters for free, then
+// one short model call per candidate — agent.JudgeEmail), respecting the
+// daily notification limit and the 22:00–09:00 quiet hours.
+func (a *app) watchMail(ctx context.Context, d *dispatcher) {
+	tick := time.NewTicker(a.cfg.MailPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		for _, handle := range a.google.Handles() {
+			a.pollMail(ctx, d, handle)
+		}
+	}
+}
+
+func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
+	u := a.store.User(handle, 0)
+	if !u.MailNotify {
+		return
+	}
+	now := a.now().In(a.cfg.Location)
+	if mail.QuietHours(now) {
+		return
+	}
+	token, err := a.google.Token(ctx, handle)
+	if err != nil {
+		a.log.Warn("mail: token", "handle", handle, "err", err)
+		return
+	}
+	since := a.mailWatch.HistoryID(handle)
+	if since == "" { // not seeded yet (shouldn't happen after a successful connect) — seed and wait for the next tick
+		if hid, _, err := a.mail.Profile(ctx, token); err == nil {
+			_ = a.mailWatch.Seed(handle, hid)
+		}
+		return
+	}
+	ids, newHistoryID, err := a.mail.History(ctx, token, since)
+	if err != nil {
+		a.log.Warn("mail: history", "handle", handle, "err", err)
+		return
+	}
+	today := now.Format(time.DateOnly)
+	for _, id := range ids {
+		full, err := a.mail.Get(ctx, token, id)
+		if err != nil {
+			a.log.Warn("mail: get", "handle", handle, "id", id, "err", err)
+			continue
+		}
+		if !mail.Candidate(full.Message) || !a.mailWatch.Allow(handle, today, a.cfg.MailNotifyLimit) {
+			continue
+		}
+		important, reason, err := a.agent.JudgeEmail(ctx, full.From, full.Subject, full.Snippet)
+		if err != nil {
+			a.log.Warn("mail: judge", "handle", handle, "id", id, "err", err)
+			continue
+		}
+		if !important {
+			continue
+		}
+		if err := a.mailWatch.MarkNotified(handle, today); err != nil {
+			a.log.Warn("mail: mark notified", "handle", handle, "err", err)
+		}
+		a.log.Info("mail: important message", "handle", handle, "from", full.From, "subject", full.Subject)
+		d.dispatch(handle, handle, fmt.Sprintf("[Пришло письмо от %s: «%s» — %s. Спроси, нужно ли ответить "+
+			"(email_read %s — подробнее, email_draft_reply — ответ).]", full.From, full.Subject, reason, full.ID))
+	}
+	if newHistoryID != "" {
+		if err := a.mailWatch.Advance(handle, newHistoryID); err != nil {
+			a.log.Warn("mail: advance", "handle", handle, "err", err)
 		}
 	}
 }
@@ -1184,6 +1355,16 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		fmt.Printf("✅ переписка с заведениями: ТЕСТ — всё уходит на %s\n", cfg.OutreachTestTo)
 	default:
 		fmt.Println("✅ переписка с заведениями: боевой режим — пишу заведениям напрямую")
+	}
+
+	if cfg.GoogleClientID == "" {
+		fmt.Println("   почта выключена (нужны ZIZ_GOOGLE_CLIENT_ID / ZIZ_GOOGLE_CLIENT_SECRET)")
+	} else if gsvc, err := google.Open(cfg.DataDir, google.Config{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret,
+		RedirectURL: cfg.PublicURL + "/oauth/google/callback"}, cfg.SecretKey); err != nil {
+		ok("почта (Google OAuth)", err)
+	} else {
+		fmt.Printf("✅ почта: Google OAuth настроен, callback %s, опрос каждые %s, подключено аккаунтов: %d\n",
+			cfg.PublicURL+"/oauth/google/callback", cfg.MailPoll, len(gsvc.Handles()))
 	}
 
 	if svc := newCalls(cfg, newLogger()); svc == nil {

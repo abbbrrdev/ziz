@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // Asia/Almaty works even on minimal servers without tzdata
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const (
@@ -86,6 +88,20 @@ type Config struct {
 	VisionModel   string // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
 	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
+
+	// Public HTTPS endpoint (OAuth callbacks, webhooks, one-time links),
+	// separate from the unauthenticated local panel. See docs/tasks/00-public-url.md.
+	PublicAddr string // ZIZ_PUBLIC_ADDR, default 127.0.0.1:8790
+	PublicURL  string // ZIZ_PUBLIC_URL, e.g. https://ziz.example.kz; empty = no public features
+
+	SecretKey []byte // ZIZ_SECRET_KEY, 32 bytes base64: encrypts OAuth tokens and the like at rest
+
+	// Gmail (and later Calendar) on a person's behalf. See docs/tasks/01-mail.md.
+	GoogleClientID     string        // ZIZ_GOOGLE_CLIENT_ID
+	GoogleClientSecret string        // ZIZ_GOOGLE_CLIENT_SECRET
+	MailPoll           time.Duration // ZIZ_MAIL_POLL: how often to check connected mailboxes for new mail
+	MailTestTo         string        // ZIZ_MAIL_TEST_TO: in test mode (ZIZ_OUTREACH=test), replies to strangers go here instead
+	MailNotifyLimit    int           // ZIZ_MAIL_NOTIFY_LIMIT: proactive "important mail" pings per person per day
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -292,6 +308,39 @@ func Load(envFile string) (*Config, error) {
 			return nil, fmt.Errorf("ZIZ_MCP_%s_TOKEN: %w", envName, err)
 		}
 		c.MCPServers = append(c.MCPServers, MCPServer{Name: name, URL: url, Token: token})
+	}
+
+	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")
+	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
+
+	secretKeyRaw, err := resolveSecret(os.Getenv("ZIZ_SECRET_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("ZIZ_SECRET_KEY: %w", err)
+	}
+	if c.SecretKey, err = crypt.ParseKey(secretKeyRaw); err != nil {
+		return nil, fmt.Errorf("ZIZ_SECRET_KEY: %w (сгенерируй: openssl rand -base64 32)", err)
+	}
+
+	if c.GoogleClientID, err = resolveSecret(os.Getenv("ZIZ_GOOGLE_CLIENT_ID")); err != nil {
+		return nil, fmt.Errorf("ZIZ_GOOGLE_CLIENT_ID: %w", err)
+	}
+	if c.GoogleClientSecret, err = resolveSecret(os.Getenv("ZIZ_GOOGLE_CLIENT_SECRET")); err != nil {
+		return nil, fmt.Errorf("ZIZ_GOOGLE_CLIENT_SECRET: %w", err)
+	}
+	if c.GoogleClientID != "" {
+		if c.PublicURL == "" {
+			return nil, errors.New("ZIZ_GOOGLE_CLIENT_ID задан, но нет ZIZ_PUBLIC_URL (нужен для /oauth/google/callback, см. docs/tasks/00-public-url.md)")
+		}
+		if len(c.SecretKey) == 0 {
+			return nil, errors.New("ZIZ_GOOGLE_CLIENT_ID задан, но нет ZIZ_SECRET_KEY (нужен для шифрования токенов)")
+		}
+	}
+	if c.MailPoll, err = time.ParseDuration(get("ZIZ_MAIL_POLL", "5m")); err != nil {
+		return nil, fmt.Errorf("ZIZ_MAIL_POLL: %w", err)
+	}
+	c.MailTestTo = strings.TrimSpace(get("ZIZ_MAIL_TEST_TO", ""))
+	if c.MailNotifyLimit, err = strconv.Atoi(get("ZIZ_MAIL_NOTIFY_LIMIT", "5")); err != nil {
+		return nil, fmt.Errorf("ZIZ_MAIL_NOTIFY_LIMIT: %w", err)
 	}
 
 	return c, nil
