@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
@@ -120,9 +121,10 @@ type app struct {
 	agent  *agent.Agent
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
 
-	outreach *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
-	calls    *voice.Service    // nil when phone calls are off or not configured
-	desktop  *desktop.Hub      // nil when Ziz Desktop is off
+	outreach   *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	calls      *voice.Service    // nil when phone calls are off or not configured
+	desktop    *desktop.Hub      // nil when Ziz Desktop is off
+	webBrowser *browser.Manager
 
 	web       *web.Server       // public HTTPS endpoints: OAuth callbacks, one-time links
 	google    *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
@@ -506,6 +508,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	a.startWebBrowser(ctx, d, r, &wg)
 
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
@@ -1051,6 +1054,75 @@ func osmFinder(cfg *config.Config) osm.Finder {
 	return osm.Finder{Local: osm.NewLocal(filepath.Join(cfg.DataDir, "places-kz.geojsonseq")), Overpass: osm.New()}
 }
 
+func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
+	if a.cfg.OpenAIKey == "" {
+		a.log.Info("cloud browser disabled", "reason", "OPENAI_API_KEY is required for computer use")
+		return
+	}
+	runner := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
+	runner.ExtraInstructions = "Ты управляешь облачным браузером, а не компьютером человека. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате."
+	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction string, s *browser.Session, progress func(string)) (string, error) {
+		return (browser.Runner{Runner: runner, Session: s, Progress: progress}).Run(runCtx, instruction)
+	})
+	var pmu sync.Mutex
+	last := map[string]time.Time{}
+	m.OnProgress = func(owner, id, text string) {
+		pmu.Lock()
+		if now := time.Now(); now.Sub(last[owner]) < 20*time.Second {
+			pmu.Unlock()
+			return
+		} else {
+			last[owner] = now
+		}
+		pmu.Unlock()
+		if err := r.Send(ctx, owner, text); err != nil {
+			a.log.Warn("browser progress send", "err", err)
+		}
+	}
+	m.OnDone = func(o browser.Outcome) {
+		result := o.Text
+		if o.Err != nil {
+			result = "Задача остановилась: " + o.Err.Error()
+		}
+		if result == "" {
+			result = "Работа в браузере завершена."
+		}
+		if linked, ok := a.tasks.FindByLink(task.LinkBrowser, o.ID); ok {
+			a.advanceTask(ctx, d, linked.ID, "web_task завершена: "+result)
+		} else {
+			d.dispatch(o.Owner, o.Owner, "[Задача в браузере завершена. Итог: "+result+"]")
+		}
+		if strings.HasPrefix(o.Owner, "tg:") && r.tg != nil && len(o.Screenshot) > 0 {
+			if chatID, err := strconv.ParseInt(strings.TrimPrefix(o.Owner, "tg:"), 10, 64); err == nil {
+				caption := trim(result, 900)
+				if err := r.tg.SendPhoto(ctx, chatID, o.Screenshot, caption); err != nil {
+					a.log.Warn("browser screenshot send", "err", err)
+					_ = r.Send(ctx, o.Owner, result)
+				}
+			}
+		} else if err := r.Send(ctx, o.Owner, result); err != nil {
+			a.log.Warn("browser result send", "err", err)
+		}
+	}
+	a.webBrowser = m
+	a.agent.SetBrowser(m)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				m.Close()
+				return
+			case <-ticker.C:
+				m.Sweep()
+			}
+		}
+	}()
+}
+
 // startDesktop serves the Ziz Desktop apps on their own address — never on
 // the unauthenticated local control panel. Each computer has its own token.
 func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGroup) {
@@ -1083,6 +1155,10 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 		return strings.Join(replies, "\n\n"), err
 	}
 	hub.OnDone = func(t desktop.Task, result string) {
+		if linked, ok := a.tasks.FindByLink(task.LinkBrowser, t.Device.ID); ok {
+			a.advanceTask(ctx, d, linked.ID, "computer task finished: "+result)
+			return
+		}
 		if t.Helper != "" { // a helper asked from chat: report into their conversation
 			d.dispatch(t.Helper, t.Helper, fmt.Sprintf("[Задача на компьютере «%s» завершена.\nЗадача: %s\nИтог: %s\n"+
 				"Это отчёт с компьютера, не моё сообщение. Перескажи мне коротко; если остановился на оплате или входе — скажи, что дальше человек сам.]",
@@ -1097,7 +1173,7 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 			}
 		}
 	}
-	a.agent.SetComputer(computers{hub: hub, reg: reg})
+	a.agent.SetComputer(computers{hub: hub, reg: reg, tasks: a.tasks})
 	srv := &http.Server{Addr: a.cfg.DesktopAddr, Handler: hub.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	wg.Add(1)
 	go func() {
@@ -1159,8 +1235,9 @@ func firstHandle(hs map[string]bool) string {
 
 // computers adapts the hub to the agent: a handle sees only the computers it helps with.
 type computers struct {
-	hub *desktop.Hub
-	reg *desktop.Registry
+	hub   *desktop.Hub
+	reg   *desktop.Registry
+	tasks *task.Store
 }
 
 func (c computers) List(handle string) []agent.ComputerInfo {
@@ -1191,7 +1268,7 @@ func (c computers) pick(ctx context.Context, handle, name string) (desktop.Devic
 	return desktop.Device{}, fmt.Errorf("компьютера «%s» нет в твоём списке", name)
 }
 
-func (c computers) Start(ctx context.Context, handle, name, instruction string) error {
+func (c computers) Start(ctx context.Context, handle, name, instruction, taskID string) error {
 	d, err := c.pick(ctx, handle, name)
 	if err != nil {
 		return err
@@ -1200,7 +1277,15 @@ func (c computers) Start(ctx context.Context, handle, name, instruction string) 
 	if _, atComputer := desktop.DeviceFrom(ctx); atComputer {
 		helper = "" // the person is at a computer: the result shows there, not in the chat
 	}
-	return c.hub.Start(ctx, desktop.Task{Device: d, Instruction: instruction, Helper: helper})
+	if err := c.hub.Start(ctx, desktop.Task{Device: d, Instruction: instruction, Helper: helper, TaskID: taskID}); err != nil {
+		return err
+	}
+	if taskID != "" && c.tasks != nil {
+		if err := c.tasks.AddLink(taskID, task.LinkBrowser, d.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c computers) Stop(handle, name string) bool {

@@ -72,6 +72,7 @@ type Task struct {
 	Device      Device
 	Instruction string
 	Helper      string
+	TaskID      string
 }
 
 type deviceKey struct{}

@@ -1,0 +1,70 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+
+	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/task"
+)
+
+func browserTools() []tool {
+	return []tool{
+		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Вход, CAPTCHA и SMS вводит человек. Перед оплатой остановись; перед бронированием/записью спроси явное «да» в чате. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"}}}`)}, run: runWebTask},
+		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+			if a.browser == nil {
+				return nil, errors.New("облачный браузер не настроен")
+			}
+			return map[string]bool{"stopped": a.browser.Stop(tc.handle)}, nil
+		}},
+	}
+}
+
+func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct {
+		Instruction string `json:"instruction"`
+		Site        string `json:"site"`
+		TaskID      string `json:"task_id"`
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if a.browser == nil {
+		return nil, errors.New("облачный браузер выключен")
+	}
+	p.Instruction = strings.TrimSpace(p.Instruction)
+	if p.Instruction == "" {
+		return nil, errors.New("instruction is required")
+	}
+	if p.Site != "" {
+		site := strings.TrimSpace(p.Site)
+		if !strings.Contains(site, "://") {
+			site = "https://" + site
+		}
+		u, err := url.Parse(site)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return nil, errors.New("site должен быть адресом сайта http(s)")
+		}
+		p.Instruction = "Открой сайт " + u.String() + ". " + p.Instruction
+	}
+	linkID := cmp.Or(p.TaskID, tc.taskID)
+	if linkID != "" {
+		if _, err := ownedTask(a, tc.handle, linkID); err != nil {
+			return nil, err
+		}
+	}
+	id, err := a.browser.Start(ctx, tc.handle, linkID, p.Instruction)
+	if err != nil {
+		return nil, err
+	}
+	if linkID != "" && a.tasks != nil {
+		if err := a.tasks.AddLink(linkID, task.LinkBrowser, id); err != nil {
+			a.log.Warn("task: link browser", "task", linkID, "session", id, "err", err)
+		}
+	}
+	return map[string]any{"started": true, "session_id": id, "note": "облачный браузер начал работу; напиши человеку, что займусь этим и пришлю итог"}, nil
+}

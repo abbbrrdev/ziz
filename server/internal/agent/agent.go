@@ -63,6 +63,7 @@ type Agent struct {
 	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
 	caller   Caller            // nil: Ziz can't phone businesses
 	computer Computers         // nil: no Ziz Desktop
+	browser  BrowserTasks      // nil: cloud browser disabled
 
 	google     *google.Service // nil: mail not configured (ZIZ_GOOGLE_CLIENT_ID etc.)
 	mail       *mail.Client
@@ -88,9 +89,16 @@ type CallRequest struct {
 // operate (their own, or a relative's / colleague's they help).
 type Computers interface {
 	List(handle string) []ComputerInfo
-	Start(ctx context.Context, handle, computer, instruction string) error
+	Start(ctx context.Context, handle, computer, instruction, taskID string) error
 	Stop(handle, computer string) bool
 }
+
+type BrowserTasks interface {
+	Start(ctx context.Context, owner, taskID, instruction string) (string, error)
+	Stop(owner string) bool
+}
+
+func (a *Agent) SetBrowser(b BrowserTasks) { a.browser = b }
 
 type ComputerInfo struct {
 	Name         string
@@ -128,7 +136,7 @@ func (a *Agent) SetTasks(t *task.Store) { a.tasks, a.taskLocks = t, task.NewLock
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), callTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), callTools(), browserTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

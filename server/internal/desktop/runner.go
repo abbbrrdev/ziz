@@ -32,6 +32,8 @@ type OpenAIRunner struct {
 	HTTP     *http.Client
 	// Context adds what Ziz knows about the person (name, city) to the instructions.
 	Context func() string
+	// ExtraInstructions are appended for specialized computer-use sessions.
+	ExtraInstructions string
 }
 
 func NewOpenAIRunner(key, model string) *OpenAIRunner {
@@ -71,11 +73,18 @@ type item = map[string]any
 
 // Run implements Runner.
 func (o *OpenAIRunner) Run(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
+	return o.RunWithProgress(ctx, instruction, dev, info, nil)
+}
+
+func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, dev Hands, info Info, progress func(string)) (string, error) {
 	shot, err := dev.Do(ctx, Job{Kind: "screenshot", Text: "Смотрю на экран…"})
 	if err != nil {
 		return "", err
 	}
 	sys := fmt.Sprintf(instructions, osHints(info.OS))
+	if o.ExtraInstructions != "" {
+		sys += "\n\n" + o.ExtraInstructions
+	}
 	if o.Context != nil {
 		if c := strings.TrimSpace(o.Context()); c != "" {
 			sys += "\n\nО человеке: " + c
@@ -130,6 +139,9 @@ func (o *OpenAIRunner) Run(ctx context.Context, instruction string, dev Hands, i
 				return "Готово.", nil
 			}
 			return strings.Join(said, "\n"), nil
+		}
+		if progress != nil {
+			progress("Работаю в браузере…")
 		}
 
 		var outputs []item
