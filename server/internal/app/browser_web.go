@@ -183,7 +183,7 @@ func (a *app) handleBrowserAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	if _, err := s.Do(ctx, desktop.Job{Kind: "step", Actions: []desktop.Action{action}}); err != nil {
+	if _, err := s.Do(ctx, liveBrowserActionJob(action)); err != nil {
 		var pay *browser.PaymentBlockedError
 		var irreversible *browser.IrreversibleBlockedError
 		if errors.As(err, &pay) || errors.As(err, &irreversible) {
@@ -194,6 +194,13 @@ func (a *app) handleBrowserAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// liveBrowserActionJob records that the action came directly from the person
+// in the live view. Session.Do still runs its payment preflight before this
+// flag can permit an irreversible booking action.
+func liveBrowserActionJob(action desktop.Action) desktop.Job {
+	return desktop.Job{Kind: "step", Actions: []desktop.Action{action}, AllowIrreversible: true}
 }
 
 func (a *app) handleBrowserPayment(w http.ResponseWriter, r *http.Request) {

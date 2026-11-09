@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rauan/ziz/internal/desktop"
 	"github.com/rauan/ziz/internal/web"
 )
 
@@ -32,5 +33,12 @@ func TestBrowserLiveLinkLandingDoesNotConsumeToken(t *testing.T) {
 	}
 	if _, err = links.Consume(token); err == nil {
 		t.Fatal("one-time token replay accepted")
+	}
+}
+
+func TestLiveBrowserActionJobLetsThePersonConfirmOwnClick(t *testing.T) {
+	job := liveBrowserActionJob(desktop.Action{Type: "click", X: 100, Y: 200})
+	if job.Kind != "step" || !job.AllowIrreversible || len(job.Actions) != 1 || job.Actions[0].Type != "click" {
+		t.Fatalf("live action job = %+v", job)
 	}
 }
