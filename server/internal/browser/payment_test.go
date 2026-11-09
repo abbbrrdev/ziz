@@ -61,6 +61,32 @@ func TestFrameTreeIncludesNestedCrossOriginURLs(t *testing.T) {
 	}
 }
 
+func TestCanOpenPaymentURLAllowsGatewayOnPersonsDevice(t *testing.T) {
+	if !CanOpenPaymentURL("https://epay.homebank.kz/payment/123") {
+		t.Fatal("HTTPS payment gateway cannot be handed off")
+	}
+	for _, raw := range []string{"http://epay.homebank.kz/payment/123", "https://:443/payment"} {
+		if CanOpenPaymentURL(raw) {
+			t.Fatalf("invalid payment URL accepted: %q", raw)
+		}
+	}
+}
+
+func TestPaymentHandoffURLIsHTTPSMainFrameOrPaymentFrame(t *testing.T) {
+	main := DetectPaymentPage("https://tickets.example.kz/checkout", nil, "", "")
+	if !main.Blocked || main.PaymentURL != "https://tickets.example.kz/checkout" {
+		t.Fatalf("main-frame handoff = %+v", main)
+	}
+	frame := DetectPaymentPage("https://tickets.example.kz/order/42", []string{"https://checkout.stripe.com/pay/42"}, "", "")
+	if !frame.Blocked || frame.PaymentURL != "https://checkout.stripe.com/pay/42" {
+		t.Fatalf("payment-frame handoff = %+v", frame)
+	}
+	insecure := DetectPaymentPage("http://tickets.example.kz/checkout", nil, "", "")
+	if !insecure.Blocked || insecure.PaymentURL != "" {
+		t.Fatalf("insecure URL must not be handed off: %+v", insecure)
+	}
+}
+
 func TestDetectHumanInput(t *testing.T) {
 	if got := DetectHumanInput(`<input type="password" autocomplete="current-password">`); got == "" {
 		t.Fatal("password field not detected")

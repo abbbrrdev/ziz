@@ -61,9 +61,13 @@
 ## После задачи 4 (облачный браузер)
 - [x] Реализованы CDP-сессии Chromium, адаптер к desktop.Runner, web_task/web_task_stop,
       LinkBrowser для web_task и computer_task, проверка платёжных страниц и живой вид.
+      Ревью: при оплате в живой вид передаётся только HTTPS URL главного фрейма/платёжного
+      iframe; платёжный шлюз разрешён исключительно для открытия человеком на своём устройстве.
 - [ ] На сервере установить Chromium: `cd ~/ziz/server && sudo ./deploy/setup-browser.sh`.
 - [ ] Проверить, что в `.env` заданы `ZIZ_PUBLIC_URL` и `ZIZ_SECRET_KEY` (не выводить значения).
-      `ZIZ_BROWSER_MAX` по умолчанию 2; `ZIZ_BROWSER_BIN` — `google-chrome-stable`.
+      `ZIZ_BROWSER_MAX` по умолчанию 2; `ZIZ_BROWSER_BIN` — `google-chrome-stable`. После
+      ревью защиты локальной панели также задать длинный `ZIZ_HTTP_TOKEN`: без него `/v1/chat`
+      и `/v1/send` выключены.
 - [ ] Деплой: из репозитория `make server && make deploy`, затем на сервере
       `sudo systemctl restart ziz` и `sudo systemctl status ziz`.
 - [ ] В Telegram попросить дойти на kino.kz до выбора мест/оплаты: Ziz должен прислать

@@ -1118,8 +1118,8 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 			token, issueErr := a.browserLinks.Issue(o.ID)
 			if issueErr == nil {
 				view := liveView{SessionID: o.ID, Owner: o.Owner, Expires: time.Now().Add(15 * time.Minute)}
-				if browser.CanOpenPaymentURL(o.URL) {
-					view.PaymentURL = o.URL
+				if browser.CanOpenPaymentURL(o.PaymentURL) {
+					view.PaymentURL = o.PaymentURL
 				}
 				a.liveMu.Lock()
 				for id, old := range a.liveBySession {

@@ -13,10 +13,10 @@ import (
 const IdleTimeout = 10 * time.Minute
 
 type Outcome struct {
-	ID, Owner, TaskID, URL, Text string
-	HandoffReason                string
-	Screenshot                   []byte
-	Err                          error
+	ID, Owner, TaskID, URL, PaymentURL, Text string
+	HandoffReason                            string
+	Screenshot                               []byte
+	Err                                      error
 }
 type taskRun struct {
 	id, owner, taskID string
@@ -130,7 +130,12 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction string
 	url, _ := s.URL(inspectCtx)
 	pageHTML, _ := s.HTML(inspectCtx)
 	handoff := DetectHumanInput(pageHTML)
-	if risk := DetectPayment(url, pageHTML); risk.Blocked {
+	risk, _ := s.PaymentRisk(inspectCtx)
+	var paymentBlocked *PaymentBlockedError
+	if errors.As(err, &paymentBlocked) {
+		risk = paymentBlocked.Risk
+	}
+	if risk.Blocked {
 		handoff = "Ziz остановился перед оплатой: " + risk.Reason
 	}
 	inspectCancel()
@@ -144,7 +149,7 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction string
 	}
 	m.mu.Unlock()
 	if m.OnDone != nil {
-		m.OnDone(Outcome{ID: id, Owner: owner, TaskID: taskID, URL: url, Text: text, Screenshot: shot, Err: err, HandoffReason: handoff})
+		m.OnDone(Outcome{ID: id, Owner: owner, TaskID: taskID, URL: url, PaymentURL: risk.PaymentURL, Text: text, Screenshot: shot, Err: err, HandoffReason: handoff})
 	}
 }
 

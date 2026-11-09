@@ -95,7 +95,7 @@ func httpsPaymentURL(raw string) string {
 // the person's own device, never to an action performed by Ziz.
 func CanOpenPaymentURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host != ""
+	return err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
 }
 
 // PaymentRisk asks CDP for every frame URL. Page.getFrameTree includes
