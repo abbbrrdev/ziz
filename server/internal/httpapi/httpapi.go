@@ -4,8 +4,11 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -17,12 +20,18 @@ type Sender interface {
 	Send(ctx context.Context, to, text string) error
 }
 
-func New(agent Handler, sender Sender, started time.Time) http.Handler {
+func New(agent Handler, sender Sender, started time.Time, token string) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uptime": time.Since(started).Round(time.Second).String()})
 	})
+
+	if token == "" {
+		// A local listener is still reachable from a browser process. Do not
+		// expose actions unless an operator explicitly configured a token.
+		return mux
+	}
 
 	// POST /v1/chat {"from":"+7771...","text":"привет"} → Ziz's replies (nothing is sent to iMessage).
 	mux.HandleFunc("POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +62,33 @@ func New(agent Handler, sender Sender, started time.Time) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
 	})
 
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if !bearerToken(r, token) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Bearer token required"})
+			return
+		}
+		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mediaType != "application/json" {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func bearerToken(r *http.Request, token string) bool {
+	const prefix = "Bearer "
+	provided := r.Header.Get("Authorization")
+	if !strings.HasPrefix(provided, prefix) {
+		return false
+	}
+	provided = strings.TrimPrefix(provided, prefix)
+	return len(provided) == len(token) && subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -38,6 +38,7 @@ type Config struct {
 	ChatDB         string
 	DataDir        string
 	HTTPAddr       string
+	HTTPToken      string // ZIZ_HTTP_TOKEN: required Bearer token for /v1/chat and /v1/send
 	PollInterval   time.Duration
 	Location       *time.Location
 	DefaultCity    int // kino.kz city id: 1 = Астана, 2 = Алматы
@@ -133,10 +134,15 @@ func Load(envFile string) (*Config, error) {
 	}
 
 	home, _ := os.UserHomeDir()
+	httpToken, err := resolveSecret(os.Getenv("ZIZ_HTTP_TOKEN"))
+	if err != nil {
+		return nil, fmt.Errorf("ZIZ_HTTP_TOKEN: %w", err)
+	}
 	c := &Config{
 		ChatDB:    get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
 		DataDir:   get("ZIZ_DATA_DIR", "data"),
 		HTTPAddr:  get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
+		HTTPToken: httpToken,
 		Reasoning: get("ZIZ_REASONING", "low"),
 	}
 	if c.Reasoning == "off" {

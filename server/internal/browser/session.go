@@ -41,6 +41,7 @@ type Session struct {
 	profileDir  string
 	profileFile string
 	profileKey  []byte
+	proxy       *ForwardProxy
 	closeErr    error
 }
 
@@ -82,15 +83,22 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 	if err := os.MkdirAll(profile, 0700); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(binary, "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
+	proxy, err := StartForwardProxy()
+	if err != nil {
+		_ = saveEncryptedProfile(profile, profileFile, key)
+		_ = os.RemoveAll(profile)
+		return nil, err
+	}
+	cmd := exec.Command(binary, "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--disable-quic", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
+		_ = proxy.Close()
 		_ = saveEncryptedProfile(profile, profileFile, key)
 		_ = os.RemoveAll(profile)
 		return nil, fmt.Errorf("browser: start chromium: %w", err)
 	}
-	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...)}
+	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy}
 	wsURL, err := s.waitTarget(ctx)
 	if err != nil {
 		s.Close()
@@ -513,6 +521,9 @@ func (s *Session) Close() error {
 		}
 		if s.ws != nil {
 			_ = s.ws.Close()
+		}
+		if s.proxy != nil {
+			s.closeErr = errors.Join(s.closeErr, s.proxy.Close())
 		}
 		if s.profileDir != "" && len(s.profileKey) == 32 {
 			s.closeErr = saveEncryptedProfile(s.profileDir, s.profileFile, s.profileKey)

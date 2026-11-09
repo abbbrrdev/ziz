@@ -483,7 +483,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	srv := &http.Server{Addr: a.cfg.HTTPAddr, Handler: httpapi.New(a.agent, r, time.Now()), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: a.cfg.HTTPAddr, Handler: httpapi.New(a.agent, r, time.Now(), a.cfg.HTTPToken), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
