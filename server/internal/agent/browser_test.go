@@ -62,6 +62,35 @@ func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
 	}
 }
 
+func TestExplicitYesAcceptsClearConsentPrefix(t *testing.T) {
+	for _, text := range []string{
+		"да",
+		"Да, записывай на 14:00",
+		"да, бронируй",
+		"подтверждаю, оформляй",
+		"согласен, нажимай",
+	} {
+		if !explicitYes(text) {
+			t.Errorf("explicitYes(%q) = false", text)
+		}
+	}
+}
+
+func TestExplicitYesRejectsNegationAndNonConsent(t *testing.T) {
+	for _, text := range []string{
+		"да нет",
+		"да, нет",
+		"да, не надо",
+		"не надо",
+		"подтверждаю, нет",
+		"давай потом",
+	} {
+		if explicitYes(text) {
+			t.Errorf("explicitYes(%q) = true", text)
+		}
+	}
+}
+
 func TestWebTaskRejectsOtherOwnersTask(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetTasks(newTestTasks(t))

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/task"
@@ -74,9 +75,28 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 }
 
 func explicitYes(text string) bool {
-	switch strings.ToLower(strings.TrimSpace(strings.Trim(text, ".!?🙂👍"))) {
-	case "да", "да подтверждаю", "да, подтверждаю", "подтверждаю", "подтверждаю бронь", "подтверждаю запись", "можно", "согласен", "согласна", "да нажимай", "да бронируй", "да записывай":
+	text = strings.ToLower(strings.TrimSpace(text))
+	for _, consent := range []string{"да", "подтверждаю", "можно", "согласен", "согласна"} {
+		rest, ok := strings.CutPrefix(text, consent)
+		if !ok || continuesWord(rest) || startsWithNegative(rest) {
+			continue
+		}
 		return true
 	}
 	return false
+}
+
+func continuesWord(s string) bool {
+	for _, r := range s {
+		return unicode.IsLetter(r) || unicode.IsDigit(r)
+	}
+	return false
+}
+
+func startsWithNegative(s string) bool {
+	s = strings.TrimLeftFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(",.;:!?…—–-", r)
+	})
+	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) })
+	return len(words) > 0 && (words[0] == "нет" || words[0] == "не" || len(words) > 1 && words[0] == "но" && words[1] == "не")
 }
