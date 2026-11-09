@@ -165,7 +165,7 @@ func setup() (*app, error) {
 		gsvc, err := google.Open(cfg.DataDir, google.Config{
 			ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret,
 			RedirectURL: webSrv.URL("/oauth/google/callback"),
-		}, cfg.SecretKey)
+		}, cfg.SecretKey, webSrv.URL)
 		if err != nil {
 			return nil, fmt.Errorf("google: %w", err)
 		}
@@ -509,6 +509,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
+		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
 	}
 	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -852,6 +853,22 @@ func (a *app) handleICSFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	_, _ = w.Write([]byte(a.calendar.Feed(handle)))
+}
+
+// handleGoogleStart is the short link connect_email/connect_calendar actually
+// hand the person (see internal/google.Service.Connect): it 302s to Google's
+// real, long authorization URL, which the model therefore never has to
+// retype into chat — that's what garbled the scope list into invalid_scope
+// in the first place. An unknown or expired state gets a plain page instead
+// of a bare 404, since "ссылка устарела" is something a person can act on.
+func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
+	url, ok := a.google.ResolveStart(r.PathValue("state"))
+	if !ok {
+		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела",
+			"<p>Эта ссылка уже использована или устарела. Попроси Ziz прислать новую — напиши в чат «подключи почту» (или «календарь») ещё раз.</p>")
+		return
+	}
+	http.Redirect(w, r, url, http.StatusFound)
 }
 
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
@@ -1601,7 +1618,7 @@ func doctor(ctx context.Context, plugins []Channel) error {
 	if cfg.GoogleClientID == "" {
 		fmt.Println("   почта выключена (нужны ZIZ_GOOGLE_CLIENT_ID / ZIZ_GOOGLE_CLIENT_SECRET)")
 	} else if gsvc, err := google.Open(cfg.DataDir, google.Config{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret,
-		RedirectURL: cfg.PublicURL + "/oauth/google/callback"}, cfg.SecretKey); err != nil {
+		RedirectURL: cfg.PublicURL + "/oauth/google/callback"}, cfg.SecretKey, func(p string) string { return cfg.PublicURL + p }); err != nil {
 		ok("почта (Google OAuth)", err)
 	} else {
 		fmt.Printf("✅ почта: Google OAuth настроен, callback %s, опрос каждые %s, подключено аккаунтов: %d\n",

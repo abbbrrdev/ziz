@@ -170,9 +170,13 @@ func newID() string {
 }
 
 // newToken is long and random — the ICS endpoint has no other auth, anyone
-// with the URL can read the feed, same trust model as any calendar subscription link.
+// with the URL can read the feed, same trust model as any calendar
+// subscription link. 16 bytes (128 bits) keeps the resulting /cal/<token>.ics
+// link shorter — same strength as a random UUID, still cryptographically
+// infeasible to guess — while 32 would make the link needlessly long for a
+// person (or a model relaying it) to handle.
 func newToken() (string, error) {
-	b := make([]byte, 32)
+	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}

@@ -67,6 +67,7 @@ type pendingAuth struct {
 	handle   string
 	verifier string
 	scopes   []string
+	authURL  string // the full Google URL — only ever handed to the browser via a 302, never retyped by the model
 	created  time.Time
 }
 
@@ -76,6 +77,14 @@ type Service struct {
 	key  []byte
 	http *http.Client
 	path string
+
+	// PublicURL builds a full public link from a path (e.g. web.Server.URL).
+	// Connect uses it to hand out a short /oauth/google/start/<state> link
+	// instead of Google's own URL — that one is long and, worse, contains
+	// several "https://www.googleapis.com/auth/…" scope strings back to
+	// back, which an LLM asked to relay it verbatim can garble (seen in
+	// practice: "…/auth/googleapis.com/auth/gmail.send" → invalid_scope).
+	PublicURL func(path string) string
 
 	// Overridable for tests; default to the real Google endpoints.
 	AuthEndpoint, TokenEndpoint, RevokeEndpoint string
@@ -89,13 +98,16 @@ type Service struct {
 
 // Open loads data/google.json (if present) and decrypts its tokens with key
 // (ZIZ_SECRET_KEY, 32 bytes — see internal/crypt). key must not be empty.
-func Open(dir string, cfg Config, key []byte) (*Service, error) {
+// publicURL builds a full public link from a path (e.g. web.Server.URL) —
+// see Service.PublicURL.
+func Open(dir string, cfg Config, key []byte, publicURL func(string) string) (*Service, error) {
 	if len(key) != 32 {
 		return nil, errors.New("google: ZIZ_SECRET_KEY is required (32 bytes, base64) to store tokens encrypted")
 	}
 	s := &Service{
 		cfg: cfg, key: key, http: &http.Client{Timeout: 15 * time.Second},
 		path:           filepath.Join(dir, "google.json"),
+		PublicURL:      publicURL,
 		AuthEndpoint:   defaultAuthEndpoint,
 		TokenEndpoint:  defaultTokenEndpoint,
 		RevokeEndpoint: defaultRevokeEndpoint,
@@ -156,10 +168,11 @@ func (s *Service) save() error {
 }
 
 // Connect begins the flow for handle: generates PKCE verifier/challenge and
-// an unguessable state, remembers them server-side, and returns the URL to
-// send the person to. prompt=consent is requested whenever handle has no
-// grant yet, or is asking for scopes it doesn't already have — Google only
-// returns a refresh token on those runs.
+// an unguessable state, remembers them server-side (including Google's full
+// auth URL), and returns a short link to send the person to instead —
+// /oauth/google/start/<state> 302s to it. prompt=consent is requested
+// whenever handle has no grant yet, or is asking for scopes it doesn't
+// already have — Google only returns a refresh token on those runs.
 func (s *Service) Connect(handle string, scopes []string) (string, error) {
 	if s.cfg.ClientID == "" || s.cfg.RedirectURL == "" {
 		return "", errors.New("google: OAuth не настроен (ZIZ_GOOGLE_CLIENT_ID / ZIZ_PUBLIC_URL)")
@@ -184,8 +197,6 @@ func (s *Service) Connect(handle string, scopes []string) (string, error) {
 			needsConsent = true
 		}
 	}
-	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, created: s.now()}
-	s.mu.Unlock()
 
 	q := url.Values{
 		"client_id":              {s.cfg.ClientID},
@@ -201,7 +212,26 @@ func (s *Service) Connect(handle string, scopes []string) (string, error) {
 	if needsConsent {
 		q.Set("prompt", "consent")
 	}
-	return s.AuthEndpoint + "?" + q.Encode(), nil
+	authURL := s.AuthEndpoint + "?" + q.Encode()
+	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, authURL: authURL, created: s.now()}
+	s.mu.Unlock()
+
+	return s.PublicURL("/oauth/google/start/" + state), nil
+}
+
+// ResolveStart looks up a pending auth attempt's full Google URL for the
+// short /oauth/google/start/<state> redirect. ok is false for an unknown or
+// expired state (same TTL as the rest of the flow) — the caller should show
+// a plain "link expired, ask Ziz for a new one" page rather than a bare 404.
+func (s *Service) ResolveStart(state string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepPendingLocked()
+	p, ok := s.pending[state]
+	if !ok {
+		return "", false
+	}
+	return p.authURL, true
 }
 
 // Callback completes the flow: exchanges the authorization code for tokens

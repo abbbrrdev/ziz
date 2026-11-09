@@ -38,7 +38,8 @@ func connectedMail(t *testing.T, a *Agent, mode, testTo string) *http.ServeMux {
 	}))
 	t.Cleanup(oauth.Close)
 
-	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testSecretKey())
+	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testSecretKey(),
+		func(p string) string { return "https://ziz.example.kz" + p })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,8 @@ func connectedMail(t *testing.T, a *Agent, mode, testTo string) *http.ServeMux {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(raw)
-	if _, err := gsvc.Callback(context.Background(), "code", u.Query().Get("state")); err != nil {
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:] // short /oauth/google/start/<state> link now, not a query param
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 

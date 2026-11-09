@@ -68,7 +68,8 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 		})
 	}))
 	t.Cleanup(oauth.Close)
-	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testMailSecretKey())
+	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testMailSecretKey(),
+		func(p string) string { return "https://ziz.example.kz" + p })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +97,8 @@ func connectHandle(t *testing.T, gsvc *google.Service, handle string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, _ := url.Parse(raw)
-	if _, err := gsvc.Callback(context.Background(), "code", u.Query().Get("state")); err != nil {
+	state := stateFromStart(t, raw)
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -212,6 +213,64 @@ func TestPollMailRespectsQuietHours(t *testing.T) {
 	a.pollMail(context.Background(), d, "tg:1")
 }
 
+func TestHandleGoogleStartRedirectsToFullURL(t *testing.T) {
+	a, _, gsvc, _, _ := newMailTestApp(t, &judgingLLM{})
+	raw, err := gsvc.Connect("tg:1", []string{google.ScopeGmailReadonly, google.ScopeGmailCompose})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(raw, "https://ziz.example.kz/oauth/google/start/") {
+		t.Fatalf("connect_email must hand the person a short start link, not Google's own URL: %s", raw)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /oauth/google/start/{state}", a.handleGoogleStart)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	u, _ := url.Parse(raw)
+	resp, err := client.Get(srv.URL + u.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("status = %d, want 302", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.HasPrefix(loc, "https://accounts.google.com/") {
+		t.Fatalf("should redirect to Google, got %q", loc)
+	}
+	// the actual bug: scopes must survive intact, not merged into each other
+	lu, err := url.Parse(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantScope := google.ScopeGmailReadonly + " " + google.ScopeGmailCompose
+	if got := lu.Query().Get("scope"); got != wantScope {
+		t.Fatalf("scope = %q, want %q", got, wantScope)
+	}
+}
+
+func TestHandleGoogleStartUnknownStateShowsFriendlyPage(t *testing.T) {
+	a, _, _, _, _ := newMailTestApp(t, &judgingLLM{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /oauth/google/start/{state}", a.handleGoogleStart)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/oauth/google/start/not-a-real-state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "устарела") {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
 func TestHandleGoogleCallback(t *testing.T) {
 	llm := &judgingLLM{important: false, reason: "", chatReply: "Готово, почта подключена!"}
 	a, st, gsvc, _, mux := newMailTestApp(t, llm)
@@ -223,7 +282,7 @@ func TestHandleGoogleCallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -253,15 +312,17 @@ func TestHandleGoogleCallback(t *testing.T) {
 	}
 }
 
-func mustQuery(t *testing.T, raw, key string) string {
+// stateFromStart extracts the state from a short /oauth/google/start/<state>
+// link — Connect returns that now, not Google's own URL (see internal/google).
+func stateFromStart(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := u.Query().Get(key)
-	if v == "" {
-		t.Fatalf("missing %s in %s", key, raw)
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
+	if state == "" {
+		t.Fatalf("no state in %s", raw)
 	}
-	return v
+	return state
 }

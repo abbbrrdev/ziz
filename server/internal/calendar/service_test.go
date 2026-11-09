@@ -46,7 +46,7 @@ func TestServiceProviderPicksGoogleOnceConnected(t *testing.T) {
 		})
 	}))
 	defer oauth.Close()
-	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testServiceKey())
+	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testServiceKey(), testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,8 @@ func TestServiceProviderPicksGoogleOnceConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(raw)
-	if _, err := gsvc.Callback(context.Background(), "code", u.Query().Get("state")); err != nil {
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:] // short /oauth/google/start/<state> link now, not a query param
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 

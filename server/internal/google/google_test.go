@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+func testPublicURL(p string) string { return "https://ziz.example.kz" + p }
+
 func testKey() []byte {
 	k := make([]byte, 32)
 	for i := range k {
@@ -59,7 +61,7 @@ func fakeOAuth(t *testing.T) *httptest.Server {
 func newTestService(t *testing.T, dir, tokenURL string) *Service {
 	t.Helper()
 	cfg := Config{ClientID: "client-1", ClientSecret: "secret-1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}
-	s, err := Open(dir, cfg, testKey())
+	s, err := Open(dir, cfg, testKey(), testPublicURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,13 +75,22 @@ func TestConnectURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(raw)
+	if !strings.HasPrefix(raw, "https://ziz.example.kz/oauth/google/start/") {
+		t.Fatalf("Connect must return a short start link, not Google's own URL: %s", raw)
+	}
+	state := stateFromStart(t, raw)
+
+	full, ok := s.ResolveStart(state)
+	if !ok {
+		t.Fatal("ResolveStart should find the state Connect just created")
+	}
+	u, err := url.Parse(full)
 	if err != nil {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	if q.Get("client_id") != "client-1" || q.Get("code_challenge") == "" || q.Get("state") == "" {
-		t.Fatalf("missing params: %s", raw)
+	if q.Get("client_id") != "client-1" || q.Get("code_challenge") == "" || q.Get("state") != state {
+		t.Fatalf("missing/mismatched params: %s", full)
 	}
 	if q.Get("code_challenge_method") != "S256" {
 		t.Fatalf("want S256, got %s", q.Get("code_challenge_method"))
@@ -90,6 +101,31 @@ func TestConnectURL(t *testing.T) {
 	if q.Get("include_granted_scopes") != "true" {
 		t.Fatal("must request incremental scopes")
 	}
+	// the actual bug this guards against: three back-to-back scope URLs in
+	// one query value must round-trip untouched, not get merged/garbled.
+	wantScope := ScopeGmailReadonly + " " + ScopeGmailCompose
+	if q.Get("scope") != wantScope {
+		t.Fatalf("scope = %q, want %q", q.Get("scope"), wantScope)
+	}
+
+	if _, ok := s.ResolveStart("not-a-real-state"); ok {
+		t.Fatal("an unknown state must not resolve")
+	}
+}
+
+// stateFromStart extracts the state from a short /oauth/google/start/<state>
+// link — it lives in the path now, not the query string.
+func stateFromStart(t *testing.T, raw string) string {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
+	if state == "" {
+		t.Fatalf("no state in %s", raw)
+	}
+	return state
 }
 
 func TestConnectCallbackRoundTrip(t *testing.T) {
@@ -102,7 +138,7 @@ func TestConnectCallbackRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 
 	handle, err := s.Callback(context.Background(), "the-code", state)
 	if err != nil {
@@ -139,7 +175,7 @@ func TestCallbackUnknownOrReusedState(t *testing.T) {
 	}
 
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 	if _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +190,7 @@ func TestTokenRefreshesWhenExpired(t *testing.T) {
 	defer oauth.Close()
 	s := newTestService(t, t.TempDir(), oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 	if _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +211,7 @@ func TestDisconnect(t *testing.T) {
 	defer oauth.Close()
 	s := newTestService(t, t.TempDir(), oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 	if _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +224,7 @@ func TestDisconnect(t *testing.T) {
 }
 
 func TestOpenRequiresKey(t *testing.T) {
-	if _, err := Open(t.TempDir(), Config{}, nil); err == nil {
+	if _, err := Open(t.TempDir(), Config{}, nil, testPublicURL); err == nil {
 		t.Fatal("expected error without a secret key")
 	}
 }
@@ -199,29 +235,16 @@ func TestOpenRejectsWrongKey(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 	if _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
 	wrongKey := testKey()
 	wrongKey[0] ^= 1
-	if _, err := Open(dir, Config{}, wrongKey); err == nil {
+	if _, err := Open(dir, Config{}, wrongKey, testPublicURL); err == nil {
 		t.Fatal("expected decrypt failure with the wrong ZIZ_SECRET_KEY")
 	}
-}
-
-func mustQuery(t *testing.T, raw, key string) string {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := u.Query().Get(key)
-	if v == "" {
-		t.Fatalf("missing %s in %s", key, raw)
-	}
-	return v
 }
 
 func TestGoogleJSONFileIsEncrypted(t *testing.T) {
@@ -230,7 +253,7 @@ func TestGoogleJSONFileIsEncrypted(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
-	state := mustQuery(t, raw, "state")
+	state := stateFromStart(t, raw)
 	if _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
