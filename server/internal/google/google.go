@@ -34,6 +34,10 @@ const (
 	ScopeGmailCompose  = "https://www.googleapis.com/auth/gmail.compose"
 	ScopeGmailSend     = "https://www.googleapis.com/auth/gmail.send"
 
+	// ScopeCalendarEvents is requested incrementally on top of the mail
+	// scopes (task 1's OAuth client) — see docs/tasks/02-calendar.md.
+	ScopeCalendarEvents = "https://www.googleapis.com/auth/calendar.events"
+
 	defaultAuthEndpoint   = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultTokenEndpoint  = "https://oauth2.googleapis.com/token"
 	defaultRevokeEndpoint = "https://oauth2.googleapis.com/revoke"

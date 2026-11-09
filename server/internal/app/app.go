@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/desktop"
@@ -122,11 +123,12 @@ type app struct {
 	calls    *voice.Service    // nil when phone calls are off or not configured
 	desktop  *desktop.Hub      // nil when Ziz Desktop is off
 
-	web       *web.Server      // public HTTPS endpoints: OAuth callbacks, one-time links
-	google    *google.Service  // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
-	mail      *mail.Client     // nil alongside google
-	mailWatch *mail.Watch      // nil alongside google
-	clock     func() time.Time // overridden in tests; nil means time.Now
+	web       *web.Server       // public HTTPS endpoints: OAuth callbacks, one-time links
+	google    *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail      *mail.Client      // nil alongside google
+	mailWatch *mail.Watch       // nil alongside google
+	calendar  *calendar.Service // always set: the built-in calendar works without Google
+	clock     func() time.Time  // overridden in tests; nil means time.Now
 }
 
 func (a *app) now() time.Time {
@@ -172,6 +174,15 @@ func setup() (*app, error) {
 		a.google, a.mail, a.mailWatch = gsvc, mail.New(), mailWatch
 		ag.SetMail(gsvc, a.mail, cfg.Outreach, cfg.MailTestTo)
 	}
+
+	// The built-in calendar works without Google at all; a.google (possibly
+	// nil) lets Service upgrade to Google Calendar once someone connects it.
+	calSvc, err := calendar.NewService(cfg.DataDir, cfg.Location, a.google, webSrv.URL)
+	if err != nil {
+		return nil, fmt.Errorf("calendar: %w", err)
+	}
+	a.calendar = calSvc
+	ag.SetCalendar(calSvc)
 	return a, nil
 }
 
@@ -484,6 +495,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
 	}
+	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)
 	go func() {
@@ -526,6 +538,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 				// the call outlives the message that asked for it: use the app's context
 				return svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
 					Allowed: r.Allowed, OnBehalf: r.OnBehalf}, func(req voice.Request, res voice.Result) {
+					if res.Status == "confirmed" && res.StartsAt != "" {
+						a.scheduleCallEvent(ctx, req, res)
+					}
 					d.dispatch(req.Owner, req.Owner, callNote(req, res))
 				})
 			})
@@ -637,6 +652,20 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 // handleGoogleCallback finishes a connect_email flow: exchanges the code for
 // tokens, seeds the mail-polling cursor so the person isn't flooded with old
 // mail, and tells them in chat that it worked.
+// handleICSFeed serves the built-in calendar's secret subscription link
+// (ZIZ_PUBLIC_URL/cal/<token>.ics). Unknown tokens 404 — no other auth here,
+// same trust model as any calendar subscription URL.
+func (a *app) handleICSFeed(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSuffix(r.PathValue("file"), ".ics")
+	handle, ok := a.calendar.ResolveToken(token)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	_, _ = w.Write([]byte(a.calendar.Feed(handle)))
+}
+
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
 	q := r.URL.Query()
 	if msg := q.Get("error"); msg != "" {
@@ -1003,6 +1032,30 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 	}, log)
 }
 
+// defaultCallEventDuration is used for bookings confirmed by phone, which
+// don't get an explicit duration the way calendar_add_event's "end" would.
+const defaultCallEventDuration = 90 * time.Minute
+
+// scheduleCallEvent puts a phone-confirmed booking on the calendar, same as
+// close_business_chat does for WhatsApp bookings (see agent/business.go).
+func (a *app) scheduleCallEvent(ctx context.Context, req voice.Request, res voice.Result) {
+	if a.calendar == nil {
+		return
+	}
+	start, err := time.ParseInLocation("2006-01-02 15:04", res.StartsAt, a.cfg.Location)
+	if err != nil {
+		a.log.Warn("calendar: parse call starts_at", "handle", req.Owner, "err", err)
+		return
+	}
+	notes := res.Summary
+	if res.People > 0 {
+		notes = fmt.Sprintf("%s (на %d человек)", notes, res.People)
+	}
+	if _, err := a.agent.ScheduleEvent(ctx, req.Owner, req.Business, res.Address, start, start.Add(defaultCallEventDuration), notes); err != nil {
+		a.log.Warn("calendar: auto add from call", "handle", req.Owner, "err", err)
+	}
+}
+
 // callNote tells the person's conversation how a call went.
 func callNote(req voice.Request, res voice.Result) string {
 	var b strings.Builder
@@ -1365,6 +1418,17 @@ func doctor(ctx context.Context, plugins []Channel) error {
 	} else {
 		fmt.Printf("✅ почта: Google OAuth настроен, callback %s, опрос каждые %s, подключено аккаунтов: %d\n",
 			cfg.PublicURL+"/oauth/google/callback", cfg.MailPoll, len(gsvc.Handles()))
+	}
+
+	if calSvc, err := calendar.NewService(cfg.DataDir, cfg.Location, nil, func(p string) string { return cfg.PublicURL + p }); err != nil {
+		ok("календарь", err)
+	} else {
+		ics := calSvc.PublicURL("/cal/<token>.ics")
+		if cfg.GoogleClientID == "" {
+			fmt.Printf("✅ календарь: встроенный Ziz (подписка %s); Google Calendar недоступен — нет ZIZ_GOOGLE_CLIENT_ID\n", ics)
+		} else {
+			fmt.Printf("✅ календарь: встроенный Ziz (подписка %s) + Google Calendar по подключению (connect_calendar)\n", ics)
+		}
 	}
 
 	if svc := newCalls(cfg, newLogger()); svc == nil {

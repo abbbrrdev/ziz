@@ -186,6 +186,35 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   `agent.Agent.Briefing` добавляет туда же 1–3 важных письма за ночь той же
   логикой. Включается у человека автоматически при подключении почты,
   выключается/включается фразой (`set_mail_notify`).
+- `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
+  Create/Update/Delete) с двумя реализациями за `calendar.Service.Provider(handle)`
+  (решает сам, какую отдать):
+  - Google Calendar (`GoogleClient`, REST v3 на calendars/primary) — доступен,
+    когда у handle уже есть скоуп `google.ScopeCalendarEvents` (тот же OAuth-клиент,
+    что почта в задаче 1, инкрементальный скоуп — свой ZIZ_GOOGLE_CLIENT_ID не нужен);
+  - встроенный календарь Ziz (`Store`, data/calendar.json, атомарная запись) — всегда
+    доступен, даже без Google. У каждого handle свой секретный ICS-токен
+    (`Store.Token`); подписка `ZIZ_PUBLIC_URL/cal/<token>.ics` отдаётся `app.handleICSFeed`
+    через `internal/web`, рендерит `calendar.BuildICS` (RFC 5545: VTIMEZONE на реальном
+    смещении `loc` — у Asia/Almaty нет перехода на лето с объединения часовых зон
+    Казахстана в 2024-м, поэтому один STANDARD-блок без RRULE; VALARM за `LeaveLead`
+    (30 мин) до начала; экранирование и перенос строк по 75 октетов, не разрывая UTF-8).
+  Заготовка под IMAP (mail.Provider-подобный интерфейс) не делалась — Provider уже
+  достаточно абстрактен для будущего третьего источника.
+  Инструменты агента (internal/agent/calendar.go): `connect_calendar` (отдаёт обе
+  ссылки — `ics_url` всегда, `google_connect_url` если Google настроен на сервере),
+  `calendar_list`, `calendar_free_slots` (окна дня без учёта пробок), `calendar_add_event`
+  (при пересечении с другим событием НЕ создаёт, возвращает `conflict` — модель должна
+  переспросить человека и повторить с `force:true`), `calendar_update_event`,
+  `calendar_delete_event` (ТОЛЬКО после подтверждения — как `email_send_draft`).
+  `Agent.ScheduleEvent` — общая точка для автодобавления: создаёт событие в активном
+  провайдере и, если есть адрес, напоминание «пора выезжать» за `calendar.LeaveLead`
+  тем же механизмом, что `set_reminder` (отдельного планировщика не потребовалось).
+  Вызывается из `close_business_chat` (internal/agent/business.go, поля `starts_at`/
+  `address`/`duration_minutes`/`people` — структурированный итог брони) и из
+  `app.scheduleCallEvent` после звонка (`voice.Result.StartsAt/Address/People`,
+  заполняет голосовая модель через расширенный `finish_call`). `agent.Agent.Briefing`
+  добавляет события дня той же логикой, что почта.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.
 - `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер),
   launchd plist (Mac), скрипты для отдельного macOS-пользователя.
@@ -363,9 +392,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   голосовые звонки через Zadarma + OpenAI Realtime (оба в тестовом режиме),
   почта (Gmail): подключение через OAuth, поиск и чтение писем, ответ только
   после подтверждения в чате, фоновые уведомления о важных письмах и их же в
-  утреннем брифинге (тестовый режим ответов — на `ZIZ_MAIL_TEST_TO`). Нужен
-  публичный HTTPS-адрес (`ZIZ_PUBLIC_URL`) для OAuth-callback — минимальный
-  `internal/web` под это сделан, полноценная задача 0 (туннель, generic
+  утреннем брифинге (тестовый режим ответов — на `ZIZ_MAIL_TEST_TO`); календарь —
+  Google Calendar (тот же OAuth, доп. скоуп) или встроенный Ziz с .ics-подпиской,
+  свободные окна перед тем как предлагать время, подтверждённые брони (WhatsApp и
+  звонки) сами попадают в календарь с напоминанием «пора выезжать». Нужен
+  публичный HTTPS-адрес (`ZIZ_PUBLIC_URL`) для OAuth-callback и .ics-ссылок —
+  минимальный `internal/web` под это сделан, полноценная задача 0 (туннель, generic
   одноразовые ссылки) — нет.
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).

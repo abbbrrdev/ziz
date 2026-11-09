@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/kino"
@@ -66,6 +67,8 @@ type Agent struct {
 	mail       *mail.Client
 	mailMode   string // cfg.Outreach (off|test|live): test mode redirects replies to strangers
 	mailTestTo string // ZIZ_MAIL_TEST_TO: where those replies go while mailMode == test
+
+	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -109,10 +112,14 @@ func (a *Agent) SetMail(g *google.Service, m *mail.Client, mode, testTo string) 
 	a.google, a.mail, a.mailMode, a.mailTestTo = g, m, mode, testTo
 }
 
+// SetCalendar enables the calendar tools and the booking hooks (outreach,
+// voice) that put confirmed reservations straight into it.
+func (a *Agent) SetCalendar(c *calendar.Service) { a.calendar = c }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -246,6 +253,9 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 	if a.google != nil && a.mail != nil && a.google.Connected(handle) {
 		facts = append(facts, a.mailBriefingFacts(ctx, handle)...)
 	}
+	if a.calendar != nil {
+		facts = append(facts, a.calendarBriefingFacts(ctx, handle, now)...)
+	}
 	if len(facts) == 0 {
 		return "", errors.New("briefing: no data available (weather, rates and reminders all failed)")
 	}
@@ -298,6 +308,52 @@ func (a *Agent) mailBriefingFacts(ctx context.Context, handle string) []string {
 		facts = append(facts, fmt.Sprintf("Письмо от %s: «%s» — %s.", m.From, m.Subject, reason))
 	}
 	return facts
+}
+
+// ScheduleEvent creates a calendar event for handle (their Google Calendar
+// if connected and granted, otherwise Ziz's built-in one) and, when address
+// is given, a "time to leave" reminder calendar.LeaveLead before it starts —
+// the same reminder mechanism as set_reminder, so it needs no scheduler of
+// its own. Used by calendar_add_event and the outreach/voice booking hooks.
+func (a *Agent) ScheduleEvent(ctx context.Context, handle, title, address string, start, end time.Time, notes string) (calendar.Event, error) {
+	if a.calendar == nil {
+		return calendar.Event{}, errNoCalendar
+	}
+	provider, _ := a.calendar.Provider(handle)
+	e, err := provider.Create(ctx, calendar.Event{Title: title, Location: address, Start: start, End: end, Notes: notes})
+	if err != nil {
+		return calendar.Event{}, err
+	}
+	if address != "" {
+		leaveAt := start.Add(-calendar.LeaveLead)
+		if leaveAt.After(a.now()) {
+			text := fmt.Sprintf("Пора выезжать — %s в %s, адрес %s", title, start.In(a.loc).Format("15:04"), address)
+			if _, err := a.store.AddReminder(handle, leaveAt, text); err != nil {
+				a.log.Warn("calendar: leave reminder", "handle", handle, "err", err)
+			}
+		}
+	}
+	return e, nil
+}
+
+// calendarBriefingFacts lists today's events (Google Calendar or the
+// built-in one, whichever handle actually uses) for the morning briefing.
+func (a *Agent) calendarBriefingFacts(ctx context.Context, handle string, now time.Time) []string {
+	provider, _ := a.calendar.Provider(handle)
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	events, err := provider.List(ctx, dayStart, dayStart.AddDate(0, 0, 1))
+	if err != nil {
+		a.log.Warn("briefing: calendar", "handle", handle, "err", err)
+		return nil
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	lines := make([]string, len(events))
+	for i, e := range events {
+		lines[i] = e.Start.In(a.loc).Format("15:04") + " — " + e.Title
+	}
+	return []string{"События на сегодня:\n" + strings.Join(lines, "\n")}
 }
 
 // JudgeEmail makes one short, cheap model call deciding whether a message

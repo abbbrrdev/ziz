@@ -114,7 +114,9 @@ func writeHTML(w http.ResponseWriter, status int, title, body string) {
 
 // WriteHTML renders a one-off page for routes registered elsewhere (e.g. the
 // Google OAuth callback), using the same minimal styling as the built-in pages.
-func WriteHTML(w http.ResponseWriter, status int, title, body string) { writeHTML(w, status, title, body) }
+func WriteHTML(w http.ResponseWriter, status int, title, body string) {
+	writeHTML(w, status, title, body)
+}
 
 func homePage(w http.ResponseWriter, _ *http.Request) {
 	writeHTML(w, http.StatusOK, "Ziz", "<p>Ziz — персональный ИИ-помощник в Telegram и WhatsApp.</p><p><a href=\"/privacy\">Политика конфиденциальности</a></p>")

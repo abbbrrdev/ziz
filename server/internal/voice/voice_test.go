@@ -247,7 +247,8 @@ func fakeRealtime(t *testing.T) *httptest.Server {
 				write(map[string]any{"type": "response.output_audio.delta", "delta": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("Z", 480)))})
 				write(map[string]any{"type": "response.output_audio_transcript.done", "transcript": "Здравствуйте! Это Ziz…"})
 				write(map[string]any{"type": "response.function_call_arguments.done", "name": "finish_call", "call_id": "c1",
-					"arguments": `{"status":"confirmed","summary":"Столик на 4 сегодня в 19:00 на имя Рауан"}`})
+					"arguments": `{"status":"confirmed","summary":"Столик на 4 сегодня в 19:00 на имя Рауан",` +
+						`"starts_at":"2026-11-13 19:00","address":"ул. Кунаева, 10","people":4}`})
 			}
 		}
 	}))
@@ -306,6 +307,9 @@ func TestCallEndToEnd(t *testing.T) {
 	if res.Status != "confirmed" || !strings.Contains(res.Summary, "19:00") || len(res.Transcript) != 2 ||
 		res.Transcript[0].Who != "them" || res.Transcript[1].Who != "ziz" {
 		t.Fatalf("result = %+v", res)
+	}
+	if res.StartsAt != "2026-11-13 19:00" || res.Address != "ул. Кунаева, 10" || res.People != 4 {
+		t.Fatalf("structured booking fields = %+v", res)
 	}
 	time.Sleep(100 * time.Millisecond)
 	saw := pbx.saw()

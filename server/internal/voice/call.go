@@ -47,6 +47,9 @@ type Line struct {
 type Result struct {
 	Status     string        `json:"status"` // confirmed | declined | needs_decision | no_answer | failed
 	Summary    string        `json:"summary"`
+	StartsAt   string        `json:"starts_at,omitempty"` // "YYYY-MM-DD HH:MM" local time, set when status is confirmed and a specific time was agreed
+	Address    string        `json:"address,omitempty"`   // the business's address, if mentioned or already known
+	People     int           `json:"people,omitempty"`    // party size, if relevant
 	Transcript []Line        `json:"transcript,omitempty"`
 	Duration   time.Duration `json:"-"`
 	Target     string        `json:"-"` // number actually dialled
@@ -374,9 +377,14 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 					_ = rt.ToolResult(e.CallID, `{"error":"unknown tool"}`, false)
 					continue
 				}
-				var p struct{ Status, Summary string }
+				var p struct {
+					Status, Summary, Address string
+					StartsAt                 string `json:"starts_at"`
+					People                   int
+				}
 				_ = json.Unmarshal([]byte(e.Arguments), &p)
 				res.Status, res.Summary = p.Status, strings.TrimSpace(p.Summary)
+				res.StartsAt, res.Address, res.People = strings.TrimSpace(p.StartsAt), strings.TrimSpace(p.Address), p.People
 				_ = rt.ToolResult(e.CallID, `{"ok":true}`, false)
 				hangupAt = time.After(300 * time.Millisecond)
 			case "error":
@@ -400,6 +408,10 @@ var finishTool = map[string]any{
 		"properties": map[string]any{
 			"status":  map[string]any{"type": "string", "enum": []string{"confirmed", "declined", "needs_decision", "no_answer"}},
 			"summary": map[string]any{"type": "string", "description": "итог для клиента одной-двумя фразами: что договорились, на какое время и имя, условия"},
+			"starts_at": map[string]any{"type": "string",
+				"description": "только если status=confirmed и договорились о конкретном времени: «YYYY-MM-DD HH:MM» по местному времени — для записи в календарь клиента"},
+			"address": map[string]any{"type": "string", "description": "адрес заведения, если прозвучал или уже известен — для записи в календарь"},
+			"people":  map[string]any{"type": "integer", "description": "сколько человек, если имеет значение (столик, запись)"},
 		},
 		"required": []string{"status", "summary"},
 	},
@@ -428,8 +440,10 @@ func instructions(r Request, now time.Time) string {
 - Не соглашайся на то, чего нет в цели и в «можно согласиться»: другое время, депозит, предоплату, особые условия. Скажи: «Я уточню у клиента и мы вам перезвоним или напишем», запиши, что предложили.
 - Никогда не называй данных карт и не обещай оплату.
 - Повтори итог перед прощанием: «Итак, столик на 4 человека сегодня в 19:00 на имя Рауан, верно?»
-- Попрощайся и сразу вызови finish_call. Если попал на автоответчик или голосовое меню без живого человека — вызови finish_call со статусом no_answer, ничего не наговаривая.`,
-		r.Business, who, now.Format("Monday 02.01.2006 15:04"), r.Purpose, allowed, who)
+- Попрощайся и сразу вызови finish_call. Если подтвердили конкретное время — передай его в starts_at (YYYY-MM-DD HH:MM по местному
+  времени, сегодня — %s) и адрес заведения в address, если он прозвучал или уже известен: это попадёт в календарь клиента.
+  Если попал на автоответчик или голосовое меню без живого человека — вызови finish_call со статусом no_answer, ничего не наговаривая.`,
+		r.Business, who, now.Format("Monday 02.01.2006 15:04"), r.Purpose, allowed, who, now.Format(time.DateOnly))
 }
 
 // CheckSIP registers with the provider and unregisters (for `ziz doctor`).

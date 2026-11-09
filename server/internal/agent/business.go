@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/outreach"
@@ -140,15 +142,28 @@ func businessTools() []tool {
 		},
 		{
 			def: claude.Tool{
-				Name:        "close_business_chat",
-				Description: "Закрыть переписку с заведением, когда всё решено: confirmed — бронь/запись подтверждена, declined — отказали, cancelled — человек передумал.",
+				Name: "close_business_chat",
+				Description: "Закрыть переписку с заведением, когда всё решено: confirmed — бронь/запись подтверждена, declined — отказали, " +
+					"cancelled — человек передумал. Если confirmed и договорились о конкретном времени — передай starts_at и address " +
+					"(если есть): событие само попадёт в календарь человека, а с адресом — ещё и напоминание «пора выезжать» за 30 минут.",
 				InputSchema: schema(`{"type":"object","required":["chat_id","status","summary"],"properties":{
 					"chat_id":{"type":"string"},
 					"status":{"type":"string","enum":["confirmed","declined","cancelled"]},
-					"summary":{"type":"string","description":"итог: «Хинкальная, сегодня 19:30, 4 человека, на имя Рауан»"}}}`),
+					"summary":{"type":"string","description":"итог: «Хинкальная, сегодня 19:30, 4 человека, на имя Рауан»"},
+					"starts_at":{"type":"string","description":"если confirmed и время известно: YYYY-MM-DD HH:MM"},
+					"address":{"type":"string","description":"адрес заведения, если есть"},
+					"duration_minutes":{"type":"integer","description":"на сколько, по умолчанию 120"},
+					"people":{"type":"integer"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-				var p struct{ ChatID, Status, Summary string }
+				var p struct {
+					ChatID          string `json:"chat_id"`
+					Status, Summary string
+					StartsAt        string `json:"starts_at"`
+					Address         string
+					DurationMinutes int `json:"duration_minutes"`
+					People          int
+				}
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
 				}
@@ -159,7 +174,25 @@ func businessTools() []tool {
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"closed": t.ID, "status": t.Status}, nil
+				res := map[string]any{"closed": t.ID, "status": t.Status}
+				if p.Status == "confirmed" && p.StartsAt != "" && a.calendar != nil {
+					start, err := time.ParseInLocation("2006-01-02 15:04", p.StartsAt, a.loc)
+					if err != nil {
+						res["calendar_warning"] = "не смог разобрать starts_at (" + err.Error() + "), календарь не тронут"
+					} else {
+						notes := p.Summary
+						if p.People > 0 {
+							notes = fmt.Sprintf("%s (на %d человек)", notes, p.People)
+						}
+						dur := time.Duration(cmp.Or(p.DurationMinutes, 120)) * time.Minute
+						if _, err := a.ScheduleEvent(ctx, tc.handle, t.Business, p.Address, start, start.Add(dur), notes); err != nil {
+							res["calendar_warning"] = "не получилось добавить в календарь: " + err.Error()
+						} else {
+							res["calendar_added"] = true
+						}
+					}
+				}
+				return res, nil
 			},
 		},
 	}
