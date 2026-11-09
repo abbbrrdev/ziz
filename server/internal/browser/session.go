@@ -45,6 +45,12 @@ type cdpResponse struct {
 	} `json:"error"`
 }
 
+type PaymentBlockedError struct{ Risk PaymentRisk }
+
+func (e *PaymentBlockedError) Error() string {
+	return "остановился перед страницей оплаты: " + e.Risk.Reason + "; ничего не нажимал и не вводил"
+}
+
 // Start launches one Chromium process with a persistent profile scoped to owner.
 func Start(ctx context.Context, binary, dataDir, owner string) (*Session, error) {
 	if binary == "" {
@@ -240,6 +246,16 @@ func (s *Session) Screenshot(ctx context.Context) ([]byte, error) {
 func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error) {
 	if j.Kind == "screenshot" || j.Kind == "step" {
 		for _, a := range j.Actions {
+			if a.Type != "screenshot" && a.Type != "wait" {
+				pageURL, urlErr := s.URL(ctx)
+				pageHTML, htmlErr := s.HTML(ctx)
+				if urlErr != nil || htmlErr != nil {
+					return desktop.Result{}, fmt.Errorf("browser: payment preflight failed: %w", errors.Join(urlErr, htmlErr))
+				}
+				if risk := DetectPayment(pageURL, pageHTML); risk.Blocked {
+					return desktop.Result{}, &PaymentBlockedError{Risk: risk}
+				}
+			}
 			if err := s.action(ctx, a); err != nil {
 				return desktop.Result{}, err
 			}
