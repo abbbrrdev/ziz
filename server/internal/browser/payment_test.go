@@ -31,6 +31,36 @@ func TestDetectPaymentFixtures(t *testing.T) {
 	}
 }
 
+func TestDetectPaymentGatewaysFramesAndVisibleText(t *testing.T) {
+	for _, frame := range []string{
+		"https://epay.homebank.kz/pay", "https://pay.jusan.kz/checkout", "https://api.tiptoppay.kz/pay",
+		"https://wooppay.com/payment", "https://pay.forte.kz/checkout", "https://epay.bcc.kz/pay",
+		"https://kassa24.kz/payment", "https://onevision.kz/checkout",
+	} {
+		if got := DetectPaymentPage("https://cinema.example/order", []string{frame}, "", ""); !got.Blocked || got.PaymentURL != frame {
+			t.Fatalf("payment frame %q = %+v", frame, got)
+		}
+	}
+	if got := DetectPaymentPage("https://cinema.example/order", nil, "Введите номер карты и срок действия", ""); !got.Blocked {
+		t.Fatal("visible payment text not detected")
+	}
+	if got := DetectPaymentPage("https://cinema.example/order", []string{"https://merchant.example/checkout"}, "", ""); !got.Blocked {
+		t.Fatal("cross-origin checkout frame URL not detected")
+	}
+}
+
+func TestFrameTreeIncludesNestedCrossOriginURLs(t *testing.T) {
+	var root frameTree
+	root.Frame.URL = "https://cinema.example/order"
+	var child frameTree
+	child.Frame.URL = "https://checkout.stripe.com/frame"
+	root.ChildFrames = []frameTree{child}
+	urls := root.urls()
+	if got := DetectPaymentPage(urls[0], urls[1:], "", ""); !got.Blocked || got.PaymentURL != child.Frame.URL {
+		t.Fatalf("nested frame URL was not checked: %+v", got)
+	}
+}
+
 func TestDetectHumanInput(t *testing.T) {
 	if got := DetectHumanInput(`<input type="password" autocomplete="current-password">`); got == "" {
 		t.Fatal("password field not detected")

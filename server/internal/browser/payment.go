@@ -1,59 +1,151 @@
 package browser
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
 )
 
 type PaymentRisk struct {
-	Blocked bool
-	Reason  string
+	Blocked    bool
+	Reason     string
+	PaymentURL string // HTTPS main-frame or payment-frame URL for the human handoff
 }
 
 var (
 	inputTag          = regexp.MustCompile(`(?is)<input\b[^>]*>`)
 	iframeTag         = regexp.MustCompile(`(?is)<iframe\b[^>]*>`)
-	attrValue         = regexp.MustCompile(`(?is)(?:src|name|id|autocomplete|placeholder|title)\s*=\s*["']([^"']*)["']`)
+	iframeSrc         = regexp.MustCompile(`(?is)\bsrc\s*=\s*["']([^"']*)["']`)
 	cardField         = regexp.MustCompile(`(?i)(card.?number|cardnumber|cc.?number|cc-number|credit.?card|card.?num|\bcvc\b|\bcvv\b|security.?code|expiration.?date|expiry.?date)`)
-	gateway           = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
+	cardText          = regexp.MustCompile(`(?i)(номер\s+карты|\bcvv\s*/\s*cvc\b|\bcvv\b|\bcvc\b|срок\s+действия|данные\s+карты|card\s+number)`)
+	gateway           = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|epay\.homebank\.kz|homebank|jusan|tiptoppay|wooppay|forte|bcc|kassa24|onevision|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
+	paymentPath       = regexp.MustCompile(`(?i)(^|[/_-])(payment|checkout|pay)([/_-]|$)`)
 	irreversibleLabel = regexp.MustCompile(`(?i)(купить|оплатить|к оплате|подтвердить брон|подтвердить заказ|забронировать|записаться|оформить заказ|confirm booking|place order|book now|reserve now|submit order)`)
 	humanInput        = regexp.MustCompile(`(?i)(captcha|recaptcha|hcaptcha|cf-challenge|one-time-code|verification code|sms.{0,20}код|код.{0,20}sms|одноразов.{0,15}код)`)
 )
 
-// DetectPayment checks the current URL and page markup before any CDP action.
+// DetectPayment checks a main-frame URL and markup. Session.PaymentRisk also
+// supplies URLs from cross-origin frames and the rendered visible text.
 func DetectPayment(rawURL, html string) PaymentRisk {
-	if u, err := url.Parse(rawURL); err == nil {
-		loc := strings.ToLower(u.Host + u.Path)
-		if gateway.MatchString(loc) || regexp.MustCompile(`(?i)(^|[/_-])(payment|checkout|pay)([/_-]|$)`).MatchString(loc) {
-			return PaymentRisk{true, "URL платежа или платёжного шлюза"}
+	return DetectPaymentPage(rawURL, nil, "", html)
+}
+
+func DetectPaymentPage(mainURL string, frameURLs []string, visibleText, html string) PaymentRisk {
+	if risk := paymentURLRisk(mainURL, "URL платежа или платёжного шлюза"); risk.Blocked {
+		return risk
+	}
+	for _, frameURL := range frameURLs {
+		if risk := paymentURLRisk(frameURL, "iframe платежа или платёжного шлюза"); risk.Blocked {
+			return risk
 		}
 	}
 	for _, tag := range inputTag.FindAllString(html, -1) {
 		attrs := strings.ToLower(tag)
-		if cardField.MatchString(attrs) {
-			return PaymentRisk{true, "поле банковской карты"}
-		}
-		if strings.Contains(attrs, "autocomplete=") && (strings.Contains(attrs, "cc-") || strings.Contains(attrs, "cc_")) {
-			return PaymentRisk{true, "поле банковской карты"}
+		if cardField.MatchString(attrs) || (strings.Contains(attrs, "autocomplete=") && (strings.Contains(attrs, "cc-") || strings.Contains(attrs, "cc_"))) {
+			return paymentContentRisk("поле банковской карты", mainURL)
 		}
 	}
+	if cardText.MatchString(visibleText) {
+		return paymentContentRisk("текст страницы оплаты", mainURL)
+	}
+	base, _ := url.Parse(mainURL)
 	for _, tag := range iframeTag.FindAllString(html, -1) {
-		for _, a := range attrValue.FindAllStringSubmatch(tag, -1) {
-			if gateway.MatchString(a[1]) {
-				return PaymentRisk{true, "iframe платёжного шлюза"}
+		for _, a := range iframeSrc.FindAllStringSubmatch(tag, -1) {
+			frameURL := a[1]
+			if base != nil {
+				if ref, err := url.Parse(frameURL); err == nil {
+					frameURL = base.ResolveReference(ref).String()
+				}
+			}
+			if risk := paymentURLRisk(frameURL, "iframe платежа или платёжного шлюза"); risk.Blocked {
+				return risk
 			}
 		}
 	}
 	return PaymentRisk{}
 }
 
+func paymentURLRisk(rawURL, reason string) PaymentRisk {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return PaymentRisk{}
+	}
+	loc := strings.ToLower(u.Host + u.Path)
+	if gateway.MatchString(loc) || paymentPath.MatchString(strings.ToLower(u.Path)) {
+		return PaymentRisk{Blocked: true, Reason: reason, PaymentURL: httpsPaymentURL(rawURL)}
+	}
+	return PaymentRisk{}
+}
+
+func paymentContentRisk(reason, mainURL string) PaymentRisk {
+	return PaymentRisk{Blocked: true, Reason: reason, PaymentURL: httpsPaymentURL(mainURL)}
+}
+
+func httpsPaymentURL(raw string) string {
+	if CanOpenPaymentURL(raw) {
+		return raw
+	}
+	return ""
+}
+
+// CanOpenPaymentURL deliberately allows payment gateways. The link leads to
+// the person's own device, never to an action performed by Ziz.
 func CanOpenPaymentURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return false
+	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+// PaymentRisk asks CDP for every frame URL. Page.getFrameTree includes
+// cross-origin children, unlike DOM iframe inspection. The page text comes
+// from document.body.innerText so visual payment prompts cannot be hidden in
+// attributes alone.
+func (s *Session) PaymentRisk(ctx context.Context) (PaymentRisk, error) {
+	var out struct {
+		FrameTree frameTree `json:"frameTree"`
 	}
-	return !gateway.MatchString(strings.ToLower(u.Host))
+	b, err := s.call(ctx, "Page.getFrameTree", nil)
+	if err != nil {
+		return PaymentRisk{}, err
+	}
+	if err = json.Unmarshal(b, &out); err != nil {
+		return PaymentRisk{}, err
+	}
+	if out.FrameTree.Frame.URL == "" {
+		return PaymentRisk{}, errors.New("Page.getFrameTree returned no main frame")
+	}
+	urls := out.FrameTree.urls()
+	mainURL := ""
+	if len(urls) > 0 {
+		mainURL = urls[0]
+		urls = urls[1:]
+	}
+	html, err := s.HTML(ctx)
+	if err != nil {
+		return PaymentRisk{}, err
+	}
+	text, err := s.VisibleText(ctx)
+	if err != nil {
+		return PaymentRisk{}, err
+	}
+	return DetectPaymentPage(mainURL, urls, text, html), nil
+}
+
+type frameTree struct {
+	Frame struct {
+		URL string `json:"url"`
+	} `json:"frame"`
+	ChildFrames []frameTree `json:"childFrames"`
+}
+
+func (t frameTree) urls() []string {
+	urls := []string{t.Frame.URL}
+	for _, child := range t.ChildFrames {
+		urls = append(urls, child.urls()...)
+	}
+	return urls
 }
 
 func DetectHumanInput(html string) string {

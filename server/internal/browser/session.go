@@ -257,6 +257,18 @@ func (s *Session) HTML(ctx context.Context) (string, error) {
 	}
 	return out.Result.Value, err
 }
+func (s *Session) VisibleText(ctx context.Context) (string, error) {
+	var out struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	b, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": "document.body ? document.body.innerText : ''", "returnByValue": true})
+	if err == nil {
+		err = json.Unmarshal(b, &out)
+	}
+	return out.Result.Value, err
+}
 func (s *Session) Screenshot(ctx context.Context) ([]byte, error) {
 	b, err := s.call(ctx, "Page.captureScreenshot", map[string]any{"format": "png", "captureBeyondViewport": false})
 	if err != nil {
@@ -283,12 +295,11 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 	if j.Kind == "screenshot" || j.Kind == "step" {
 		for _, a := range j.Actions {
 			if a.Type != "screenshot" && a.Type != "wait" {
-				pageURL, urlErr := s.URL(ctx)
-				pageHTML, htmlErr := s.HTML(ctx)
-				if urlErr != nil || htmlErr != nil {
-					return desktop.Result{}, fmt.Errorf("browser: payment preflight failed: %w", errors.Join(urlErr, htmlErr))
+				risk, err := s.PaymentRisk(ctx)
+				if err != nil {
+					return desktop.Result{}, fmt.Errorf("browser: payment preflight failed: %w", err)
 				}
-				if risk := DetectPayment(pageURL, pageHTML); risk.Blocked {
+				if risk.Blocked {
 					return desktop.Result{}, &PaymentBlockedError{Risk: risk}
 				}
 			}
