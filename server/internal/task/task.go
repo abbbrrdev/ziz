@@ -35,6 +35,13 @@ const (
 	LinkBrowser  = "browser" // task 4 (cloud browser), not wired yet
 	LinkReminder = "reminder"
 	LinkTicket   = "ticket" // task 11 (billing), not wired yet
+
+	// KindFollowup marks a lightweight, quietly-tracked intent (docs/tasks/03-proactive.md) —
+	// "on the weekend I want to go to the movies" — as opposed to the zero-value
+	// "deal" kind (task_create): something substantial with a plan, worth
+	// mentioning in the "active tasks" prompt block. Followups are invisible
+	// there; see Active/List below.
+	KindFollowup = "followup"
 )
 
 // Terminal reports whether a status means the task no longer moves on its own.
@@ -62,6 +69,7 @@ type Task struct {
 	Owner   string `json:"owner"` // chat handle
 	Goal    string `json:"goal"`
 	Status  string `json:"status"`
+	Kind    string `json:"kind,omitempty"` // "" (a deal, task_create) | KindFollowup
 	Plan    []Step `json:"plan,omitempty"`
 	Notes   []Note `json:"notes,omitempty"`
 	Waiting string `json:"waiting,omitempty"` // what we're waiting on, in plain words; "" = waiting on nothing
@@ -71,9 +79,19 @@ type Task struct {
 	Deadline         time.Time `json:"deadline,omitempty"`
 	DeadlineNotified bool      `json:"deadline_notified,omitempty"` // the overdue nudge fires once, not every tick
 
+	// Attempts/MaxAttempts back off a followup that had nothing to say yet
+	// instead of checking again right away — see app.tickFollowup. Deals
+	// (Kind == "") manage their own NextCheck via task_update instead.
+	Attempts    int `json:"attempts,omitempty"`
+	MaxAttempts int `json:"max_attempts,omitempty"`
+
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
+
+// IsFollowup reports whether this is a lightweight tracked intent rather
+// than a substantial deal.
+func (t Task) IsFollowup() bool { return t.Kind == KindFollowup }
 
 // Store keeps every person's tasks in data/tasks.json, atomic-write like
 // internal/outreach and internal/calendar.
@@ -114,7 +132,7 @@ func (s *Store) save() error {
 	return os.Rename(tmp, s.path)
 }
 
-// Create starts a new active task for owner.
+// Create starts a new active deal for owner.
 func (s *Store) Create(owner, goal string, plan []Step, deadline time.Time) (Task, error) {
 	if owner == "" || goal == "" {
 		return Task{}, errors.New("owner and goal are required")
@@ -123,6 +141,25 @@ func (s *Store) Create(owner, goal string, plan []Step, deadline time.Time) (Tas
 	defer s.mu.Unlock()
 	now := s.now()
 	t := &Task{ID: newID(), Owner: owner, Goal: goal, Status: StatusActive, Plan: plan, Deadline: deadline, Created: now, Updated: now}
+	s.tasks = append(s.tasks, t)
+	return *t, s.save()
+}
+
+// CreateFollowup starts a lightweight tracked intent: no plan, just
+// something to check on at checkAt. why (optional) becomes its first note —
+// context for Ziz's own future self, never shown to the person up front.
+func (s *Store) CreateFollowup(owner, what, why string, checkAt time.Time, maxAttempts int) (Task, error) {
+	if owner == "" || what == "" {
+		return Task{}, errors.New("owner and what are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t := &Task{ID: newID(), Owner: owner, Goal: what, Status: StatusActive, Kind: KindFollowup,
+		NextCheck: checkAt, MaxAttempts: maxAttempts, Created: now, Updated: now}
+	if why != "" {
+		t.Notes = append(t.Notes, Note{At: now, Text: why})
+	}
 	s.tasks = append(s.tasks, t)
 	return *t, s.save()
 }
@@ -140,13 +177,20 @@ func (s *Store) Get(id string) (Task, error) {
 	return *t, nil
 }
 
-// List returns owner's tasks, most recently updated first.
-func (s *Store) List(owner string) []Task {
+// List returns owner's deals (not followups — see ListFollowups), most
+// recently updated first.
+func (s *Store) List(owner string) []Task { return s.listByKind(owner, "") }
+
+// ListFollowups returns owner's tracked intents (any status), most recently
+// updated first — Ziz's own introspection, not really a person-facing list.
+func (s *Store) ListFollowups(owner string) []Task { return s.listByKind(owner, KindFollowup) }
+
+func (s *Store) listByKind(owner, kind string) []Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Task
 	for _, t := range s.tasks {
-		if t.Owner == owner {
+		if t.Owner == owner && t.Kind == kind {
 			out = append(out, *t)
 		}
 	}
@@ -154,8 +198,9 @@ func (s *Store) List(owner string) []Task {
 	return out
 }
 
-// Active returns owner's non-terminal tasks, most recently updated first,
+// Active returns owner's non-terminal deals, most recently updated first,
 // capped at limit — for the system prompt's compact "active tasks" block.
+// Followups stay invisible there; they're meant to be quiet (docs/tasks/03-proactive.md).
 func (s *Store) Active(owner string, limit int) []Task {
 	all := s.List(owner)
 	out := make([]Task, 0, min(limit, len(all)))

@@ -36,7 +36,7 @@ func (l *taskScriptedLLM) Create(_ context.Context, r claude.Request) (*claude.R
 	l.mu.Unlock()
 	text := r.Messages[len(r.Messages)-1].Content[0].Text
 	reply := l.chatReply
-	if strings.Contains(text, "[Дело #") {
+	if strings.Contains(text, "[Дело #") || strings.Contains(text, "[Проверка:") {
 		reply = l.advanceTo
 	}
 	return &claude.Response{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: reply}}}, nil
@@ -56,7 +56,7 @@ func newTaskTestApp(t *testing.T, llm agent.LLM) (*app, *agent.Agent, *task.Stor
 		t.Fatal(err)
 	}
 	ag.SetTasks(tasks)
-	a := &app{cfg: &config.Config{Location: loc, AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, tasks: tasks}
+	a := &app{cfg: &config.Config{Location: loc, AllowedHandles: map[string]bool{}, ProactiveMaxDay: 3}, log: log, store: st, agent: ag, tasks: tasks}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

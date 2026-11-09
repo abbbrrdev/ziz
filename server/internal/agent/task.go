@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -112,6 +113,82 @@ func taskTools() []tool {
 				return map[string]any{"done": t.ID}, nil
 			},
 		},
+		{
+			def: claude.Tool{
+				Name: "track_followup",
+				Description: "Тихо запомнить намерение без конкретного действия прямо сейчас («надо записаться к стоматологу», " +
+					"«на выходных хочу в кино», «напомни потом ответить Аскару») и вернуться к нему самому в подходящий момент. " +
+					"НЕ сообщай человеку, что завёл напоминание себе — просто продолжай разговор как обычно; Ziz сам заговорит об этом позже.",
+				InputSchema: schema(`{"type":"object","required":["what","check_at"],"properties":{
+					"what":{"type":"string","description":"что проверить/вспомнить, короткой фразой"},
+					"why":{"type":"string","description":"контекст из разговора — поможет тебе самому вспомнить, зачем это"},
+					"check_at":{"type":"string","description":"когда вернуться к этому в следующий раз: YYYY-MM-DD HH:MM по местному времени"},
+					"max_attempts":{"type":"integer","description":"сколько раз пробовать, если в прошлый раз решишь промолчать; по умолчанию 2"}}}`),
+			},
+			run: runTrackFollowup,
+		},
+		{
+			def: claude.Tool{
+				Name:        "list_followups",
+				Description: "Список того, что ты тихо держишь в уме для этого человека (track_followup) — для собственной памяти, не для пересказа человеку.",
+				InputSchema: schema(`{"type":"object","properties":{}}`),
+			},
+			run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+				if a.tasks == nil {
+					return nil, errNoTasks
+				}
+				return a.tasks.ListFollowups(tc.handle), nil
+			},
+		},
+		{
+			def: claude.Tool{
+				Name:        "close_followup",
+				Description: "Закрыть напоминание себе: done — уже сказал человеку или сделал, dropped — больше не актуально.",
+				InputSchema: schema(`{"type":"object","required":["id","status"],"properties":{
+					"id":{"type":"string"},"status":{"type":"string","enum":["done","dropped"]}}}`),
+			},
+			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ ID, Status string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if _, err := ownedTask(a, tc.handle, p.ID); err != nil {
+					return nil, err
+				}
+				var t task.Task
+				var err error
+				if p.Status == "done" {
+					t, err = a.tasks.Done(p.ID, "")
+				} else {
+					t, err = a.tasks.Cancel(p.ID, "")
+				}
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"closed": t.ID, "status": t.Status}, nil
+			},
+		},
+		{
+			def: claude.Tool{
+				Name: "set_proactive",
+				Description: "Включить/выключить, можешь ли ты сам писать первым (напоминания, чек-ины, напоминания себе). " +
+					"Вызывай по явной просьбе: «не пиши мне первым» → off, «можешь писать» → on.",
+				InputSchema: schema(`{"type":"object","required":["on"],"properties":{"on":{"type":"boolean"}}}`),
+			},
+			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ On bool }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if err := a.store.SetProactive(tc.handle, p.On); err != nil {
+					return nil, err
+				}
+				if p.On {
+					return "теперь могу писать первым", nil
+				}
+				return "больше не буду писать первым", nil
+			},
+		},
 	}
 }
 
@@ -162,6 +239,35 @@ func runTaskCreate(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 	}
 	return map[string]any{"id": t.ID, "task": t,
 		"note": "продолжай делать первые шаги в этом же сообщении, передавай им task_id=" + t.ID + ", чтобы они привязались к делу"}, nil
+}
+
+const defaultFollowupMaxAttempts = 2
+
+func runTrackFollowup(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct {
+		What, Why   string
+		CheckAt     string `json:"check_at"`
+		MaxAttempts int    `json:"max_attempts"`
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if a.tasks == nil {
+		return nil, errNoTasks
+	}
+	if strings.TrimSpace(p.What) == "" {
+		return nil, errors.New("what is empty")
+	}
+	checkAt, err := time.ParseInLocation("2006-01-02 15:04", p.CheckAt, a.loc)
+	if err != nil {
+		return nil, fmt.Errorf("check_at must be YYYY-MM-DD HH:MM: %w", err)
+	}
+	f, err := a.tasks.CreateFollowup(tc.handle, strings.TrimSpace(p.What), strings.TrimSpace(p.Why), checkAt,
+		cmp.Or(p.MaxAttempts, defaultFollowupMaxAttempts))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": f.ID}, nil
 }
 
 func runTaskUpdate(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -281,6 +387,22 @@ func (a *Agent) tasksLine(handle string) string {
 	return b.String()
 }
 
+// advanceNote builds Advance's internal system note — the "Wake" of
+// docs/tasks/03-proactive.md for followups (Reas: decide whether to say
+// something now, empty if not) and the usual "continue the deal" framing
+// for everything else. One engine, two tones, by Task.Kind.
+func advanceNote(t task.Task, event string) string {
+	if t.IsFollowup() {
+		return fmt.Sprintf("[Проверка: %s. Событие: %s. Реши, стоит ли сейчас написать человеку об этом — коротко, по-дружески, "+
+			"как сам бы заговорил, а не формально. Если момент не подходящий или сказать нечего — не отвечай вообще; "+
+			"если нужно перенести следующую проверку — task_update, тоже без ответа.]",
+			t.Goal, event)
+	}
+	return fmt.Sprintf("[Дело #%s: %s. Событие: %s. Продолжи дело: обнови план и статус через task_update; "+
+		"напиши мне, только если нужно моё решение или есть результат — иначе просто обнови дело и ничего не отвечай.]",
+		t.ID, t.Goal, event)
+}
+
 // Advance moves one task forward in response to an event (an outreach
 // reply, a call ending, a scheduler tick) — an internal run of the agent,
 // not a message from the person. Unlike Handle, an empty model reply means
@@ -312,9 +434,7 @@ func (a *Agent) Advance(ctx context.Context, taskID, event string) (string, erro
 	}
 	def, _ := kino.CityByID(a.defaultCity)
 
-	note := fmt.Sprintf("[Дело #%s: %s. Событие: %s. Продолжи дело: обнови план и статус через task_update; "+
-		"напиши мне, только если нужно моё решение или есть результат — иначе просто обнови дело и ничего не отвечай.]",
-		t.ID, t.Goal, event)
+	note := advanceNote(t, event)
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(note))
 	system := []claude.Block{{

@@ -42,7 +42,18 @@ type User struct {
 	// (internal/mail). Turned on automatically when email is connected;
 	// toggled from chat ("не присылай письма") via set_mail_notify.
 	MailNotify bool `json:"mail_notify,omitempty"`
+
+	// ProactiveOff turns off followup wake-ups (docs/tasks/03-proactive.md,
+	// "не пиши мне первым") — inverted so the zero value is "enabled", the
+	// default. ProactiveDate/ProactiveCount track the daily send limit
+	// (ZIZ_PROACTIVE_MAX_DAY), reset whenever the date changes.
+	ProactiveOff   bool   `json:"proactive_off,omitempty"`
+	ProactiveDate  string `json:"proactive_date,omitempty"`
+	ProactiveCount int    `json:"proactive_count,omitempty"`
 }
+
+// ProactiveEnabled reports whether Ziz may message this person first.
+func (u User) ProactiveEnabled() bool { return !u.ProactiveOff }
 
 type Reminder struct {
 	ID     string    `json:"id"`
@@ -261,6 +272,39 @@ func (st *Store) SetMailNotify(handle string, on bool) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.userLocked(handle, 0).MailNotify = on
+	return st.saveLocked()
+}
+
+// SetProactive turns followup wake-ups on or off for handle.
+func (st *Store) SetProactive(handle string, on bool) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).ProactiveOff = !on
+	return st.saveLocked()
+}
+
+// AllowProactive reports whether one more proactive message may be sent to
+// handle today (today is the person's local YYYY-MM-DD), without counting
+// it yet — call MarkProactiveSent once it's actually sent.
+func (st *Store) AllowProactive(handle, today string, limit int) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.ProactiveDate != today {
+		return true
+	}
+	return u.ProactiveCount < limit
+}
+
+// MarkProactiveSent records that a proactive message went out to handle today.
+func (st *Store) MarkProactiveSent(handle, today string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.ProactiveDate != today {
+		u.ProactiveDate, u.ProactiveCount = today, 0
+	}
+	u.ProactiveCount++
 	return st.saveLocked()
 }
 

@@ -102,6 +102,12 @@ type Config struct {
 	MailPoll           time.Duration // ZIZ_MAIL_POLL: how often to check connected mailboxes for new mail
 	MailTestTo         string        // ZIZ_MAIL_TEST_TO: in test mode (ZIZ_OUTREACH=test), replies to strangers go here instead
 	MailNotifyLimit    int           // ZIZ_MAIL_NOTIFY_LIMIT: proactive "important mail" pings per person per day
+
+	// Ziz writing first: followups (internal/task, Kind=followup) on top of
+	// the Task/Advance engine. See docs/tasks/03-proactive.md. Quiet hours
+	// are fixed at 22:00–09:00, same as mail (internal/mail.QuietHours) —
+	// not worth a separate knob for the same policy.
+	ProactiveMaxDay int // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -341,6 +347,9 @@ func Load(envFile string) (*Config, error) {
 	c.MailTestTo = strings.TrimSpace(get("ZIZ_MAIL_TEST_TO", ""))
 	if c.MailNotifyLimit, err = strconv.Atoi(get("ZIZ_MAIL_NOTIFY_LIMIT", "5")); err != nil {
 		return nil, fmt.Errorf("ZIZ_MAIL_NOTIFY_LIMIT: %w", err)
+	}
+	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
+		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)
 	}
 
 	return c, nil

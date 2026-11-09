@@ -656,24 +656,28 @@ func serve(ctx context.Context, plugins []Channel) error {
 // something to say, sends it straight to the owner's chat — bypassing
 // Handle/dispatch, since Advance already ran the full tool loop and decided
 // the final wording itself (an empty reply here must stay silent, which
-// feeding it back through Handle would not preserve).
-func (a *app) advanceTask(ctx context.Context, d *dispatcher, taskID, event string) {
+// feeding it back through Handle would not preserve). Reports whether
+// anything was actually sent, so followup bookkeeping (close vs back off)
+// can act on it — see tickFollowup.
+func (a *app) advanceTask(ctx context.Context, d *dispatcher, taskID, event string) (sent bool) {
 	reply, err := a.agent.Advance(ctx, taskID, event)
 	if err != nil {
 		a.log.Error("task advance", "id", taskID, "err", err)
-		return
+		return false
 	}
 	if reply == "" {
-		return
+		return false
 	}
 	t, err := a.tasks.Get(taskID)
 	if err != nil {
 		a.log.Error("task advance: lookup owner", "id", taskID, "err", err)
-		return
+		return false
 	}
 	if err := d.out.Send(ctx, t.Owner, reply); err != nil {
 		a.log.Warn("task advance: send", "id", taskID, "err", err)
+		return false
 	}
+	return true
 }
 
 // watchTasks fires Agent.Advance on a schedule: NextCheck times that have
@@ -698,6 +702,10 @@ func (a *app) watchTasks(ctx context.Context, d *dispatcher) {
 func (a *app) tickTasks(ctx context.Context, d *dispatcher) {
 	now := a.now()
 	for _, t := range a.tasks.Due(now) {
+		if t.IsFollowup() {
+			a.tickFollowup(ctx, d, t, now)
+			continue
+		}
 		if _, err := a.tasks.Update(t.ID, func(x *task.Task) { x.NextCheck = time.Time{} }); err != nil {
 			a.log.Warn("task: clear next_check", "id", t.ID, "err", err)
 		}
@@ -711,6 +719,80 @@ func (a *app) tickTasks(ctx context.Context, d *dispatcher) {
 	}
 }
 
+// followupMaxBackoff caps how long a followup that keeps having nothing to
+// say gets pushed out — a day is plenty; after maxAttempts it closes anyway.
+const followupMaxBackoff = 24 * time.Hour
+
+// followupBackoff is how long to wait before checking a silent followup
+// again: 2h, 4h, 8h, … capped at a day.
+func followupBackoff(attempts int) time.Duration {
+	d := time.Hour << attempts
+	if d > followupMaxBackoff || d <= 0 { // also guards the (unlikely) shift overflow
+		d = followupMaxBackoff
+	}
+	return d
+}
+
+// nextQuietHoursEnd is the next 09:00 local time at or after local —
+// docs/tasks/03-proactive.md's fixed quiet hours, 22:00–09:00.
+func nextQuietHoursEnd(local time.Time) time.Time {
+	end := time.Date(local.Year(), local.Month(), local.Day(), 9, 0, 0, 0, local.Location())
+	if !end.After(local) {
+		end = end.AddDate(0, 0, 1)
+	}
+	return end
+}
+
+// tickFollowup is the followup-specific half of a Due tick: quiet
+// hours, the opt-out flag and the daily limit all gate whether Ziz may
+// speak up at all right now (docs/tasks/03-proactive.md's "не надоедает");
+// none of them consume an attempt — they just push the check later.
+// Once Advance actually runs: said something → done, once (never repeats
+// the same nudge); said nothing → back off, or give up after MaxAttempts.
+func (a *app) tickFollowup(ctx context.Context, d *dispatcher, t task.Task, now time.Time) {
+	local := now.In(a.cfg.Location)
+	u := a.store.User(t.Owner, 0)
+	switch {
+	case !u.ProactiveEnabled():
+		a.rescheduleFollowup(t.ID, now.Add(time.Hour))
+		return
+	case mail.QuietHours(local):
+		a.rescheduleFollowup(t.ID, nextQuietHoursEnd(local))
+		return
+	case !a.store.AllowProactive(t.Owner, local.Format(time.DateOnly), a.cfg.ProactiveMaxDay):
+		a.rescheduleFollowup(t.ID, now.Add(time.Hour))
+		return
+	}
+
+	if a.advanceTask(ctx, d, t.ID, "наступило время проверки") {
+		_ = a.store.MarkProactiveSent(t.Owner, local.Format(time.DateOnly))
+		if _, err := a.tasks.Done(t.ID, "сказал человеку"); err != nil {
+			a.log.Warn("followup: mark done", "id", t.ID, "err", err)
+		}
+		return
+	}
+
+	attempts := t.Attempts + 1
+	if attempts >= cmp.Or(t.MaxAttempts, 2) {
+		if _, err := a.tasks.Cancel(t.ID, "не стал напоминать повторно"); err != nil {
+			a.log.Warn("followup: drop", "id", t.ID, "err", err)
+		}
+		return
+	}
+	if _, err := a.tasks.Update(t.ID, func(x *task.Task) {
+		x.Attempts = attempts
+		x.NextCheck = now.Add(followupBackoff(attempts))
+	}); err != nil {
+		a.log.Warn("followup: reschedule", "id", t.ID, "err", err)
+	}
+}
+
+func (a *app) rescheduleFollowup(id string, at time.Time) {
+	if _, err := a.tasks.Update(id, func(x *task.Task) { x.NextCheck = at }); err != nil {
+		a.log.Warn("followup: reschedule", "id", id, "err", err)
+	}
+}
+
 // watchOutreach tells the person when a business hasn't answered in time.
 func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 	tick := time.NewTicker(30 * time.Second)
@@ -721,11 +803,36 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 			return
 		case <-tick.C:
 		}
-		for _, t := range a.outreach.Stale() {
-			a.log.Info("business silent", "chat", t.ID, "business", t.Business, "owner", t.Owner)
-			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: «%s» не отвечает в WhatsApp уже %d мин (переписка %s, цель: %s). "+
-				"Коротко скажи мне и предложи: %s]",
-				t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose, a.silentOptions()))
+		a.tickOutreach(ctx, d)
+	}
+}
+
+// tickOutreach is watchOutreach's per-tick body, split out so tests can call
+// it directly instead of waiting on the real 30-second ticker.
+func (a *app) tickOutreach(ctx context.Context, d *dispatcher) {
+	for _, t := range a.outreach.Stale() {
+		a.log.Info("business silent", "chat", t.ID, "business", t.Business, "owner", t.Owner)
+		event := fmt.Sprintf("заведение «%s» не отвечает уже %d мин (переписка %s, цель: %s)",
+			t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose)
+		if a.tasks == nil {
+			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
+			continue
+		}
+		if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
+			a.advanceTask(ctx, d, tk.ID, event) // already part of a deal — let it decide (call, wait, tell the person)
+			continue
+		}
+		// an ad-hoc booking, not tracked as a deal: a quiet one-shot
+		// followup still gets it through quiet hours / the daily limit,
+		// which the old direct dispatch below never respected.
+		f, err := a.tasks.CreateFollowup(t.Owner, event+" — предложить позвонить или другое место", t.Purpose, a.now(), 1)
+		if err != nil {
+			a.log.Warn("followup: create for stale thread", "chat", t.ID, "err", err)
+			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
+			continue
+		}
+		if err := a.tasks.AddLink(f.ID, task.LinkOutreach, t.ID); err != nil {
+			a.log.Warn("followup: link stale thread", "id", f.ID, "chat", t.ID, "err", err)
 		}
 	}
 }

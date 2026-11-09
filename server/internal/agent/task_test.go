@@ -303,6 +303,99 @@ func TestSetReminderLinksAndCancelRemovesIt(t *testing.T) {
 	}
 }
 
+func TestTrackFollowupToolsWithoutTasksConfigured(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	for _, name := range []string{"track_followup", "list_followups", "close_followup", "set_proactive"} {
+		input := `{"what":"x","check_at":"2026-11-04 09:00","id":"x","status":"done","on":true}`
+		res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+			claude.Block{Type: "tool_use", ID: "x", Name: name, Input: json.RawMessage(input)})
+		if name == "set_proactive" {
+			continue // doesn't need a.tasks at all, just the store
+		}
+		if !res.IsError || !strings.Contains(res.Content, "не настроены") {
+			t.Fatalf("%s without tasks configured = %+v", name, res)
+		}
+	}
+}
+
+func TestTrackFollowupAndClose(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetTasks(newTestTasks(t))
+	tc := toolCtx{handle: "tg:1", city: 1, now: a.now()}
+
+	created := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "x", Name: "track_followup",
+		Input: json.RawMessage(`{"what":"напомнить про кино","why":"сказал в четверг про выходные","check_at":"2026-11-06 14:00"}`)})
+	if created.IsError {
+		t.Fatalf("%+v", created)
+	}
+	var out struct{ ID string }
+	json.Unmarshal([]byte(created.Content), &out)
+	if out.ID == "" {
+		t.Fatalf("no id: %s", created.Content)
+	}
+
+	got, err := a.tasks.Get(out.ID)
+	if err != nil || !got.IsFollowup() || got.MaxAttempts != 2 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+
+	listRes := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "y", Name: "list_followups", Input: json.RawMessage(`{}`)})
+	if listRes.IsError || !strings.Contains(listRes.Content, "напомнить про кино") {
+		t.Fatalf("%+v", listRes)
+	}
+
+	closeRes := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "z", Name: "close_followup",
+		Input: json.RawMessage(`{"id":"` + out.ID + `","status":"done"}`)})
+	if closeRes.IsError || !strings.Contains(closeRes.Content, "done") {
+		t.Fatalf("%+v", closeRes)
+	}
+}
+
+func TestTrackFollowupDoesNotAppearInActiveTasksBlock(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}},
+	}}
+	a, _ := newTestAgent(t, llm)
+	a.SetTasks(newTestTasks(t))
+	if _, err := a.tasks.CreateFollowup("tg:1", "напомнить про кино", "", time.Date(2026, 11, 6, 14, 0, 0, 0, a.loc), 2); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := a.Handle(context.Background(), "tg:1", "привет"); err != nil {
+		t.Fatal(err)
+	}
+	sys := llm.reqs[0].System[0].Text
+	if strings.Contains(sys, "напомнить про кино") {
+		t.Fatalf("a followup must stay invisible in the active-tasks block:\n%s", sys)
+	}
+}
+
+func TestSetProactive(t *testing.T) {
+	a, st := newTestAgent(t, &scriptedLLM{})
+	tc := toolCtx{handle: "tg:1", city: 1, now: a.now()}
+	res := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "x", Name: "set_proactive", Input: json.RawMessage(`{"on":false}`)})
+	if res.IsError {
+		t.Fatalf("%+v", res)
+	}
+	if st.User("tg:1", 0).ProactiveEnabled() {
+		t.Fatal("should be off")
+	}
+}
+
+func TestAdvanceNoteDiffersByKind(t *testing.T) {
+	deal := task.Task{ID: "d1", Goal: "Барбер"}
+	followup := task.Task{ID: "f1", Goal: "Кино", Kind: task.KindFollowup}
+
+	dealNote := advanceNote(deal, "событие")
+	if !strings.Contains(dealNote, "Дело #d1") || !strings.Contains(dealNote, "task_update") {
+		t.Fatalf("deal note = %q", dealNote)
+	}
+	followupNote := advanceNote(followup, "событие")
+	if !strings.Contains(followupNote, "Проверка:") || strings.Contains(followupNote, "Дело #") {
+		t.Fatalf("followup note = %q", followupNote)
+	}
+}
+
 func TestSystemPromptIncludesActiveTasks(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{
 		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}},

@@ -180,6 +180,49 @@ func TestPersistsAcrossReopen(t *testing.T) {
 	}
 }
 
+func TestCreateFollowup(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	checkAt := time.Date(2026, 11, 13, 14, 0, 0, 0, time.UTC)
+	f, err := s.CreateFollowup("tg:1", "напомнить про кино", "сказал в четверг, что хочет в кино на выходных", checkAt, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.IsFollowup() || f.Status != StatusActive || f.MaxAttempts != 2 || !f.NextCheck.Equal(checkAt) {
+		t.Fatalf("%+v", f)
+	}
+	if len(f.Notes) != 1 || f.Notes[0].Text != "сказал в четверг, что хочет в кино на выходных" {
+		t.Fatalf("why should become the first note: %+v", f.Notes)
+	}
+	if _, err := s.CreateFollowup("", "x", "", time.Time{}, 1); err == nil {
+		t.Fatal("empty owner should be rejected")
+	}
+}
+
+func TestFollowupsAreInvisibleToDealQueries(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	deal, err := s.Create("tg:1", "Барбер", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateFollowup("tg:1", "кино на выходных", "", time.Now().Add(time.Hour), 2); err != nil {
+		t.Fatal(err)
+	}
+
+	list := s.List("tg:1")
+	if len(list) != 1 || list[0].ID != deal.ID {
+		t.Fatalf("List must only return deals: %+v", list)
+	}
+	active := s.Active("tg:1", 5)
+	if len(active) != 1 || active[0].ID != deal.ID {
+		t.Fatalf("Active must only return deals: %+v", active)
+	}
+
+	followups := s.ListFollowups("tg:1")
+	if len(followups) != 1 || !followups[0].IsFollowup() {
+		t.Fatalf("ListFollowups must only return followups: %+v", followups)
+	}
+}
+
 func TestLockerSerializesPerID(t *testing.T) {
 	l := NewLocker()
 	unlockA := l.Lock("a")
