@@ -554,8 +554,11 @@ func serve(ctx context.Context, plugins []Channel) error {
 		} else {
 			a.calls = svc
 			a.agent.SetCaller(func(_ context.Context, owner string, r agent.CallRequest) (string, error) {
+				if !a.allowCall(owner) {
+					return "", errors.New("дневной лимит звонков исчерпан — попробуй написать в WhatsApp, или завтра")
+				}
 				// the call outlives the message that asked for it: use the app's context
-				return svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
+				target, err := svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
 					Allowed: r.Allowed, OnBehalf: r.OnBehalf, Ref: r.TaskID}, func(req voice.Request, res voice.Result) {
 					if res.Status == "confirmed" && res.StartsAt != "" {
 						a.scheduleCallEvent(ctx, req, res)
@@ -566,7 +569,27 @@ func serve(ctx context.Context, plugins []Channel) error {
 					}
 					d.dispatch(req.Owner, req.Owner, callNote(req, res))
 				})
+				if err != nil {
+					return "", err
+				}
+				a.markCallSent(owner)
+				return target, nil
 			})
+			svc.Assistant = func(ctx context.Context, owner, request string) (string, error) {
+				replies, err := a.agent.Handle(ctx, owner, "[Голосовой звонок] "+request)
+				if err != nil {
+					return "", err
+				}
+				return strings.Join(replies, " "), nil
+			}
+			svc.Identify = a.store.FindByPhone
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := svc.Listen(ctx, func(r voice.IncomingResult) { a.onIncomingCall(d, r) }); err != nil && ctx.Err() == nil {
+					a.log.Error("sip: incoming calls listener stopped", "err", err)
+				}
+			}()
 			a.log.Info("calls", "status", svc.Status())
 		}
 	}
@@ -703,8 +726,12 @@ func (a *app) watchTasks(ctx context.Context, d *dispatcher) {
 func (a *app) tickTasks(ctx context.Context, d *dispatcher) {
 	now := a.now()
 	for _, t := range a.tasks.Due(now) {
-		if t.IsFollowup() {
+		switch {
+		case t.IsFollowup():
 			a.tickFollowup(ctx, d, t, now)
+			continue
+		case t.Kind == task.KindCallMe:
+			a.tickCallMe(ctx, d, t, now)
 			continue
 		}
 		if _, err := a.tasks.Update(t.ID, func(x *task.Task) { x.NextCheck = time.Time{} }); err != nil {
@@ -718,6 +745,42 @@ func (a *app) tickTasks(ctx context.Context, d *dispatcher) {
 		}
 		a.advanceTask(ctx, d, t.ID, "дедлайн прошёл без результата")
 	}
+}
+
+// tickCallMe places the actual phone call for a call_me task once its
+// NextCheck comes due — unlike a regular deal, the "event" worth running
+// Advance on is the call ending (see the done callback below), not the time
+// arriving: nobody needs to read anything until Ziz is actually on the line.
+func (a *app) tickCallMe(ctx context.Context, d *dispatcher, t task.Task, now time.Time) {
+	if _, err := a.tasks.Update(t.ID, func(x *task.Task) { x.NextCheck = time.Time{} }); err != nil {
+		a.log.Warn("call_me: clear next_check", "id", t.ID, "err", err)
+	}
+	fail := func(reason string) { a.advanceTask(ctx, d, t.ID, "звонок не состоялся: "+reason) }
+	if a.calls == nil {
+		fail("звонки выключены на сервере")
+		return
+	}
+	phone := a.store.User(t.Owner, 0).Phone
+	if phone == "" {
+		fail("нет сохранённого номера телефона")
+		return
+	}
+	if !a.allowCall(t.Owner) {
+		fail("дневной лимит звонков исчерпан")
+		return
+	}
+	_, err := a.calls.Start(ctx, voice.Request{Owner: t.Owner, Phone: phone, Purpose: t.Goal, Ref: t.ID, CallMe: true},
+		func(req voice.Request, res voice.Result) {
+			if res.Status == "confirmed" && res.StartsAt != "" {
+				a.scheduleCallEvent(ctx, req, res)
+			}
+			a.advanceTask(ctx, d, req.Ref, fmt.Sprintf("звонок тебе завершён: %s — %s", res.Status, res.Summary))
+		})
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	a.markCallSent(t.Owner)
 }
 
 // followupMaxBackoff caps how long a followup that keeps having nothing to
@@ -1234,7 +1297,40 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo, DialFormat: cfg.DialFormat,
 		Account:   voice.Account{Server: cfg.SIPServer, User: cfg.SIPUser, Password: cfg.SIPPassword, STUN: cfg.STUN},
 		OpenAIKey: cfg.OpenAIKey, Model: cfg.VoiceModel, Voice: cfg.Voice, MaxConcurrency: 2,
+		MaxCallTime: cfg.CallMax, ZadarmaKey: cfg.ZadarmaKey, ZadarmaSecret: cfg.ZadarmaSecret,
 	}, log)
+}
+
+// allowCall/markCallSent enforce ZIZ_CALLS_USER_MAX_DAY across every way a
+// call gets placed for one person (call_business, call_me) — phone calls
+// cost real money, unlike a reminder or a chat message.
+func (a *app) allowCall(handle string) bool {
+	return a.store.AllowCallToday(handle, a.now().In(a.cfg.Location).Format(time.DateOnly), a.cfg.CallsUserMaxDay)
+}
+
+func (a *app) markCallSent(handle string) {
+	if err := a.store.MarkCallSent(handle, a.now().In(a.cfg.Location).Format(time.DateOnly)); err != nil {
+		a.log.Warn("call: mark sent", "handle", handle, "err", err)
+	}
+}
+
+// onIncomingCall reacts to Service.Listen once a call to Ziz's own number is
+// over: a stranger just gets logged (there's no chat to tell), a known
+// caller gets a short note in their own conversation — whatever they asked
+// for over the phone went through Service.Assistant (agent.Handle) already
+// and is already in their history; this is just "that just happened".
+func (a *app) onIncomingCall(d *dispatcher, r voice.IncomingResult) {
+	if !r.Known {
+		a.log.Info("incoming call: unknown number", "from", r.From, "duration", r.Duration)
+		return
+	}
+	d.dispatch(r.Handle, r.Handle, incomingCallNote(r))
+}
+
+func incomingCallNote(r voice.IncomingResult) string {
+	return fmt.Sprintf("[Только что завершился твой звонок по телефону на номер Ziz (%s). Если во время разговора через ask_ziz что-то "+
+		"обсуждали — это уже в истории выше, повторять не нужно. Если есть что добавить — скажи коротко, иначе можно ничего не отвечать.]",
+		r.Duration)
 }
 
 // defaultCallEventDuration is used for bookings confirmed by phone, which

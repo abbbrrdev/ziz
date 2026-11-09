@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -50,6 +51,17 @@ type User struct {
 	ProactiveOff   bool   `json:"proactive_off,omitempty"`
 	ProactiveDate  string `json:"proactive_date,omitempty"`
 	ProactiveCount int    `json:"proactive_count,omitempty"`
+
+	// Phone is this person's own number, normalized "+7…" — set by
+	// set_my_phone (internal/agent). It's what call_me dials and what an
+	// incoming call to Ziz's number is matched against (see FindByPhone).
+	Phone string `json:"phone,omitempty"`
+
+	// CallsDate/CallsCount track ZIZ_CALLS_USER_MAX_DAY, the same way
+	// ProactiveDate/ProactiveCount track the followup limit — phone calls
+	// cost real money, so they get their own daily cap (docs/tasks/05-calls.md).
+	CallsDate  string `json:"calls_date,omitempty"`
+	CallsCount int    `json:"calls_count,omitempty"`
 }
 
 // ProactiveEnabled reports whether Ziz may message this person first.
@@ -305,6 +317,82 @@ func (st *Store) MarkProactiveSent(handle, today string) error {
 		u.ProactiveDate, u.ProactiveCount = today, 0
 	}
 	u.ProactiveCount++
+	return st.saveLocked()
+}
+
+// SetPhone saves handle's own phone number (set_my_phone), normalized to
+// "+7…". Rejects anything that doesn't look like a Kazakh/Russian number.
+func (st *Store) SetPhone(handle, phone string) (string, error) {
+	norm := normalizePhone(phone)
+	if norm == "" {
+		return "", fmt.Errorf("не похоже на номер телефона: %q", phone)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).Phone = norm
+	return norm, st.saveLocked()
+}
+
+// FindByPhone looks up which person a phone number belongs to (an incoming
+// call's caller ID) — the reverse of SetPhone. false means nobody has
+// registered that number.
+func (st *Store) FindByPhone(phone string) (handle string, ok bool) {
+	norm := normalizePhone(phone)
+	if norm == "" {
+		return "", false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for h, u := range st.s.Users {
+		if u.Phone == norm {
+			return h, true
+		}
+	}
+	return "", false
+}
+
+// normalizePhone keeps just the digits and renders a Kazakh/Russian number
+// as "+7…"; anything else (wrong length, no digits at all) is rejected.
+func normalizePhone(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	d := b.String()
+	if len(d) == 11 && d[0] == '8' {
+		d = "7" + d[1:]
+	}
+	if len(d) != 11 || d[0] != '7' {
+		return ""
+	}
+	return "+" + d
+}
+
+// AllowCallToday reports whether one more phone call may be placed for
+// handle today (ZIZ_CALLS_USER_MAX_DAY), without counting it yet — call
+// MarkCallSent once the call actually starts. Mirrors AllowProactive/
+// MarkProactiveSent.
+func (st *Store) AllowCallToday(handle, today string, limit int) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.CallsDate != today {
+		return true
+	}
+	return u.CallsCount < limit
+}
+
+// MarkCallSent records that a phone call was placed for handle today.
+func (st *Store) MarkCallSent(handle, today string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.CallsDate != today {
+		u.CallsDate, u.CallsCount = today, 0
+	}
+	u.CallsCount++
 	return st.saveLocked()
 }
 

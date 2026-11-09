@@ -102,16 +102,34 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   «барбер», «мойка»…) + кухня («грузинский») + остальные слова как имя/улица. Телефонов
   в OSM мало — недостающий номер агент ищет веб-поиском. Парсить сайт 2gis.kz нельзя
   (правила 2GIS, их внутренний платный API). Общий тип — `internal/places`.
-- `internal/voice` — звонки заведениям, только stdlib: SIP по UDP (dialer.go: INVITE с
-  digest-auth 401/407, CANCEL, ACK, BYE, REGISTER для doctor), STUN для NAT завода,
-  RTP G.711 μ-law/A-law с пейсингом по 20 мс и тишиной (rtp.go), минимальный
-  WebSocket-клиент (ws.go), сессия OpenAI Realtime (realtime.go: audio/pcmu напрямую,
-  без перекодирования; semantic_vad; транскрипция; инструмент finish_call). call.go —
-  Service: тест-режим (все звонки на ZIZ_OUTREACH_TEST_TO), не больше 2 звонков сразу,
-  45 с на дозвон, 4 мин на разговор. Итог приходит в разговор владельца заметкой
-  «[Звонок в … завершён …]» через app.callNote. Zadarma: АТС 560107, внутренний 100
-  (логин 560107-100, pbx.zadarma.com), CallerID +77273123599. Ручной тест на сервере:
-  `sudo -u ziz ./bin/ziz call +7… "что узнать"`.
+- `internal/voice` — звонки, только stdlib: SIP по UDP (dialer.go: INVITE с digest-auth
+  401/407, CANCEL, ACK, BYE, registerAttempt — REGISTER/REGISTER-refresh/unREGISTER, одна
+  функция и для `ziz doctor`, и для входящих), STUN для NAT завода, RTP G.711 μ-law/A-law
+  с пейсингом по 20 мс и тишиной (rtp.go), минимальный WebSocket-клиент (ws.go), сессия
+  OpenAI Realtime (realtime.go: audio/pcmu напрямую, без перекодирования; server_vad,
+  500мс тишины — быстрее и предсказуемее semantic_vad на телефонной линии; транскрипция).
+  call.go — Service: тест-режим (исходящие на ZIZ_OUTREACH_TEST_TO), не больше 2 звонков
+  сразу, 45 с на дозвон, `ZIZ_CALL_MAX` на разговор (по умолчанию 5м), баланс Zadarma
+  (ZIZ_ZADARMA_KEY/SECRET) проверяется перед звонком — пустой баланс звонок не начинает.
+  Звонок заведению (call_business) — инструмент finish_call (confirmed/declined/
+  needs_decision/no_answer); звонок самому человеку (call_me) и входящие на номер Ziz —
+  инструменты ask_ziz (передать то, что сказал человек, настоящему Ziz через
+  Service.Assistant → agent.Handle, и озвучить ответ) и end_call. converse() — общий
+  цикл разговора для обеих ролей (UAC исходящего звонка и UAS входящего), с заменяемым
+  набором инструментов (toolHandler) и источником SIP-сообщений (`in`, своим на звонок).
+  Итог исходящего звонка приходит в разговор владельца заметкой «[Звонок в … завершён …]»
+  через app.callNote; звонок себе (call_me) — через тот же task.Store/Agent.Advance, что
+  долгие дела (ниже). Ручной тест на сервере: `sudo -u ziz ./bin/ziz call +7… "что узнать"`.
+  `incoming.go` — Service.Listen: REGISTER у провайдера (держит регистрацию свежей,
+  обновляет за полпериода до Expires — Zadarma должен знать текущий адрес Ziz, чтобы
+  присылать входящие), один общий сокет на все звонки (callRegistry маршрутизирует
+  ACK/BYE живого звонка по Call-ID, остальное — новый входящий INVITE или keepalive
+  OPTIONS/200). handleIncoming — Ziz отвечает 180/200 с SDP, ждёт ACK (с повторной
+  отправкой 200, если INVITE повторился), определяет звонящего по P-Asserted-Identity/
+  From (callerNumber) через Service.Identify (телефон → handle, заполняется set_my_phone);
+  известному — ask_ziz/end_call и тёплый тон; незнакомому — только end_call и вежливое
+  «пишите в Telegram/WhatsApp», без доступа к инструментам дел. Zadarma: АТС 560107,
+  внутренний 100 (логин 560107-100, pbx.zadarma.com), CallerID +77273123599.
 - `internal/desktop` — Ziz управляет компьютерами людей настоящими мышью и клавиатурой:
   чинит зависший сайт/программу у пожилых, делает задачи. Несколько компьютеров:
   реестр data/devices.json (registry.go; токен у каждого свой, хранится sha256; helpers —
@@ -266,6 +284,21 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   обычное событие дела; если это разовая бронь без дела — заводится followup с одной попыткой,
   привязанный к треду через тот же `AddLink`, вместо старого безусловного `d.dispatch` (так
   уведомление о протухшем треде тоже уважает тихие часы и дневной лимит).
+  Звонок самому человеку (задача 5, docs/tasks/05-calls.md) — тоже поверх `Task`/`Advance`:
+  `Task.Kind = "call_me"` (`Store.CreateCallMe`, цель → Goal, время звонка → NextCheck),
+  тоже невидим в «Активные дела» (как followup). Но в отличие от followup и обычного дела,
+  `app.tickCallMe` на `Due` не зовёт `Advance` сразу — сначала реально звонит
+  (`voice.Service.Start` с `Request.CallMe=true`), `Advance` вызывается только когда звонок
+  закончится (событие «звонок тебе завершён: …»), через тот же `req.Ref`-колбэк, что у
+  call_business. `set_my_phone`/`call_me` — инструменты агента (internal/agent/calls.go);
+  номер — `store.User.Phone` (`Store.SetPhone`/`FindByPhone`, для WhatsApp берётся сам из
+  хэндла). Дневной лимит звонков (заведениям и себе вместе) — `ZIZ_CALLS_USER_MAX_DAY`,
+  `store.User.CallsDate/CallsCount`, проверяется в одном месте — `app.allowCall`/
+  `markCallSent`, общем и для `SetCaller`-колбэка (call_business), и для `tickCallMe`.
+  Входящий звонок на номер Ziz — `app.onIncomingCall`: известному номеру (`Known=true`)
+  шлётся заметка в его же разговор «[Только что завершился твой звонок …]» (то, что
+  обсудили через ask_ziz, уже в истории — `Service.Assistant` зовёт `agent.Handle` прямо
+  во время звонка); незнакомому — просто лог, разговора для него нет.
 - `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`.
 - `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер),
   launchd plist (Mac), скрипты для отдельного macOS-пользователя.
@@ -455,7 +488,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   те к делам не подключены); Ziz сам пишет первым — тихие напоминания себе
   (track_followup) поверх того же механизма, с тихими часами 22:00–09:00, дневным
   лимитом (`ZIZ_PROACTIVE_MAX_DAY`) и опт-аутом (`set_proactive`), протухшие
-  переписки в WhatsApp сами становятся таким напоминанием, если не часть дела.
+  переписки в WhatsApp сами становятся таким напоминанием, если не часть дела;
+  звонок самому человеку (call_me/set_my_phone) поверх того же `Task`/`Advance` — звонит,
+  когда наступает время, а не сразу зовёт Advance; входящие звонки на номер Ziz —
+  REGISTER у Zadarma, ask_ziz/end_call голосом для своего человека (определяется по
+  номеру через set_my_phone), вежливый отказ незнакомцу (оба в тестовом режиме, как и
+  исходящие звонки заведениям).
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).
 - Идеи в очереди: время намаза Aladhan в брифинг, SMS-канал (USB-модем /

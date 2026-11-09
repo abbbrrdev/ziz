@@ -442,65 +442,79 @@ func (d *dialog) bye() {
 	}
 }
 
-// register checks the credentials (used by `ziz doctor`): REGISTER with a
-// short expiry, then unregister.
-func (s *sipConn) register(ctx context.Context) error {
-	d := &dialog{
+// registrationDialog builds the (fake) dialog REGISTER requests are sent in
+// — there's no real dialog for REGISTER, but reusing *dialog gives us
+// request()'s CSeq/branch/auth bookkeeping for free, including across
+// repeated calls to registerAttempt (periodic re-registration keeps the
+// same dialog, so it only gets challenged once).
+func registrationDialog(s *sipConn) *dialog {
+	return &dialog{
 		s:      s,
 		callID: randHex(12) + "@ziz",
 		from:   fmt.Sprintf("<sip:%s@%s>;tag=%s", s.acc.User, s.acc.host(), randHex(6)),
 		to:     fmt.Sprintf("<sip:%s@%s>", s.acc.User, s.acc.host()),
 	}
+}
+
+// registerAttempt sends one REGISTER with the given Expires (0 = unregister)
+// and waits for success, answering one digest challenge if asked. d carries
+// auth state across calls, so a long-lived registration that's re-sent
+// periodically (see Service.Listen) only gets challenged the first time.
+func registerAttempt(ctx context.Context, s *sipConn, d *dialog, expires int) error {
 	uri := "sip:" + s.acc.host()
-	try := func(expires int) error {
-		for attempt := 0; attempt < 3; attempt++ {
-			req := d.request("REGISTER", uri)
-			req.Set("Expires", strconv.Itoa(expires))
-			if err := s.send(req); err != nil {
-				return err
-			}
-			branch := param(req.Get("Via"), "branch")
-			timeout := time.After(5 * time.Second)
-		wait:
-			for {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-timeout:
-					return errors.New("телефония не отвечает (нет связи с " + s.acc.addr() + " по UDP)")
-				case m, ok := <-s.in:
-					if !ok {
-						return errors.New("sip: socket closed")
+	for attempt := 0; attempt < 3; attempt++ {
+		req := d.request("REGISTER", uri)
+		req.Set("Expires", strconv.Itoa(expires))
+		if err := s.send(req); err != nil {
+			return err
+		}
+		branch := param(req.Get("Via"), "branch")
+		timeout := time.After(5 * time.Second)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-timeout:
+				return errors.New("телефония не отвечает (нет связи с " + s.acc.addr() + " по UDP)")
+			case m, ok := <-s.in:
+				if !ok {
+					return errors.New("sip: socket closed")
+				}
+				if m.IsRequest() || param(m.Get("Via"), "branch") != branch {
+					continue
+				}
+				switch {
+				case m.Status < 200:
+					continue
+				case m.Status < 300:
+					return nil
+				case m.Status == 401 || m.Status == 407:
+					hdr, auth := "WWW-Authenticate", "Authorization"
+					if m.Status == 407 {
+						hdr, auth = "Proxy-Authenticate", "Proxy-Authorization"
 					}
-					if m.IsRequest() || param(m.Get("Via"), "branch") != branch {
-						continue
+					ch, ok := parseChallenge(m.Get(hdr))
+					if !ok || (d.auth != "" && !strings.EqualFold(param(m.Get(hdr), "stale"), "true") && attempt > 0) {
+						return errors.New("неверный SIP-логин или пароль")
 					}
-					switch {
-					case m.Status < 200:
-						continue
-					case m.Status < 300:
-						return nil
-					case m.Status == 401 || m.Status == 407:
-						hdr, auth := "WWW-Authenticate", "Authorization"
-						if m.Status == 407 {
-							hdr, auth = "Proxy-Authenticate", "Proxy-Authorization"
-						}
-						ch, ok := parseChallenge(m.Get(hdr))
-						if !ok || (d.auth != "" && !strings.EqualFold(param(m.Get(hdr), "stale"), "true") && attempt > 0) {
-							return errors.New("неверный SIP-логин или пароль")
-						}
-						d.auth, d.challenge = auth, ch
-						break wait
-					default:
-						return &CallError{m.Status, m.Reason}
-					}
+					d.auth, d.challenge = auth, ch
+					break wait
+				default:
+					return &CallError{m.Status, m.Reason}
 				}
 			}
 		}
-		return errors.New("неверный SIP-логин или пароль")
 	}
-	if err := try(60); err != nil {
+	return errors.New("неверный SIP-логин или пароль")
+}
+
+// register checks the credentials (used by `ziz doctor`): REGISTER with a
+// short expiry, then unregister.
+func (s *sipConn) register(ctx context.Context) error {
+	d := registrationDialog(s)
+	if err := registerAttempt(ctx, s, d, 60); err != nil {
 		return err
 	}
-	return try(0)
+	return registerAttempt(ctx, s, d, 0)
 }

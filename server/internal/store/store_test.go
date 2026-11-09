@@ -123,3 +123,49 @@ func TestAllowProactiveDailyLimit(t *testing.T) {
 		t.Fatal("limit should reset on a new day")
 	}
 }
+
+func TestSetPhoneAndFindByPhone(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	norm, err := st.SetPhone("tg:1", "8 701 123-45-67")
+	if err != nil || norm != "+77011234567" {
+		t.Fatalf("norm = %q, err = %v", norm, err)
+	}
+	if h, ok := st.FindByPhone("+77011234567"); !ok || h != "tg:1" {
+		t.Fatalf("FindByPhone exact = %q %v", h, ok)
+	}
+	if h, ok := st.FindByPhone("87011234567"); !ok || h != "tg:1" {
+		t.Fatalf("FindByPhone local format = %q %v", h, ok)
+	}
+	if _, ok := st.FindByPhone("+77011234999"); ok {
+		t.Fatal("unregistered number should not match")
+	}
+	if _, err := st.SetPhone("tg:2", "не номер"); err == nil {
+		t.Fatal("garbage input should be rejected")
+	}
+}
+
+func TestAllowCallTodayDailyLimit(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := "2026-11-12"
+	for i := 0; i < 2; i++ {
+		if !st.AllowCallToday("u1", today, 2) {
+			t.Fatalf("call %d should be allowed", i)
+		}
+		if err := st.MarkCallSent("u1", today); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st.AllowCallToday("u1", today, 2) {
+		t.Fatal("3rd call should be blocked by the daily limit")
+	}
+	tomorrow := "2026-11-13"
+	if !st.AllowCallToday("u1", tomorrow, 2) {
+		t.Fatal("limit should reset on a new day")
+	}
+}

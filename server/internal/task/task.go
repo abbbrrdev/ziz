@@ -42,6 +42,14 @@ const (
 	// mentioning in the "active tasks" prompt block. Followups are invisible
 	// there; see Active/List below.
 	KindFollowup = "followup"
+
+	// KindCallMe marks a scheduled call to the person themselves (call_me,
+	// docs/tasks/05-calls.md) — "call me at 7am", "call me once you hear
+	// back". Like a followup, it has no plan and stays out of the "active
+	// tasks" prompt block; unlike one, app.tickCallMe places an actual phone
+	// call when NextCheck comes due instead of running Advance directly —
+	// Advance only runs once the call itself is over, to react to how it went.
+	KindCallMe = "call_me"
 )
 
 // Terminal reports whether a status means the task no longer moves on its own.
@@ -160,6 +168,21 @@ func (s *Store) CreateFollowup(owner, what, why string, checkAt time.Time, maxAt
 	if why != "" {
 		t.Notes = append(t.Notes, Note{At: now, Text: why})
 	}
+	s.tasks = append(s.tasks, t)
+	return *t, s.save()
+}
+
+// CreateCallMe schedules Ziz to phone the person themselves at at, instead
+// of writing — "call me at 7am", "call me once you hear back". No plan, just
+// a goal (what to say on the call) and a single check time.
+func (s *Store) CreateCallMe(owner, purpose string, at time.Time) (Task, error) {
+	if owner == "" || purpose == "" {
+		return Task{}, errors.New("owner and purpose are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t := &Task{ID: newID(), Owner: owner, Goal: purpose, Status: StatusActive, Kind: KindCallMe, NextCheck: at, Created: now, Updated: now}
 	s.tasks = append(s.tasks, t)
 	return *t, s.save()
 }

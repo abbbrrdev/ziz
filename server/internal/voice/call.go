@@ -38,7 +38,25 @@ type Request struct {
 	Purpose  string // «столик на 4 сегодня в 19:00»
 	Allowed  string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
 	Ref      string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
+
+	// CallMe marks a call to the person themselves (call_me), not a
+	// business: a warmer tone, no finish_call — instead ask_ziz lets them
+	// act on whatever they say ("да, бронируй") by asking the real Ziz, and
+	// end_call hangs up. See docs/tasks/05-calls.md.
+	CallMe bool
 }
+
+// Assistant bridges a voice call to the real (text) Ziz: it's how a person
+// talking to Ziz on the phone (call_me, or they called in) gets anything
+// done — ask_ziz passes what they said here and speaks back the reply.
+// Owner is the person's chat handle; ctx is the call's own context (not
+// tied to one message), matching agent.Agent.Handle.
+type Assistant func(ctx context.Context, owner, request string) (string, error)
+
+// Identify maps a caller's phone number (digits, as dialled) to a known
+// person's chat handle — set_my_phone is what populates this. false means a
+// stranger called: Ziz introduces itself and doesn't act on anything.
+type Identify func(phone string) (handle string, ok bool)
 
 type Line struct {
 	Who  string `json:"who"` // "ziz" | "them"
@@ -68,17 +86,31 @@ type Service struct {
 	// "8" → 87011234567 (default; Zadarma's KZ PBX adds a country code to 7701…),
 	// "7" → 77011234567, "+" → +77011234567.
 	DialFormat string
+	// MaxCallTime caps how long one call may run; 0 falls back to maxCallTime.
+	MaxCallTime time.Duration
+	// ZadarmaKey/ZadarmaSecret, if set, are checked before placing a call —
+	// an empty balance refuses the call up front instead of dialling into a
+	// provider rejection. Optional (same keys `ziz doctor` uses).
+	ZadarmaKey, ZadarmaSecret string
+
+	// Assistant and Identify light up incoming calls and call_me — nil
+	// means Ziz can still call out (businesses, call_me) but won't pick up
+	// the phone itself. Set by internal/app once the rest of Ziz is wired up.
+	Assistant Assistant
+	Identify  Identify
 
 	slots chan struct{} // concurrent calls
 }
 
 type Config struct {
-	DialFormat     string
-	Mode, TestTo   string
-	Account        Account
-	OpenAIKey      string
-	Model, Voice   string
-	MaxConcurrency int
+	DialFormat                string
+	Mode, TestTo              string
+	Account                   Account
+	OpenAIKey                 string
+	Model, Voice              string
+	MaxConcurrency            int
+	MaxCallTime               time.Duration
+	ZadarmaKey, ZadarmaSecret string
 }
 
 func New(c Config, log *slog.Logger) *Service {
@@ -86,7 +118,36 @@ func New(c Config, log *slog.Logger) *Service {
 		Mode: c.Mode, TestTo: c.TestTo, Acc: c.Account, Log: log,
 		RT:    rtConfig{URL: "wss://api.openai.com/v1/realtime", Key: c.OpenAIKey, Model: c.Model, Voice: c.Voice},
 		slots: make(chan struct{}, max(c.MaxConcurrency, 1)), DialFormat: c.DialFormat,
+		MaxCallTime: c.MaxCallTime, ZadarmaKey: c.ZadarmaKey, ZadarmaSecret: c.ZadarmaSecret,
 	}
+}
+
+// callTimeout is MaxCallTime, or the 4-minute default when unset.
+func (s *Service) callTimeout() time.Duration {
+	if s.MaxCallTime > 0 {
+		return s.MaxCallTime
+	}
+	return maxCallTime
+}
+
+// checkBalance refuses to place a call when the Zadarma account is visibly
+// out of money — better than dialling into a provider-side rejection.
+// Unconfigured keys or a transient API error don't block the call.
+func (s *Service) checkBalance(ctx context.Context) error {
+	if s.ZadarmaKey == "" || s.ZadarmaSecret == "" {
+		return nil
+	}
+	bctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	bal, cur, err := ZadarmaBalanceAmount(bctx, s.ZadarmaKey, s.ZadarmaSecret)
+	if err != nil {
+		s.Log.Warn("call: balance check failed, calling anyway", "err", err)
+		return nil
+	}
+	if bal <= 0 {
+		return fmt.Errorf("на балансе Zadarma %.2f %s — звонок не пройдёт, нужно пополнить", bal, cur)
+	}
+	return nil
 }
 
 // Enabled reports why calls can't be made, or nil.
@@ -185,7 +246,11 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	defer func() { res.Duration = time.Since(start).Round(time.Second) }()
 	log := s.Log.With("business", req.Business, "to", target)
 
-	ctx, cancel := context.WithTimeout(ctx, ringTimeout+maxCallTime+30*time.Second)
+	if err := s.checkBalance(ctx); err != nil {
+		return Result{Status: "failed", Summary: err.Error()}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, ringTimeout+s.callTimeout()+30*time.Second)
 	defer cancel()
 
 	sipc, err := openSIP(ctx, s.Acc, log)
@@ -203,8 +268,17 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 
 	// connect the voice model while the phone rings, so it is ready when they pick up
 	cfg := s.RT
-	cfg.Instructions = instructions(req, time.Now())
-	cfg.Tools = []map[string]any{finishTool}
+	var outcome toolOutcome
+	var onTool toolHandler
+	if req.CallMe {
+		cfg.Instructions = callMeInstructions(req, time.Now())
+		cfg.Tools = []map[string]any{askZizTool, endCallTool}
+		onTool = s.assistToolHandler(req.Owner, &outcome)
+	} else {
+		cfg.Instructions = instructions(req, time.Now())
+		cfg.Tools = []map[string]any{finishTool}
+		onTool = finishToolHandler(&outcome)
+	}
 	type rtDial struct {
 		rt  *realtime
 		err error
@@ -262,7 +336,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		}
 	}
 
-	callCtx, endCall := context.WithTimeout(ctx, maxCallTime)
+	callCtx, endCall := context.WithTimeout(ctx, s.callTimeout())
 	defer endCall()
 
 	var rec *recorder
@@ -278,7 +352,9 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	})
 	go media2.Run(callCtx)
 
-	res = s.converse(callCtx, d, rt, media2, log)
+	res = s.converse(callCtx, d, d.s.in, rt, media2, log, onTool)
+	res.Status, res.Summary, res.StartsAt, res.Address, res.People =
+		outcome.Status, outcome.Summary, outcome.StartsAt, outcome.Address, outcome.People
 	log.Info("call: audio stats", "rtp_in", media2.In.Load(), "rtp_out", media2.Out.Load(), "ziz_spoke_frames", media2.Voiced.Load())
 	if res.Status == "" {
 		res.Status = "needs_decision"
@@ -291,9 +367,97 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	return res
 }
 
+// toolOutcome accumulates what a realtime function call decided — set by
+// onTool, read back by the caller of converse once it returns (converse
+// itself only returns the parts it owns directly: transcript, duration).
+type toolOutcome struct {
+	Status, Summary, StartsAt, Address string
+	People                             int
+}
+
+// toolHandler reacts to one function call from the realtime model: output is
+// the function_call_output to send back, hangup asks converse to end the
+// call shortly after, speak asks the model to say something right away
+// (otherwise it stays silent until it decides to speak on its own).
+type toolHandler func(ctx context.Context, callID, name, args string) (output string, hangup, speak bool)
+
+// finishToolHandler is the tool set for business calls (call_business):
+// just finish_call, parsed into outcome.
+func finishToolHandler(outcome *toolOutcome) toolHandler {
+	return func(_ context.Context, _, name, args string) (string, bool, bool) {
+		if name != "finish_call" {
+			return `{"error":"unknown tool"}`, false, false
+		}
+		var p struct {
+			Status, Summary, Address string
+			StartsAt                 string `json:"starts_at"`
+			People                   int
+		}
+		_ = json.Unmarshal([]byte(args), &p)
+		outcome.Status, outcome.Summary = p.Status, strings.TrimSpace(p.Summary)
+		outcome.StartsAt, outcome.Address, outcome.People = strings.TrimSpace(p.StartsAt), strings.TrimSpace(p.Address), p.People
+		return `{"ok":true}`, true, false
+	}
+}
+
+// assistToolHandler is the tool set for talking to a known person by voice
+// (call_me, and incoming calls once identified): ask_ziz bridges to the real
+// Ziz (agent.Handle, via Service.Assistant) and end_call hangs up.
+func (s *Service) assistToolHandler(owner string, outcome *toolOutcome) toolHandler {
+	return func(ctx context.Context, _, name, args string) (string, bool, bool) {
+		switch name {
+		case "ask_ziz":
+			var p struct{ Request string }
+			_ = json.Unmarshal([]byte(args), &p)
+			if s.Assistant == nil {
+				return `{"error":"ziz is unavailable right now"}`, false, true
+			}
+			reply, err := s.Assistant(ctx, owner, p.Request)
+			if err != nil {
+				s.Log.Warn("call: ask_ziz", "owner", owner, "err", err)
+				return `{"error":"не получилось спросить Ziz, скажи, что перезвонишь"}`, false, true
+			}
+			b, _ := json.Marshal(map[string]string{"reply": reply})
+			return string(b), false, true
+		case "end_call":
+			var p struct{ Summary string }
+			_ = json.Unmarshal([]byte(args), &p)
+			outcome.Status, outcome.Summary = "done", strings.TrimSpace(p.Summary)
+			return `{"ok":true}`, true, false
+		default:
+			return `{"error":"unknown tool"}`, false, false
+		}
+	}
+}
+
+var askZizTool = map[string]any{
+	"type": "function", "name": "ask_ziz",
+	"description": "Передать настоящему Ziz (текстовому мозгу) то, что попросил человек — бронь, напоминание, вопрос, погода, что угодно, " +
+		"что умеет Ziz в чате. Возвращает ответ словами — скажи его собеседнику разговорно, не как чтение текста. " +
+		"Долгие дела Ziz сделает в фоне и напишет в чат сам — скажи человеку, что увидит это в Telegram/WhatsApp.",
+	"parameters": map[string]any{
+		"type": "object", "required": []string{"request"},
+		"properties": map[string]any{"request": map[string]any{"type": "string", "description": "что сказал человек, своими словами"}},
+	},
+}
+
+var endCallTool = map[string]any{
+	"type": "function", "name": "end_call",
+	"description": "Завершить звонок. Вызывай ПОСЛЕ того, как попрощался.",
+	"parameters": map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"summary": map[string]any{"type": "string", "description": "коротко, о чём был звонок и чем закончился, для памяти"},
+		},
+	},
+}
+
 // converse runs the conversation until the model finishes the call, the
-// other side hangs up or time runs out.
-func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *rtpSession, log *slog.Logger) (res Result) {
+// other side hangs up or time runs out. in is this call's stream of SIP
+// messages — the caller's own connection (d.s.in) for an outbound call, or a
+// per-call channel fed by the shared listener for an incoming one (see
+// Service.Listen), since that connection is read by many calls at once.
+func (s *Service) converse(ctx context.Context, d *dialog, in <-chan *sipMsg, rt *realtime, media *rtpSession, log *slog.Logger, onTool toolHandler) (res Result) {
 	events := rt.Events(ctx)
 	answered := time.Now()
 	modelEvents := map[string]int{}
@@ -328,7 +492,7 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 				_ = rt.Respond()
 			}
 
-		case m, ok := <-d.s.in:
+		case m, ok := <-in:
 			if !ok {
 				return res
 			}
@@ -374,20 +538,11 @@ func (s *Service) converse(ctx context.Context, d *dialog, rt *realtime, media *
 					log.Info("call: ziz", "text", t)
 				}
 			case "response.function_call_arguments.done":
-				if e.Name != "finish_call" {
-					_ = rt.ToolResult(e.CallID, `{"error":"unknown tool"}`, false)
-					continue
+				output, hangup, speak := onTool(ctx, e.CallID, e.Name, e.Arguments)
+				_ = rt.ToolResult(e.CallID, output, speak)
+				if hangup {
+					hangupAt = time.After(300 * time.Millisecond)
 				}
-				var p struct {
-					Status, Summary, Address string
-					StartsAt                 string `json:"starts_at"`
-					People                   int
-				}
-				_ = json.Unmarshal([]byte(e.Arguments), &p)
-				res.Status, res.Summary = p.Status, strings.TrimSpace(p.Summary)
-				res.StartsAt, res.Address, res.People = strings.TrimSpace(p.StartsAt), strings.TrimSpace(p.Address), p.People
-				_ = rt.ToolResult(e.CallID, `{"ok":true}`, false)
-				hangupAt = time.After(300 * time.Millisecond)
 			case "error":
 				log.Warn("call: model error", "error", string(e.Error))
 			case "session.updated":
@@ -445,6 +600,25 @@ func instructions(r Request, now time.Time) string {
   времени, сегодня — %s) и адрес заведения в address, если он прозвучал или уже известен: это попадёт в календарь клиента.
   Если попал на автоответчик или голосовое меню без живого человека — вызови finish_call со статусом no_answer, ничего не наговаривая.`,
 		r.Business, who, now.Format("Monday 02.01.2006 15:04"), r.Purpose, allowed, who, now.Format(time.DateOnly))
+}
+
+// callMeInstructions is for call_me: Ziz calling its own person, not a
+// business — warm and informal, and able to act on whatever they say via
+// ask_ziz (as opposed to instructions(), which only ever finishes the call).
+func callMeInstructions(r Request, now time.Time) string {
+	return fmt.Sprintf(`Ты — Ziz, голосовой помощник. Сейчас ты сам звонишь своему человеку по телефону (не он тебе) — ты сам попросил о звонке.
+Сейчас %s. Зачем звонишь: %s.
+
+Как говорить:
+- Тон тёплый, живой, как друг, а не как при звонке в заведение. Коротко, по одной мысли за раз.
+- Язык — русский, если человек не перешёл на казахский.
+- Поздоровайся и сразу скажи, зачем звонишь — по существу, без долгих вступлений.
+- Если человек о чём-то просит, что-то решает или отвечает на твой вопрос («да, бронируй», «нет, не надо», «перенеси на завтра») — вызови
+  ask_ziz с тем, что он сказал, своими словами, и озвучь результат разговорно, не как чтение текста. Можно уточнить детали голосом перед
+  этим, если неясно. Долгие дела Ziz допишет и сделает в фоне — скажи, что напишет в Telegram/WhatsApp.
+- Если человек не отвечает по существу (не слышно, не время) — не настаивай, попрощайся вежливо.
+- Попрощайся и вызови end_call с коротким summary — о чём был звонок и чем закончился.`,
+		now.Format("Monday 02.01.2006 15:04"), r.Purpose)
 }
 
 // CheckSIP registers with the provider and unregisters (for `ziz doctor`).

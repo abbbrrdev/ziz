@@ -77,6 +77,11 @@ type Config struct {
 	VoiceModel  string // ZIZ_VOICE_MODEL, default gpt-realtime-2.1
 	Voice       string // ZIZ_VOICE, default marin
 	DialFormat  string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
+	// CallMax caps how long one call may run (docs/tasks/05-calls.md).
+	CallMax time.Duration // ZIZ_CALL_MAX, default 5m
+	// CallsUserMaxDay caps phone calls placed for one person per day
+	// (call_business + call_me combined) — real money, unlike a reminder.
+	CallsUserMaxDay int // ZIZ_CALLS_USER_MAX_DAY, default 5
 
 	// Ziz Desktop: the Mac app that lets Ziz use the person's computer.
 	DesktopAddr   string // ZIZ_DESKTOP_ADDR, e.g. 100.95.143.21:8788 (Tailscale); empty = off
@@ -255,6 +260,12 @@ func Load(envFile string) (*Config, error) {
 	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
 	c.Voice = get("ZIZ_VOICE", "marin")
 	c.DialFormat = get("ZIZ_DIAL_FORMAT", "8")
+	if c.CallMax, err = time.ParseDuration(get("ZIZ_CALL_MAX", "5m")); err != nil {
+		return nil, fmt.Errorf("ZIZ_CALL_MAX: %w", err)
+	}
+	if c.CallsUserMaxDay, err = strconv.Atoi(get("ZIZ_CALLS_USER_MAX_DAY", "5")); err != nil {
+		return nil, fmt.Errorf("ZIZ_CALLS_USER_MAX_DAY: %w", err)
+	}
 	c.DesktopAddr = get("ZIZ_DESKTOP_ADDR", "")
 	c.DesktopURL = strings.TrimRight(get("ZIZ_DESKTOP_URL", ""), "/")
 	if c.DesktopURL == "" && c.DesktopAddr != "" && !strings.HasPrefix(c.DesktopAddr, "0.0.0.0") && !strings.HasPrefix(c.DesktopAddr, ":") {

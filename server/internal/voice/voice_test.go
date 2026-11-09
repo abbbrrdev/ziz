@@ -372,9 +372,343 @@ func TestZadarmaBalance(t *testing.T) {
 		w.Write([]byte(`{"status":"success","balance":6964.66,"currency":"KZT"}`))
 	}))
 	defer srv.Close()
-	b, err := zadarmaBalance(context.Background(), srv.URL, "k", "s")
-	if err != nil || b != "6964.66 KZT" {
-		t.Fatalf("%q %v", b, err)
+	bal, cur, err := zadarmaBalanceAmount(context.Background(), srv.URL, "k", "s")
+	if err != nil || bal != 6964.66 || cur != "KZT" {
+		t.Fatalf("%v %q %v", bal, cur, err)
+	}
+}
+
+// ---------- incoming calls: fake telco (registrar + caller) + fake OpenAI ----------
+
+// fakeTelco plays both roles an incoming call needs from the provider side:
+// it answers Ziz's REGISTER, then (on sendInvite) places a call to the
+// address Ziz registered from, acting as the caller for the rest of the dialog.
+type fakeTelco struct {
+	t         *testing.T
+	conn      *net.UDPConn
+	callerRTP *net.UDPConn
+	mu        sync.Mutex
+	seen      []string
+	ziz       *net.UDPAddr // learned from Ziz's REGISTER
+	zizRTP    *net.UDPAddr // learned from Ziz's 200 OK SDP
+	callID    string
+	fromHdr   string
+	target    string
+}
+
+func (f *fakeTelco) log(s string) { f.mu.Lock(); f.seen = append(f.seen, s); f.mu.Unlock() }
+func (f *fakeTelco) saw() string  { f.mu.Lock(); defer f.mu.Unlock(); return strings.Join(f.seen, " ") }
+
+func (f *fakeTelco) run() {
+	buf := make([]byte, 65535)
+	for {
+		n, from, err := f.conn.ReadFromUDP(buf)
+		if err != nil {
+			return
+		}
+		m, err := parseSIP(append([]byte(nil), buf[:n]...))
+		if err != nil {
+			continue
+		}
+		if m.IsRequest() {
+			switch m.Method {
+			case "REGISTER":
+				f.ziz = from
+				f.log("REGISTER")
+				r := &sipMsg{Status: 200, Reason: "OK"}
+				for _, v := range m.All("Via") {
+					r.Add("Via", v)
+				}
+				r.Add("From", m.Get("From"))
+				to := m.Get("To")
+				if !strings.Contains(to, "tag=") {
+					to += ";tag=reg1"
+				}
+				r.Add("To", to)
+				r.Add("Call-ID", m.Get("Call-ID"))
+				r.Add("CSeq", m.Get("CSeq"))
+				r.Add("Expires", m.Get("Expires"))
+				f.conn.WriteToUDP(r.Bytes(), from)
+			case "BYE":
+				f.log("BYE")
+				r := &sipMsg{Status: 200, Reason: "OK"}
+				for _, v := range m.All("Via") {
+					r.Add("Via", v)
+				}
+				r.Add("From", m.Get("From"))
+				r.Add("To", m.Get("To"))
+				r.Add("Call-ID", m.Get("Call-ID"))
+				r.Add("CSeq", m.Get("CSeq"))
+				f.conn.WriteToUDP(r.Bytes(), from)
+			}
+			continue
+		}
+		switch m.Status {
+		case 180:
+			f.log("180")
+		case 200:
+			f.log("200")
+			ip, port, _, err := answerSDP(m.Body)
+			if err != nil {
+				f.t.Errorf("fakeTelco: bad answer sdp: %v", err)
+				continue
+			}
+			f.zizRTP = &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
+			ack := &sipMsg{Method: "ACK", URI: f.target}
+			ack.Add("Via", fmt.Sprintf("SIP/2.0/UDP 127.0.0.1:%d;branch=z9hG4bKack1;rport", f.conn.LocalAddr().(*net.UDPAddr).Port))
+			ack.Add("From", f.fromHdr)
+			ack.Add("To", m.Get("To"))
+			ack.Add("Call-ID", f.callID)
+			ack.Add("CSeq", "1 ACK")
+			f.conn.WriteToUDP(ack.Bytes(), from)
+			f.log("ACK")
+			go func() {
+				time.Sleep(100 * time.Millisecond)
+				pkt := make([]byte, 12+160)
+				pkt[0], pkt[1] = 0x80, 0
+				for i := range 5 {
+					binary.BigEndian.PutUint16(pkt[2:], uint16(i))
+					f.callerRTP.WriteToUDP(pkt, f.zizRTP)
+					time.Sleep(20 * time.Millisecond)
+				}
+			}()
+		}
+	}
+}
+
+// sendInvite places a call to Ziz's registered address (learned from the
+// REGISTER it already saw), offering the caller's RTP port.
+func (f *fakeTelco) sendInvite(callerRTPPort int) {
+	f.callID = randHex(8) + "@caller"
+	f.fromHdr = `<sip:77011234567@pbx>;tag=callerTag1`
+	inv := &sipMsg{Method: "INVITE", URI: "sip:560107-100@pbx"}
+	viaPort := f.conn.LocalAddr().(*net.UDPAddr).Port
+	inv.Add("Via", fmt.Sprintf("SIP/2.0/UDP 127.0.0.1:%d;branch=z9hG4bKinv1;rport", viaPort))
+	inv.Add("From", f.fromHdr)
+	inv.Add("To", "<sip:560107-100@pbx>")
+	inv.Add("Call-ID", f.callID)
+	inv.Add("CSeq", "1 INVITE")
+	inv.Add("Contact", fmt.Sprintf("<sip:caller@127.0.0.1:%d>", viaPort))
+	inv.Add("Content-Type", "application/sdp")
+	inv.Body = []byte(fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP 0\r\n", callerRTPPort))
+	f.target = inv.URI
+	f.log("INVITE")
+	f.conn.WriteToUDP(inv.Bytes(), f.ziz)
+}
+
+// fakeRealtimeAskZiz is a fake Realtime server exercising the incoming-call
+// (and call_me) tool set: it asks ask_ziz once, speaks whatever came back,
+// then ends the call.
+func fakeRealtimeAskZiz(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+		conn, brw, _ := w.(http.Hijacker).Hijack()
+		defer conn.Close()
+		fmt.Fprintf(brw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+			base64.StdEncoding.EncodeToString(sum[:]))
+		brw.Flush()
+		ws := &wsConn{conn: conn, r: brw.Reader}
+		write := func(v any) {
+			b, _ := json.Marshal(v)
+			hdr := []byte{0x81}
+			if len(b) < 126 {
+				hdr = append(hdr, byte(len(b)))
+			} else {
+				hdr = append(hdr, 126)
+				hdr = binary.BigEndian.AppendUint16(hdr, uint16(len(b)))
+			}
+			conn.Write(append(hdr, b...))
+		}
+		asked, finished := false, false
+		for {
+			msg, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			var e struct{ Type string }
+			json.Unmarshal(msg, &e)
+			switch e.Type {
+			case "session.update":
+				write(map[string]any{"type": "session.updated"})
+			case "input_audio_buffer.append":
+				if asked {
+					continue
+				}
+				asked = true
+				write(map[string]any{"type": "response.function_call_arguments.done", "name": "ask_ziz", "call_id": "c1",
+					"arguments": `{"request":"какая погода"}`})
+			case "response.create":
+				if finished {
+					continue
+				}
+				finished = true
+				write(map[string]any{"type": "response.output_audio_transcript.done", "transcript": "сделал, всё хорошо"})
+				write(map[string]any{"type": "response.function_call_arguments.done", "name": "end_call", "call_id": "c2",
+					"arguments": `{"summary":"помог с погодой"}`})
+			}
+		}
+	}))
+}
+
+func TestIncomingCallEndToEnd(t *testing.T) {
+	pbxConn, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	defer pbxConn.Close()
+	callerRTP, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	defer callerRTP.Close()
+	f := &fakeTelco{t: t, conn: pbxConn, callerRTP: callerRTP}
+	go f.run()
+
+	rtSrv := fakeRealtimeAskZiz(t)
+	defer rtSrv.Close()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+		Account: Account{Server: pbxConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
+	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
+
+	var gotOwner, gotRequest string
+	s.Assistant = func(_ context.Context, owner, request string) (string, error) {
+		gotOwner, gotRequest = owner, request
+		return "сделал, всё хорошо", nil
+	}
+	s.Identify = func(phone string) (string, bool) {
+		if phone == "77011234567" {
+			return "tg:1", true
+		}
+		return "", false
+	}
+
+	results := make(chan IncomingResult, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		if err := s.Listen(ctx, func(r IncomingResult) { results <- r }); err != nil && ctx.Err() == nil {
+			t.Errorf("listen: %v", err)
+		}
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(f.saw(), "REGISTER") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(f.saw(), "REGISTER") {
+		t.Fatal("no registration seen")
+	}
+	f.sendInvite(callerRTP.LocalAddr().(*net.UDPAddr).Port)
+
+	var res IncomingResult
+	select {
+	case res = <-results:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("call did not finish; telco saw: %s", f.saw())
+	}
+	if !res.Known || res.Handle != "tg:1" || res.From != "77011234567" {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Summary != "помог с погодой" {
+		t.Errorf("summary = %q", res.Summary)
+	}
+	if gotOwner != "tg:1" || gotRequest != "какая погода" {
+		t.Fatalf("assistant not called correctly: owner=%q request=%q", gotOwner, gotRequest)
+	}
+	time.Sleep(100 * time.Millisecond)
+	saw := f.saw()
+	for _, want := range []string{"REGISTER", "INVITE", "180", "200", "ACK", "BYE"} {
+		if !strings.Contains(saw, want) {
+			t.Errorf("telco did not see %s: %s", want, saw)
+		}
+	}
+}
+
+// fakeRealtimeEndCall greets and hangs up right away, without ask_ziz — a
+// stranger's tool set doesn't offer it, so the model (correctly) never tries.
+func fakeRealtimeEndCall(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sum := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+		conn, brw, _ := w.(http.Hijacker).Hijack()
+		defer conn.Close()
+		fmt.Fprintf(brw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+			base64.StdEncoding.EncodeToString(sum[:]))
+		brw.Flush()
+		ws := &wsConn{conn: conn, r: brw.Reader}
+		write := func(v any) {
+			b, _ := json.Marshal(v)
+			hdr := []byte{0x81}
+			if len(b) < 126 {
+				hdr = append(hdr, byte(len(b)))
+			} else {
+				hdr = append(hdr, 126)
+				hdr = binary.BigEndian.AppendUint16(hdr, uint16(len(b)))
+			}
+			conn.Write(append(hdr, b...))
+		}
+		done := false
+		for {
+			msg, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			var e struct{ Type string }
+			json.Unmarshal(msg, &e)
+			switch e.Type {
+			case "session.update":
+				write(map[string]any{"type": "session.updated"})
+			case "input_audio_buffer.append":
+				if done {
+					continue
+				}
+				done = true
+				write(map[string]any{"type": "response.output_audio_transcript.done", "transcript": "Это Ziz, напишите в Telegram"})
+				write(map[string]any{"type": "response.function_call_arguments.done", "name": "end_call", "call_id": "c1",
+					"arguments": `{"summary":"незнакомый номер, попросил написать в чат"}`})
+			}
+		}
+	}))
+}
+
+// TestIncomingCallStranger checks the no-Identify-match path: no ask_ziz
+// available, the call still ends cleanly, and the result says Known=false.
+func TestIncomingCallStranger(t *testing.T) {
+	pbxConn, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	defer pbxConn.Close()
+	callerRTP, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	defer callerRTP.Close()
+	f := &fakeTelco{t: t, conn: pbxConn, callerRTP: callerRTP}
+	go f.run()
+
+	rtSrv := fakeRealtimeEndCall(t)
+	defer rtSrv.Close()
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+		Account: Account{Server: pbxConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
+	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
+	s.Identify = func(string) (string, bool) { return "", false }
+	assistantCalled := false
+	s.Assistant = func(context.Context, string, string) (string, error) { assistantCalled = true; return "", nil }
+
+	results := make(chan IncomingResult, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Listen(ctx, func(r IncomingResult) { results <- r })
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(f.saw(), "REGISTER") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	f.sendInvite(callerRTP.LocalAddr().(*net.UDPAddr).Port)
+
+	var res IncomingResult
+	select {
+	case res = <-results:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("call did not finish; telco saw: %s", f.saw())
+	}
+	if res.Known || res.Handle != "" {
+		t.Fatalf("result = %+v", res)
+	}
+	if assistantCalled {
+		t.Error("a stranger must never reach the Assistant bridge")
 	}
 }
 

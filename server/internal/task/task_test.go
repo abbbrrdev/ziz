@@ -223,6 +223,34 @@ func TestFollowupsAreInvisibleToDealQueries(t *testing.T) {
 	}
 }
 
+func TestCreateCallMe(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	at := time.Date(2026, 11, 13, 7, 0, 0, 0, time.UTC)
+	c, err := s.CreateCallMe("tg:1", "разбудить и напомнить про рейс", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Kind != KindCallMe || c.Status != StatusActive || !c.NextCheck.Equal(at) {
+		t.Fatalf("%+v", c)
+	}
+	if _, err := s.CreateCallMe("", "x", at); err == nil {
+		t.Fatal("empty owner should be rejected")
+	}
+
+	// call_me tasks stay out of deal listings and the "active tasks" prompt
+	// block, same as followups, but do show up in Due when their time comes.
+	if list := s.List("tg:1"); len(list) != 0 {
+		t.Fatalf("List must not return call_me tasks: %+v", list)
+	}
+	if active := s.Active("tg:1", 5); len(active) != 0 {
+		t.Fatalf("Active must not return call_me tasks: %+v", active)
+	}
+	due := s.Due(at.Add(time.Minute))
+	if len(due) != 1 || due[0].ID != c.ID {
+		t.Fatalf("Due must return the call_me task once its time comes: %+v", due)
+	}
+}
+
 func TestLockerSerializesPerID(t *testing.T) {
 	l := NewLocker()
 	unlockA := l.Lock("a")

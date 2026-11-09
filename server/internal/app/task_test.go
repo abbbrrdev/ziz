@@ -17,6 +17,7 @@ import (
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -185,5 +186,87 @@ func TestWatchTasksAdvancesDueAndOverdue(t *testing.T) {
 	a.tickTasks(context.Background(), d)
 	if len(tasks.Overdue(now)) != 0 {
 		t.Fatal("overdue nudge must only fire once")
+	}
+}
+
+func TestTickTasksRoutesCallMeToTickCallMe(t *testing.T) {
+	llm := &taskScriptedLLM{advanceTo: "Звонки сейчас недоступны"}
+	a, _, tasks, d, sender := newTaskTestApp(t, llm)
+	now := time.Date(2026, 11, 13, 7, 0, 0, 0, a.cfg.Location)
+	a.clock = func() time.Time { return now }
+	if _, err := tasks.CreateCallMe("tg:1", "разбудить", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	a.tickTasks(context.Background(), d)
+
+	got := waitForSent(t, sender, 1)
+	if got[0] != "tg:1|Звонки сейчас недоступны" {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestTickCallMeNoPhoneSaved(t *testing.T) {
+	llm := &taskScriptedLLM{advanceTo: "Нужен номер"}
+	a, _, tasks, d, sender := newTaskTestApp(t, llm)
+	a.calls = &voice.Service{} // non-nil: the phone check must fail before Start is ever called
+	tk, err := tasks.CreateCallMe("tg:1", "разбудить", a.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.tickCallMe(context.Background(), d, tk, a.now())
+
+	got := waitForSent(t, sender, 1)
+	if got[0] != "tg:1|Нужен номер" {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestTickCallMeDailyLimitExceeded(t *testing.T) {
+	llm := &taskScriptedLLM{advanceTo: "Лимит звонков на сегодня исчерпан"}
+	a, _, tasks, d, sender := newTaskTestApp(t, llm)
+	a.cfg.CallsUserMaxDay = 1
+	a.calls = &voice.Service{}
+	if _, err := a.store.SetPhone("tg:1", "+77011234567"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.MarkCallSent("tg:1", a.now().In(a.cfg.Location).Format(time.DateOnly)); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := tasks.CreateCallMe("tg:1", "разбудить", a.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.tickCallMe(context.Background(), d, tk, a.now())
+
+	got := waitForSent(t, sender, 1)
+	if got[0] != "tg:1|Лимит звонков на сегодня исчерпан" {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestOnIncomingCallKnownDispatchesNote(t *testing.T) {
+	llm := &taskScriptedLLM{chatReply: "Как всё прошло, рассказывай!"}
+	a, _, _, d, sender := newTaskTestApp(t, llm)
+
+	a.onIncomingCall(d, voice.IncomingResult{Handle: "tg:1", Known: true, Duration: 90 * time.Second})
+
+	got := waitForSent(t, sender, 1)
+	if got[0] != "tg:1|Как всё прошло, рассказывай!" {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestOnIncomingCallStrangerDoesNotDispatch(t *testing.T) {
+	llm := &taskScriptedLLM{chatReply: "не должно вызываться"}
+	a, _, _, d, sender := newTaskTestApp(t, llm)
+
+	a.onIncomingCall(d, voice.IncomingResult{Known: false, From: "77011112233"})
+
+	time.Sleep(100 * time.Millisecond)
+	if got := sender.snapshot(); len(got) != 0 {
+		t.Fatalf("a stranger call has no chat to notify: %v", got)
 	}
 }

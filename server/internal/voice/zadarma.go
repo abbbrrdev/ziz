@@ -17,10 +17,20 @@ import (
 // ZadarmaBalance reads the account balance through the Zadarma API (for
 // `ziz doctor`). Signature: base64(hex(hmac_sha1(method + params + md5(params), secret))).
 func ZadarmaBalance(ctx context.Context, key, secret string) (string, error) {
-	return zadarmaBalance(ctx, "https://api.zadarma.com", key, secret)
+	bal, cur, err := zadarmaBalanceAmount(ctx, "https://api.zadarma.com", key, secret)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%.2f %s", bal, cur), nil
 }
 
-func zadarmaBalance(ctx context.Context, base, key, secret string) (string, error) {
+// ZadarmaBalanceAmount is the numeric form, used by Service.call to refuse
+// placing a call when the account is out of money.
+func ZadarmaBalanceAmount(ctx context.Context, key, secret string) (float64, string, error) {
+	return zadarmaBalanceAmount(ctx, "https://api.zadarma.com", key, secret)
+}
+
+func zadarmaBalanceAmount(ctx context.Context, base, key, secret string) (float64, string, error) {
 	const method = "/v1/info/balance/"
 	params := ""
 	sum := md5.Sum([]byte(params))
@@ -30,12 +40,12 @@ func zadarmaBalance(ctx context.Context, base, key, secret string) (string, erro
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+method, nil)
 	if err != nil {
-		return "", err
+		return 0, "", err
 	}
 	req.Header.Set("Authorization", key+":"+sign)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
-		return "", err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
@@ -46,10 +56,10 @@ func zadarmaBalance(ctx context.Context, base, key, secret string) (string, erro
 		Message  string  `json:"message"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
-		return "", fmt.Errorf("zadarma: %s", resp.Status)
+		return 0, "", fmt.Errorf("zadarma: %s", resp.Status)
 	}
 	if r.Status != "success" {
-		return "", fmt.Errorf("zadarma: %s", r.Message)
+		return 0, "", fmt.Errorf("zadarma: %s", r.Message)
 	}
-	return fmt.Sprintf("%.2f %s", r.Balance, r.Currency), nil
+	return r.Balance, r.Currency, nil
 }
