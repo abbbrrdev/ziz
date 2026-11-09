@@ -182,7 +182,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
 - `internal/web` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`, по умолчанию
   127.0.0.1:8790; снаружи виден через reverse proxy на `ZIZ_PUBLIC_URL`) — отдельно
-  от локальной панели `ZIZ_HTTP_ADDR` (там `/v1/send` без пароля). `web.New` сразу
+  от локальной панели `ZIZ_HTTP_ADDR`: `/v1/chat` и `/v1/send` требуют Bearer-токен
+  `ZIZ_HTTP_TOKEN`, а без него выключены. `web.New` сразу
   поднимает `/`, `/privacy` (нужна для Google OAuth) и `/healthz`; другие пакеты
   регистрируют свои маршруты через `web.Handle` (например `/oauth/google/callback`
   в `app.serve`). Миддлвары: лимит тела 1 МиБ, таймаут 20с, заголовки безопасности,
