@@ -268,6 +268,13 @@ func (s *Store) AddLink(id, kind, ref string) error {
 	return err
 }
 
+func (s *Store) RemoveLink(id, kind, ref string) error {
+	_, err := s.Update(id, func(t *Task) {
+		t.Links = slices.DeleteFunc(t.Links, func(l Link) bool { return l.Kind == kind && l.Ref == ref })
+	})
+	return err
+}
+
 // FindByLink finds the (non-terminal) task that owns a given outreach
 // thread/call/reminder reference, if any.
 func (s *Store) FindByLink(kind, ref string) (Task, bool) {

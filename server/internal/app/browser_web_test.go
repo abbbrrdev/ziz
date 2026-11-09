@@ -1,0 +1,36 @@
+package app
+
+import (
+	"bytes"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rauan/ziz/internal/web"
+)
+
+func TestBrowserLiveLinkLandingDoesNotConsumeToken(t *testing.T) {
+	links, err := web.NewOneTimeLink(bytes.Repeat([]byte{7}, 32), 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{browserLinks: links}
+	token, err := links.Issue("session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/s/"+token, nil)
+	req.SetPathValue("token", token)
+	rr := httptest.NewRecorder()
+	a.handleBrowserLink(rr, req)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "/s/redeem") {
+		t.Fatalf("landing: %d %s", rr.Code, rr.Body.String())
+	}
+	if _, err = links.Consume(token); err != nil {
+		t.Fatalf("landing GET consumed token: %v", err)
+	}
+	if _, err = links.Consume(token); err == nil {
+		t.Fatal("one-time token replay accepted")
+	}
+}

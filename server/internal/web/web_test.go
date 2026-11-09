@@ -80,6 +80,14 @@ func TestURL(t *testing.T) {
 	}
 }
 
+func TestSafeLogPathRedactsBrowserSecrets(t *testing.T) {
+	for in, want := range map[string]string{"/s/bearer-token": "/s/[redacted]", "/s/view/session-secret/shot": "/s/view/[redacted]/shot", "/s/redeem": "/s/redeem"} {
+		if got := safeLogPath(in); got != want {
+			t.Fatalf("safeLogPath(%q)=%q want %q", in, got, want)
+		}
+	}
+}
+
 func TestBodyTooLarge(t *testing.T) {
 	s := testServer()
 	s.Handle("POST /echo", func(w http.ResponseWriter, r *http.Request) {

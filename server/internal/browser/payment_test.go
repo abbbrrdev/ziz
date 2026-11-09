@@ -30,3 +30,15 @@ func TestDetectPaymentFixtures(t *testing.T) {
 		t.Fatalf("normal page blocked: %+v", got)
 	}
 }
+
+func TestDetectHumanInput(t *testing.T) {
+	if got := DetectHumanInput(`<input type="password" autocomplete="current-password">`); got == "" {
+		t.Fatal("password field not detected")
+	}
+	if got := DetectHumanInput(`<div class="g-recaptcha">`); got == "" {
+		t.Fatal("captcha not detected")
+	}
+	if got := DetectHumanInput(`<input name="email">`); got != "" {
+		t.Fatalf("normal field flagged: %q", got)
+	}
+}

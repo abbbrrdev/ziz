@@ -26,12 +26,13 @@ import (
 
 // Job is what a computer should do next.
 type Job struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done
-	Actions []Action `json:"actions,omitempty"`
-	Text    string   `json:"text,omitempty"`  // status line / question / phrase to speak / final answer
-	Point   *Target  `json:"point,omitempty"` // answer: fly the pointer here (screenshot pixels of the ask)
-	Paste   string   `json:"paste,omitempty"` // answer: paste this where the cursor is
+	ID                string   `json:"id"`
+	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done
+	Actions           []Action `json:"actions,omitempty"`
+	Text              string   `json:"text,omitempty"`               // status line / question / phrase to speak / final answer
+	Point             *Target  `json:"point,omitempty"`              // answer: fly the pointer here (screenshot pixels of the ask)
+	Paste             string   `json:"paste,omitempty"`              // answer: paste this where the cursor is
+	AllowIrreversible bool     `json:"allow_irreversible,omitempty"` // one approved booking action; never bypasses payment protection
 }
 
 // Action mirrors the Responses API computer actions.

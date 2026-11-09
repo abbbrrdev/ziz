@@ -74,7 +74,7 @@ func (l *OneTimeLink) Consume(token string) (string, error) {
 		return "", errors.New("web: invalid one-time link")
 	}
 	var p linkPayload
-	if json.Unmarshal(raw, &p) != nil || p.ID == "" || p.Value == "" || p.Expires < l.now().Unix() {
+	if json.Unmarshal(raw, &p) != nil || p.ID == "" || p.Value == "" || p.Expires <= l.now().Unix() {
 		return "", errors.New("web: expired one-time link")
 	}
 	l.mu.Lock()

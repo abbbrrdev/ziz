@@ -94,8 +94,9 @@ type Computers interface {
 }
 
 type BrowserTasks interface {
-	Start(ctx context.Context, owner, taskID, instruction string) (string, error)
+	Start(ctx context.Context, owner, taskID, instruction string, confirmed bool) (string, error)
 	Stop(owner string) bool
+	Confirm(owner, taskID string) bool
 }
 
 func (a *Agent) SetBrowser(b BrowserTasks) { a.browser = b }
@@ -161,7 +162,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	}
 
 	u := a.store.User(handle, 0) // City 0 = not known yet
-	tc := toolCtx{handle: handle, city: a.defaultCity, now: now}
+	tc := toolCtx{handle: handle, city: a.defaultCity, now: now, userText: text}
 	known, cityKnown := kino.CityByID(u.City)
 	if cityKnown {
 		tc.city = known.ID

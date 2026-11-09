@@ -161,6 +161,19 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   координаты move = ответ, в пикселях скриншота) → Job{answer, text, point}; write_text →
   Job{answer, text, paste}; do_on_computer → обычная задача Runner'а; ask_ziz (только
   связанный компьютер) → hub.Assistant. /desktop/transcribe — WAV → {text}.
+- `internal/browser` — headless Google Chrome на сервере через общий `internal/ws` и CDP,
+  без Playwright/chromedp. По одной persistent-профиль-сессии на владельца; Chromium держит
+  отдельный user-data-dir, профиль сохраняется между задачами, после закрытия сериализуется
+  и шифруется AES-GCM через `ZIZ_SECRET_KEY` (во время работы каталог доступен только
+  пользователю ziz). Язык ru-KZ, часовой пояс Asia/Almaty, окно 1280×800. Лимит параллельных
+  профилей `ZIZ_BROWSER_MAX` (2), простой 10 минут. `desktop.OpenAIRunner` управляет им через
+  адаптер `browser.Runner`; отдельного цикла модели нет. Перед каждым действием CDP проверяются
+  URL, поля карты и iframe шлюзов; платёжный экран блокирует действия Ziz. CAPTCHA, пароли и
+  SMS вводит человек в живом виде. Кнопка брони/записи блокируется до явного «да» в чате;
+  подтверждение одноразовое и действует 15 минут. `web_task` и `web_task_stop` доступны из чата;
+  `LinkBrowser` привязывает web_task и computer_task к долгому делу, результат передаётся в
+  `Agent.Advance`. Telegram получает итоговый скриншот через sendPhoto. Установка Chrome на
+  Ubuntu: `sudo ./deploy/setup-browser.sh`.
 - `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
   (треды в data/outreach.json). См. «Брони через WhatsApp» ниже.
 - `internal/web` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`, по умолчанию
@@ -169,11 +182,17 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   поднимает `/`, `/privacy` (нужна для Google OAuth) и `/healthz`; другие пакеты
   регистрируют свои маршруты через `web.Handle` (например `/oauth/google/callback`
   в `app.serve`). Миддлвары: лимит тела 1 МиБ, таймаут 20с, заголовки безопасности,
-  логирование без query-параметров (там коды OAuth). Это минимальный срез задачи 0
-  (docs/tasks/00-public-url.md) под нужды почты — generic одноразовые ссылки
-  (`web.OneTimeLink`) и `deploy/setup-tunnel.sh` ещё не сделаны.
+  логирование без query-параметров и с редактированием токенов из `/s/…`.
+  `web.OneTimeLink` подписывает токены HMAC-SHA256 с ключом `ZIZ_SECRET_KEY`, TTL и
+  однократным погашением. Живой вид `/s/<token>` — 15 минут; GET-предпросмотр не погашает
+  ссылку, браузер владельца погашает её отдельным POST. После погашения выдаётся HttpOnly,
+  Secure cookie; `/s/view/<id>` передаёт снимки и действия человека только его браузеру.
+  Страница явно запрещает вводить данные карты, а доступный HTTPS-адрес оплаты можно открыть
+  у себя, не вводя данные через Ziz. Одноразовые ссылки задачи 0 теперь реализованы;
+  `deploy/setup-tunnel.sh` (Cloudflare Tunnel) ещё не сделан.
 - `internal/crypt` — AES-256-GCM для секретов на диске (сейчас — токены Google),
-  ключ `ZIZ_SECRET_KEY` (32 байта, base64; `openssl rand -base64 32`).
+  ключ `ZIZ_SECRET_KEY` (32 байта, base64; `openssl rand -base64 32`), также шифрует
+  сохранённые профили облачного браузера после закрытия Chrome.
 - `internal/google` — OAuth 2.0 (authorization code + PKCE) на чистом net/http для
   одного человека за раз: `Connect(handle, scopes)` → ссылка на вход Google (её
   модель отдаёт человеку как есть), `Callback` обменивает код на токен,
@@ -263,9 +282,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   `CallRequest.TaskID`, round-trip без отдельного реестра звонков); `app.watchTasks`
   (тик раз в минуту, `app.tickTasks` — тело тика, вынесено для тестов) — `Due` (наступило
   `next_check`, который дело само поставило через `task_update`) и `Overdue` (дедлайн
-  прошёл без результата, бьёт только один раз — `DeadlineNotified`). computer_task (Ziz
-  Desktop) и web_task (задача 4, облачный браузер) к делам пока НЕ подключены — `LinkBrowser`
-  зарезервирован под это на будущее, как и `LinkTicket` под задачу 11.
+  прошёл без результата, бьёт только один раз — `DeadlineNotified`). `web_task` сохраняет
+  `LinkBrowser` по id сессии и отправляет её итог в `Agent.Advance`; `computer_task` сохраняет
+  тот же вид ссылки по id устройства и тоже продвигает дело через `Advance`. `LinkTicket`
+  зарезервирован под задачу 11.
   Напоминания себе (задача 3, docs/tasks/03-proactive.md) — поверх этого же `Task`/`Advance`,
   без отдельной модели/файла: `Task.Kind = "followup"` (вместо "" у дел), `Store.CreateFollowup`
   (what→Goal, why→первая заметка, checkAt→NextCheck), `Store.Active`/`List` фильтруют их

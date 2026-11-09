@@ -14,7 +14,7 @@ import (
 
 func browserTools() []tool {
 	return []tool{
-		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Вход, CAPTCHA и SMS вводит человек. Перед оплатой остановись; перед бронированием/записью спроси явное «да» в чате. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"}}}`)}, run: runWebTask},
+		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Вход, CAPTCHA и SMS вводит человек. Перед оплатой остановись; бронирование/запись можно подтвердить только после явного «да» в последнем сообщении человека: передай confirmed=true. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"true только после явного подтверждения ожидающего действия в чате"}}}`)}, run: runWebTask},
 		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.browser == nil {
 				return nil, errors.New("облачный браузер не настроен")
@@ -29,6 +29,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		Instruction string `json:"instruction"`
 		Site        string `json:"site"`
 		TaskID      string `json:"task_id"`
+		Confirmed   bool   `json:"confirmed"`
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
@@ -57,7 +58,10 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 			return nil, err
 		}
 	}
-	id, err := a.browser.Start(ctx, tc.handle, linkID, p.Instruction)
+	if p.Confirmed && (!explicitYes(tc.userText) || !a.browser.Confirm(tc.handle, linkID)) {
+		return nil, errors.New("не вижу ожидающего действия для подтверждения; спроси человека ещё раз")
+	}
+	id, err := a.browser.Start(ctx, tc.handle, linkID, p.Instruction, p.Confirmed)
 	if err != nil {
 		return nil, err
 	}
@@ -67,4 +71,12 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		}
 	}
 	return map[string]any{"started": true, "session_id": id, "note": "облачный браузер начал работу; напиши человеку, что займусь этим и пришлю итог"}, nil
+}
+
+func explicitYes(text string) bool {
+	switch strings.ToLower(strings.TrimSpace(strings.Trim(text, ".!?🙂👍"))) {
+	case "да", "да подтверждаю", "да, подтверждаю", "подтверждаю", "подтверждаю бронь", "подтверждаю запись", "можно", "согласен", "согласна", "да нажимай", "да бронируй", "да записывай":
+		return true
+	}
+	return false
 }

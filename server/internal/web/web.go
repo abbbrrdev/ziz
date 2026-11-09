@@ -82,8 +82,20 @@ func (s *Server) logged(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		s.log.Info("web", "method", r.Method, "path", r.URL.Path, "status", rec.status, "took", time.Since(start).Round(time.Millisecond))
+		s.log.Info("web", "method", r.Method, "path", safeLogPath(r.URL.Path), "status", rec.status, "took", time.Since(start).Round(time.Millisecond))
 	})
+}
+
+func safeLogPath(path string) string {
+	parts := strings.Split(path, "/")
+	if len(parts) >= 3 && parts[1] == "s" && parts[2] != "redeem" && parts[2] != "view" {
+		return "/s/[redacted]"
+	}
+	if len(parts) >= 4 && parts[1] == "s" && parts[2] == "view" {
+		parts[3] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
+	return path
 }
 
 type statusRecorder struct {

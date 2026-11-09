@@ -126,13 +126,17 @@ type app struct {
 	desktop    *desktop.Hub      // nil when Ziz Desktop is off
 	webBrowser *browser.Manager
 
-	web       *web.Server       // public HTTPS endpoints: OAuth callbacks, one-time links
-	google    *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
-	mail      *mail.Client      // nil alongside google
-	mailWatch *mail.Watch       // nil alongside google
-	calendar  *calendar.Service // always set: the built-in calendar works without Google
-	tasks     *task.Store       // always set: long-running tasks need no external configuration
-	clock     func() time.Time  // overridden in tests; nil means time.Now
+	web           *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
+	browserLinks  *web.OneTimeLink
+	liveMu        sync.Mutex
+	liveBySession map[string]liveView
+	liveViewers   map[string]liveView
+	google        *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail          *mail.Client      // nil alongside google
+	mailWatch     *mail.Watch       // nil alongside google
+	calendar      *calendar.Service // always set: the built-in calendar works without Google
+	tasks         *task.Store       // always set: long-running tasks need no external configuration
+	clock         func() time.Time  // overridden in tests; nil means time.Now
 }
 
 func (a *app) now() time.Time {
@@ -515,6 +519,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
 	}
 	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
+	if a.browserLinks != nil {
+		a.registerBrowserRoutes()
+	}
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)
 	go func() {
@@ -1059,11 +1066,25 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		a.log.Info("cloud browser disabled", "reason", "OPENAI_API_KEY is required for computer use")
 		return
 	}
+	if a.cfg.PublicURL == "" || len(a.cfg.SecretKey) != 32 {
+		a.log.Info("cloud browser disabled", "reason", "ZIZ_PUBLIC_URL and 32-byte ZIZ_SECRET_KEY are required for the live view")
+		return
+	}
+	links, err := web.NewOneTimeLink(a.cfg.SecretKey, 15*time.Minute)
+	if err != nil {
+		a.log.Warn("cloud browser disabled", "reason", err)
+		return
+	}
+	a.browserLinks = links
+	a.liveBySession = map[string]liveView{}
+	a.liveViewers = map[string]liveView{}
 	runner := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
-	runner.ExtraInstructions = "Ты управляешь облачным браузером, а не компьютером человека. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате."
-	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction string, s *browser.Session, progress func(string)) (string, error) {
-		return (browser.Runner{Runner: runner, Session: s, Progress: progress}).Run(runCtx, instruction)
+	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium на Linux, а не рабочим столом. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Если нужна авторизация, CAPTCHA или SMS-код, остановись для человека. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
+	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction string, s *browser.Session, progress func(string), confirmed bool) (string, error) {
+		return (browser.Runner{Runner: runner, Session: s, Progress: progress, AllowIrreversible: confirmed}).Run(runCtx, instruction)
 	})
+	m.SecretKey = append([]byte(nil), a.cfg.SecretKey...)
+	m.OnError = func(err error) { a.log.Error("browser profile save", "err", err) }
 	var pmu sync.Mutex
 	last := map[string]time.Time{}
 	m.OnProgress = func(owner, id, text string) {
@@ -1087,10 +1108,52 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		if result == "" {
 			result = "Работа в браузере завершена."
 		}
-		if linked, ok := a.tasks.FindByLink(task.LinkBrowser, o.ID); ok {
-			a.advanceTask(ctx, d, linked.ID, "web_task завершена: "+result)
+		var paymentBlocked *browser.PaymentBlockedError
+		var irreversibleBlocked *browser.IrreversibleBlockedError
+		liveLink := ""
+		if errors.As(o.Err, &paymentBlocked) || errors.As(o.Err, &irreversibleBlocked) || o.HandoffReason != "" {
+			if o.HandoffReason != "" {
+				result = "Нужна помощь: " + o.HandoffReason + ". Продолжи в живом виде браузера."
+			}
+			token, issueErr := a.browserLinks.Issue(o.ID)
+			if issueErr == nil {
+				view := liveView{SessionID: o.ID, Owner: o.Owner, Expires: time.Now().Add(15 * time.Minute)}
+				if browser.CanOpenPaymentURL(o.URL) {
+					view.PaymentURL = o.URL
+				}
+				a.liveMu.Lock()
+				for id, old := range a.liveBySession {
+					if !old.Expires.After(time.Now()) {
+						delete(a.liveBySession, id)
+					}
+				}
+				a.liveBySession[o.ID] = view
+				a.liveMu.Unlock()
+				m.Pin(o.Owner, view.Expires)
+				liveLink = a.web.URL("/s/" + token)
+				result += "\nЖивой вид браузера: " + liveLink
+			} else {
+				a.log.Warn("browser live link", "err", issueErr)
+			}
+		}
+		linkedTask := o.TaskID
+		if linkedTask == "" {
+			if linked, ok := a.tasks.FindByLink(task.LinkBrowser, o.ID); ok {
+				linkedTask = linked.ID
+			}
+		}
+		if linkedTask != "" {
+			a.advanceTask(ctx, d, linkedTask, "web_task завершена: "+result)
+			if liveLink != "" {
+				if err := r.Send(ctx, o.Owner, "Живой вид браузера: "+liveLink); err != nil {
+					a.log.Warn("browser live link send", "err", err)
+				}
+			}
 		} else {
-			d.dispatch(o.Owner, o.Owner, "[Задача в браузере завершена. Итог: "+result+"]")
+			if err := r.Send(ctx, o.Owner, result); err != nil {
+				a.log.Warn("browser result send", "err", err)
+			}
+			_ = a.store.AppendHistory(o.Owner, store.Turn{Role: "assistant", Text: result, At: time.Now()})
 		}
 		if strings.HasPrefix(o.Owner, "tg:") && r.tg != nil && len(o.Screenshot) > 0 {
 			if chatID, err := strconv.ParseInt(strings.TrimPrefix(o.Owner, "tg:"), 10, 64); err == nil {
@@ -1277,13 +1340,17 @@ func (c computers) Start(ctx context.Context, handle, name, instruction, taskID 
 	if _, atComputer := desktop.DeviceFrom(ctx); atComputer {
 		helper = "" // the person is at a computer: the result shows there, not in the chat
 	}
-	if err := c.hub.Start(ctx, desktop.Task{Device: d, Instruction: instruction, Helper: helper, TaskID: taskID}); err != nil {
-		return err
-	}
-	if taskID != "" && c.tasks != nil {
+	linked := taskID != "" && c.tasks != nil
+	if linked {
 		if err := c.tasks.AddLink(taskID, task.LinkBrowser, d.ID); err != nil {
 			return err
 		}
+	}
+	if err := c.hub.Start(ctx, desktop.Task{Device: d, Instruction: instruction, Helper: helper, TaskID: taskID}); err != nil {
+		if linked {
+			_ = c.tasks.RemoveLink(taskID, task.LinkBrowser, d.ID)
+		}
+		return err
 	}
 	return nil
 }

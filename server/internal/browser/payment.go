@@ -12,11 +12,13 @@ type PaymentRisk struct {
 }
 
 var (
-	inputTag  = regexp.MustCompile(`(?is)<input\b[^>]*>`)
-	iframeTag = regexp.MustCompile(`(?is)<iframe\b[^>]*>`)
-	attrValue = regexp.MustCompile(`(?is)(?:src|name|id|autocomplete|placeholder|title)\s*=\s*["']([^"']*)["']`)
-	cardField = regexp.MustCompile(`(?i)(card.?number|cardnumber|cc.?number|cc-number|credit.?card|card.?num|\bcvc\b|\bcvv\b|security.?code|expiration.?date|expiry.?date)`)
-	gateway   = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
+	inputTag          = regexp.MustCompile(`(?is)<input\b[^>]*>`)
+	iframeTag         = regexp.MustCompile(`(?is)<iframe\b[^>]*>`)
+	attrValue         = regexp.MustCompile(`(?is)(?:src|name|id|autocomplete|placeholder|title)\s*=\s*["']([^"']*)["']`)
+	cardField         = regexp.MustCompile(`(?i)(card.?number|cardnumber|cc.?number|cc-number|credit.?card|card.?num|\bcvc\b|\bcvv\b|security.?code|expiration.?date|expiry.?date)`)
+	gateway           = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
+	irreversibleLabel = regexp.MustCompile(`(?i)(купить|оплатить|к оплате|подтвердить брон|подтвердить заказ|забронировать|записаться|оформить заказ|confirm booking|place order|book now|reserve now|submit order)`)
+	humanInput        = regexp.MustCompile(`(?i)(captcha|recaptcha|hcaptcha|cf-challenge|one-time-code|verification code|sms.{0,20}код|код.{0,20}sms|одноразов.{0,15}код)`)
 )
 
 // DetectPayment checks the current URL and page markup before any CDP action.
@@ -44,4 +46,29 @@ func DetectPayment(rawURL, html string) PaymentRisk {
 		}
 	}
 	return PaymentRisk{}
+}
+
+func CanOpenPaymentURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	return !gateway.MatchString(strings.ToLower(u.Host))
+}
+
+func DetectHumanInput(html string) string {
+	low := strings.ToLower(html)
+	if humanInput.MatchString(low) {
+		return "нужно пройти CAPTCHA или ввести код подтверждения"
+	}
+	for _, tag := range inputTag.FindAllString(html, -1) {
+		attrs := strings.ToLower(tag)
+		if regexp.MustCompile(`(?i)type\s*=\s*["']?password`).MatchString(attrs) || strings.Contains(attrs, "current-password") {
+			return "нужно войти в аккаунт"
+		}
+		if strings.Contains(attrs, "one-time-code") {
+			return "нужно ввести код подтверждения"
+		}
+	}
+	return ""
 }

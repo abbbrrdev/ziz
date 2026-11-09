@@ -12,13 +12,16 @@ import (
 type fakeBrowser struct {
 	owner, taskID, instruction string
 	stopped                    bool
+	confirmOK, confirmed       bool
 }
 
-func (f *fakeBrowser) Start(_ context.Context, owner, taskID, instruction string) (string, error) {
+func (f *fakeBrowser) Start(_ context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
 	f.owner, f.taskID, f.instruction = owner, taskID, instruction
+	f.confirmed = confirmed
 	return "session-1", nil
 }
-func (f *fakeBrowser) Stop(owner string) bool { f.stopped = owner == f.owner; return f.stopped }
+func (f *fakeBrowser) Stop(owner string) bool            { f.stopped = owner == f.owner; return f.stopped }
+func (f *fakeBrowser) Confirm(owner, taskID string) bool { return f.confirmOK }
 
 func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
@@ -39,6 +42,23 @@ func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	linked, ok := a.tasks.FindByLink(task.LinkBrowser, "session-1")
 	if !ok || linked.ID != taskOut.ID {
 		t.Fatalf("browser link missing: %+v %v", linked, ok)
+	}
+}
+
+func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	f := &fakeBrowser{}
+	a.SetBrowser(f)
+	input := json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)
+	blocked := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: input})
+	if !blocked.IsError || f.owner != "" {
+		t.Fatalf("approval without pending action accepted: %+v", blocked)
+	}
+	// The browser's confirmation gate must have a pending irreversible action.
+	f.confirmOK = true
+	approved := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да подтверждаю"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: input})
+	if approved.IsError || !f.confirmed {
+		t.Fatalf("explicit approval not forwarded: %+v", approved)
 	}
 }
 

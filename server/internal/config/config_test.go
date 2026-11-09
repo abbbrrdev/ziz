@@ -29,6 +29,9 @@ func TestLoadChannels(t *testing.T) {
 	if c.Provider != ProviderOpenAI || c.Model != "gpt-6-luna" || !c.Has(ChannelTelegram) || c.Has(ChannelIMessage) {
 		t.Fatalf("%+v", c)
 	}
+	if c.BrowserMax != 2 || c.BrowserBin != "google-chrome-stable" {
+		t.Fatalf("browser defaults: max=%d bin=%q", c.BrowserMax, c.BrowserBin)
+	}
 	if !c.Allowed("tg:999", "@rauan") || !c.Allowed("87713061616") || c.Allowed("tg:999", "@stranger") {
 		t.Fatal("allow-list")
 	}
@@ -40,6 +43,14 @@ func TestLoadChannels(t *testing.T) {
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	if _, err = Load("x"); err == nil {
 		t.Fatal("telegram without token must fail")
+	}
+}
+
+func TestLoadBrowserMaxMustBePositive(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_BROWSER_MAX", "0")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("zero browser sessions accepted")
 	}
 }
 
