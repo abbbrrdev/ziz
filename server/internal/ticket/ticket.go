@@ -18,11 +18,14 @@ const (
 	StatusNew         = "new"
 	StatusTaken       = "taken"
 	StatusWaitingUser = "waiting_user"
+	StatusAI          = "ai"
 	StatusDone        = "done"
 	StatusCancelled   = "cancelled"
 )
 
-func Terminal(status string) bool { return status == StatusDone || status == StatusCancelled }
+func Terminal(status string) bool {
+	return status == StatusDone || status == StatusCancelled || status == StatusAI
+}
 
 type Message struct {
 	From     string    `json:"from"`
@@ -154,6 +157,20 @@ func (s *Store) Close(id, status, summary string) (Ticket, error) {
 		if summary != "" {
 			t.Messages = append(t.Messages, Message{From: t.Operator, Text: summary, At: t.Closed})
 		}
+		return nil
+	})
+}
+
+// ReturnToAI releases the live-chat mode without saying the request was completed.
+func (s *Store) ReturnToAI(id, operator string) (Ticket, error) {
+	return s.Update(id, func(t *Ticket) error {
+		if Terminal(t.Status) {
+			return errors.New("ticket is already closed")
+		}
+		if t.Operator != operator {
+			return errors.New("ticket belongs to another operator")
+		}
+		t.Status, t.Closed = StatusAI, s.now()
 		return nil
 	})
 }

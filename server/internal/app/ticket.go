@@ -127,6 +127,12 @@ func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, oper
 			return
 		}
 		_ = r.Send(ctx, a.cfg.OperatorChat, "#"+t.ID+"\nСуть: "+t.Summary+"\nЧто уже пробовал Ziz: "+t.Context)
+	case "/return":
+		t, e := a.tickets.ReturnToAI(id, operator)
+		if e != nil {
+			return
+		}
+		_ = r.Send(ctx, t.Owner, "🤖 Я снова на связи. Продолжим отсюда?")
 	default:
 		if strings.HasPrefix(parts[0], "#") {
 			t, e := a.tickets.Get(strings.TrimPrefix(parts[0], "#"))
@@ -163,9 +169,6 @@ func (a *app) routeTicketOwner(ctx context.Context, r router, handle, text strin
 	}
 	if t.Operator == "" {
 		return false
-	}
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(text)), "оператор") {
-		return false // ordinary chat remains with Ziz; explicit routing protects privacy and intent
 	}
 	_, e := a.tickets.AddMessage(t.ID, ticket.Message{From: handle, Text: text})
 	if e != nil {
