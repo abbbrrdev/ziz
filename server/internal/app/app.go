@@ -570,7 +570,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.web.Handle("POST /connectors/add/{token}", a.handleConnectorForm)
 	}
 	if a.connectorOAuth != nil {
-		a.web.Handle("GET /oauth/mcp/callback", a.handleConnectorOAuthCallback)
+		a.web.Handle("GET /oauth/mcp/callback", func(w http.ResponseWriter, r *http.Request) { a.handleConnectorOAuthCallback(w, r, d) })
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	if a.browserLinks != nil {

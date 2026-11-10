@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/web"
 	"html"
 	"net/http"
@@ -58,7 +59,7 @@ func (a *app) handleConnectorForm(w http.ResponseWriter, r *http.Request) {
 	web.WriteHTML(w, 200, "Сервис подключён", fmt.Sprintf("<p>Подключение %s готово. Вернитесь в чат с Ziz.</p>", html.EscapeString(name)))
 }
 
-func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Request) {
+func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
 	if a.connectorOAuth == nil {
 		web.WriteHTML(w, 404, "Подключения недоступны", "<p>Функция не настроена.</p>")
 		return
@@ -67,6 +68,12 @@ func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		web.WriteHTML(w, 400, "Не удалось подключить", "<p>"+html.EscapeString(err.Error())+"</p>")
 		return
+	}
+	text := "✅ " + x.Name + " подключён. Теперь могу работать с твоими данными в этом сервисе."
+	if err := d.out.Send(r.Context(), x.Owner, text); err != nil {
+		a.log.Warn("connector: send connected notice", "owner", x.Owner, "err", err)
+	} else {
+		_ = a.store.AppendHistory(x.Owner, store.Turn{Role: "assistant", Text: text, At: a.now()})
 	}
 	web.WriteHTML(w, 200, "Сервис подключён", "<p>"+html.EscapeString(x.Name)+" подключён. Вернитесь в чат с Ziz.</p>")
 }
