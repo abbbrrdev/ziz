@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,6 +15,8 @@ import (
 	"time"
 )
 
+const proxyDialAttemptTimeout = 3 * time.Second
+
 // ForwardProxy is a process-local forward proxy used only by Chromium. It
 // resolves a name once, rejects private destinations, and dials the checked IP
 // directly so a DNS rebinding response cannot redirect the connection later.
@@ -22,10 +25,17 @@ type ForwardProxy struct {
 	server   *http.Server
 	resolve  func(context.Context, string) ([]netip.Addr, error)
 	dial     func(context.Context, string, string) (net.Conn, error)
+	log      *slog.Logger
 	close    sync.Once
 }
 
 func StartForwardProxy() (*ForwardProxy, error) {
+	return StartForwardProxyWithLogger(nil)
+}
+
+// StartForwardProxyWithLogger starts the private Chromium-only proxy. Its log
+// records destinations without paths or query strings.
+func StartForwardProxyWithLogger(log *slog.Logger) (*ForwardProxy, error) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("browser proxy: listen: %w", err)
@@ -33,6 +43,7 @@ func StartForwardProxy() (*ForwardProxy, error) {
 	p := newForwardProxy(listener, func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}, (&net.Dialer{Timeout: 15 * time.Second}).DialContext)
+	p.log = log
 	go func() { _ = p.server.Serve(listener) }()
 	return p, nil
 }
@@ -56,23 +67,31 @@ func (p *ForwardProxy) Close() error {
 func (p *ForwardProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	host, port, err := requestHostPort(r)
 	if err != nil {
+		p.warn("browser proxy rejected invalid destination", "err", err)
 		http.Error(w, "invalid proxy destination", http.StatusBadRequest)
 		return
 	}
 	ips, err := p.checkedIPs(r.Context(), host)
 	if err != nil {
+		p.warn("browser proxy blocked destination", "host", host, "port", port, "err", err)
 		http.Error(w, "proxy blocked destination", http.StatusForbidden)
 		return
 	}
 	if r.Method == http.MethodConnect {
-		p.connect(w, r, ips, port)
+		p.connect(w, r, host, ips, port)
 		return
 	}
 	if r.URL.Scheme != "http" && r.URL.Scheme != "https" {
 		http.Error(w, "proxy requires an absolute HTTP URL", http.StatusBadRequest)
 		return
 	}
-	p.forward(w, r, ips, port)
+	p.forward(w, r, host, ips, port)
+}
+
+func (p *ForwardProxy) warn(msg string, args ...any) {
+	if p.log != nil {
+		p.log.Warn(msg, args...)
+	}
 }
 
 func requestHostPort(r *http.Request) (host, port string, err error) {
@@ -120,7 +139,24 @@ func (p *ForwardProxy) checkedIPs(ctx context.Context, host string) ([]netip.Add
 			return nil, errors.New("private IP")
 		}
 	}
-	return ips, nil
+	return preferIPv4(ips), nil
+}
+
+func preferIPv4(ips []netip.Addr) []netip.Addr {
+	ordered := make([]netip.Addr, 0, len(ips))
+	for _, raw := range ips {
+		ip := raw.Unmap()
+		if ip.Is4() {
+			ordered = append(ordered, ip)
+		}
+	}
+	for _, raw := range ips {
+		ip := raw.Unmap()
+		if !ip.Is4() {
+			ordered = append(ordered, ip)
+		}
+	}
+	return ordered
 }
 
 func blockedIP(ip netip.Addr) bool {
@@ -137,7 +173,9 @@ func blockedIP(ip netip.Addr) bool {
 func (p *ForwardProxy) dialChecked(ctx context.Context, ips []netip.Addr, port string) (net.Conn, error) {
 	var last error
 	for _, ip := range ips {
-		conn, err := p.dial(ctx, "tcp", net.JoinHostPort(ip.String(), port))
+		attemptCtx, cancel := context.WithTimeout(ctx, proxyDialAttemptTimeout)
+		conn, err := p.dial(attemptCtx, "tcp", net.JoinHostPort(ip.String(), port))
+		cancel()
 		if err == nil {
 			return conn, nil
 		}
@@ -146,9 +184,10 @@ func (p *ForwardProxy) dialChecked(ctx context.Context, ips []netip.Addr, port s
 	return nil, fmt.Errorf("proxy dial checked address: %w", last)
 }
 
-func (p *ForwardProxy) connect(w http.ResponseWriter, r *http.Request, ips []netip.Addr, port string) {
+func (p *ForwardProxy) connect(w http.ResponseWriter, r *http.Request, host string, ips []netip.Addr, port string) {
 	upstream, err := p.dialChecked(r.Context(), ips, port)
 	if err != nil {
+		p.warn("browser proxy connection failed", "host", host, "port", port, "err", err)
 		http.Error(w, "proxy destination unavailable", http.StatusBadGateway)
 		return
 	}
@@ -169,7 +208,7 @@ func (p *ForwardProxy) connect(w http.ResponseWriter, r *http.Request, ips []net
 	go func() { _, _ = io.Copy(client, upstream); _ = client.Close() }()
 }
 
-func (p *ForwardProxy) forward(w http.ResponseWriter, r *http.Request, ips []netip.Addr, port string) {
+func (p *ForwardProxy) forward(w http.ResponseWriter, r *http.Request, host string, ips []netip.Addr, port string) {
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Authorization")
@@ -183,6 +222,7 @@ func (p *ForwardProxy) forward(w http.ResponseWriter, r *http.Request, ips []net
 	defer transport.CloseIdleConnections()
 	resp, err := transport.RoundTrip(out)
 	if err != nil {
+		p.warn("browser proxy connection failed", "host", host, "port", port, "err", err)
 		http.Error(w, "proxy destination unavailable", http.StatusBadGateway)
 		return
 	}

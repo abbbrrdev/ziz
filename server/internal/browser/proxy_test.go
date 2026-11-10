@@ -2,10 +2,12 @@ package browser
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +36,49 @@ func TestForwardProxyBlocksDNSLoopback(t *testing.T) {
 	}, nil)
 	if _, err := p.checkedIPs(context.Background(), "attacker.example"); err == nil {
 		t.Fatal("DNS response to loopback was accepted")
+	}
+}
+
+func TestForwardProxyPrefersIPv4WhenIPv6IsUnavailable(t *testing.T) {
+	p := newForwardProxy(nil, func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("2001:4860:4860::8888"), netip.MustParseAddr("1.1.1.1")}, nil
+	}, nil)
+	ips, err := p.checkedIPs(context.Background(), "public.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attempted []string
+	p.dial = func(_ context.Context, _ string, addr string) (net.Conn, error) {
+		attempted = append(attempted, addr)
+		if strings.Contains(addr, "2001:") {
+			return nil, fmt.Errorf("IPv6 route unavailable")
+		}
+		client, peer := net.Pipe()
+		_ = peer.Close()
+		return client, nil
+	}
+	conn, err := p.dialChecked(context.Background(), ips, "443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if got, want := attempted, []string{"1.1.1.1:443"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("dial attempts = %v, want IPv4 first %v", got, want)
+	}
+}
+
+func TestForwardProxyLogsBlockedDestinationWithoutQuery(t *testing.T) {
+	var logs bytes.Buffer
+	p := newForwardProxy(nil, nil, nil)
+	p.log = slog.New(slog.NewTextHandler(&logs, nil))
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/private?card=never-log-this", nil)
+	rr := httptest.NewRecorder()
+	p.serveHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("blocked request status = %d", rr.Code)
+	}
+	if got := logs.String(); !strings.Contains(got, "127.0.0.1") || strings.Contains(got, "never-log-this") || strings.Contains(got, "card=") {
+		t.Fatalf("unsafe proxy log: %q", got)
 	}
 }
 

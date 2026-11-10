@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -22,6 +23,19 @@ func (f *fakeBrowser) Start(_ context.Context, owner, taskID, instruction string
 }
 func (f *fakeBrowser) Stop(owner string) bool            { f.stopped = owner == f.owner; return f.stopped }
 func (f *fakeBrowser) Confirm(owner, taskID string) bool { return f.confirmOK }
+
+type activeBrowserError struct{ id string }
+
+func (e activeBrowserError) Error() string             { return "browser task is already running" }
+func (e activeBrowserError) ExistingSessionID() string { return e.id }
+
+type alreadyRunningBrowser struct{}
+
+func (alreadyRunningBrowser) Start(context.Context, string, string, string, bool) (string, error) {
+	return "session-live", activeBrowserError{id: "session-live"}
+}
+func (alreadyRunningBrowser) Stop(string) bool            { return false }
+func (alreadyRunningBrowser) Confirm(string, string) bool { return false }
 
 func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
@@ -59,6 +73,15 @@ func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
 	approved := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да подтверждаю"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: input})
 	if approved.IsError || !f.confirmed {
 		t.Fatalf("explicit approval not forwarded: %+v", approved)
+	}
+}
+
+func TestWebTaskReturnsActiveSessionWithoutStartingAnother(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetBrowser(alreadyRunningBrowser{})
+	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"открой kino.kz"}`)})
+	if got.IsError || !strings.Contains(got.Content, `"session_id":"session-live"`) || !strings.Contains(got.Content, "уже выполняет") {
+		t.Fatalf("duplicate web_task = %+v", got)
 	}
 }
 

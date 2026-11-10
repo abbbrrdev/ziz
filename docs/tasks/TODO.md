@@ -68,6 +68,15 @@
       Chrome использует `<ZIZ_DATA_DIR>/browser/home` (0700) как HOME/XDG, запускается напрямую при наличии
       `/opt/google/chrome/chrome`; старт в фоне (20 с), быстрый выход сообщает человеку и Advance,
       а отфильтрованный stderr попадает в лог.
+- [x] Ревью-дополнение: повторный `web_task` владельца возвращает модели ID уже работающей сессии и не
+      отменяет её; только `web_task_stop` завершает запуск без сообщения человеку о `context canceled`.
+      После Navigate/кликов CDP ждёт load event и 500 мс сетевой тишины (максимум 15 с); прокси предпочитает
+      IPv4, ограничивает попытку адреса 3 секундами и логирует заблокированный/неудачный hostname:port без
+      path/query. UA без `HeadlessChrome`, Accept-Language `ru-KZ,ru;q=0.9`.
+- [x] Диагностика 2026-11-10: Chrome без прокси с изолированным HOME от доступного пользователя `botest`
+      вернул DOM kino.kz размером **39 098 байт**. Проверка именно от `ziz` потребует интерактивного sudo.
+      В старом журнале browser-proxy записей не было (они добавлены этим изменением); после деплоя проверить
+      `journalctl -u ziz --no-pager -n 500 | grep 'browser proxy'` — в строках не должно быть query.
 - [ ] На сервере установить Chromium: `cd ~/ziz/server && sudo ./deploy/setup-browser.sh`.
 - [ ] Проверить, что в `.env` заданы `ZIZ_PUBLIC_URL` и `ZIZ_SECRET_KEY` (не выводить значения).
       `ZIZ_BROWSER_MAX` по умолчанию 2; `ZIZ_BROWSER_BIN` — `google-chrome-stable`. После

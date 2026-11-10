@@ -8,13 +8,13 @@ import (
 )
 
 func TestManagerSessionLimitAndIdleExpiry(t *testing.T) {
-	finished := make(chan struct{}, 1)
+	finished := make(chan Outcome, 1)
 	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, _ string, _ *Session, _ func(string), _ bool) (string, error) {
 		<-ctx.Done()
 		return "stopped", ctx.Err()
 	})
 	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return &Session{}, nil }
-	m.OnDone = func(Outcome) { finished <- struct{}{} }
+	m.OnDone = func(o Outcome) { finished <- o }
 	if _, err := m.Start(context.Background(), "tg:one", "", "first", false); err != nil {
 		t.Fatal(err)
 	}
@@ -25,10 +25,18 @@ func TestManagerSessionLimitAndIdleExpiry(t *testing.T) {
 	base := m.now()
 	m.mu.Unlock()
 	m.Stop("tg:one")
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("cancelled browser task did not finish")
+	deadline := time.Now().Add(time.Second)
+	for {
+		m.mu.Lock()
+		busy := m.busy["tg:one"]
+		m.mu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancelled browser task did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	m.mu.Lock()
 	m.now = func() time.Time { return base.Add(IdleTimeout + time.Second) }
@@ -37,6 +45,45 @@ func TestManagerSessionLimitAndIdleExpiry(t *testing.T) {
 	if m.Session("tg:one") != nil {
 		t.Fatal("idle browser session was not closed")
 	}
+	select {
+	case o := <-finished:
+		t.Fatalf("explicit stop must not report cancellation as task failure: %+v", o)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestManagerReturnsActiveSessionInsteadOfReplacingIt(t *testing.T) {
+	ran := make(chan string, 2)
+	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, instruction string, _ *Session, _ func(string), _ bool) (string, error) {
+		ran <- instruction
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return &Session{}, nil }
+	first, err := m.Start(context.Background(), "tg:1", "", "first", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-ran:
+		if got != "first" {
+			t.Fatalf("runner instruction = %q, want first", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first browser task did not start")
+	}
+	second, err := m.Start(context.Background(), "tg:1", "", "second", false)
+	var active *AlreadyRunningError
+	if !errors.As(err, &active) || second != first || active.SessionID != first {
+		t.Fatalf("duplicate Start = %q, %v", second, err)
+	}
+	select {
+	case got := <-ran:
+		t.Fatalf("duplicate task reached runner: %q", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	m.Stop("tg:1")
+	m.Close()
 }
 
 func TestManagerOneShotBookingApproval(t *testing.T) {

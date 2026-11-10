@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -21,7 +22,16 @@ type Outcome struct {
 type taskRun struct {
 	id, owner, taskID string
 	cancel            context.CancelFunc
+	stopRequested     bool
 }
+
+// AlreadyRunningError gives the agent the active run ID without treating a
+// repeated tool call as a reason to replace the person's task.
+type AlreadyRunningError struct{ SessionID string }
+
+func (e *AlreadyRunningError) Error() string             { return "browser task is already running" }
+func (e *AlreadyRunningError) ExistingSessionID() string { return e.SessionID }
+
 type pendingApproval struct {
 	taskID  string
 	expires time.Time
@@ -35,6 +45,7 @@ type Manager struct {
 	OnError         func(error)
 	OnProgress      func(owner, id, text string)
 	OnDone          func(Outcome)
+	Log             *slog.Logger
 	mu              sync.Mutex
 	sessions        map[string]*Session
 	lastUsed        map[string]time.Time
@@ -67,7 +78,17 @@ func (m *Manager) Start(parent context.Context, owner, taskID, instruction strin
 	}
 	m.pruneLocked()
 	if m.busy[owner] {
+		id := ""
+		for _, r := range m.runs {
+			if r.owner == owner {
+				id = r.id
+				break
+			}
+		}
 		m.mu.Unlock()
+		if id != "" {
+			return id, &AlreadyRunningError{SessionID: id}
+		}
 		return "", errors.New("у тебя уже выполняется задача в браузере")
 	}
 	if m.sessions[owner] == nil && len(m.sessions)+len(m.starting) >= max(m.Max, 1) {
@@ -147,7 +168,7 @@ func (m *Manager) startSession(ctx context.Context, owner string) (*Session, err
 	starter := m.StartSession
 	if starter == nil {
 		starter = func(c context.Context, binary, dir, owner string) (*Session, error) {
-			return Start(c, binary, dir, owner, m.SecretKey)
+			return StartWithLogger(c, binary, dir, owner, m.SecretKey, m.Log)
 		}
 	}
 	s, err := starter(startCtx, m.Binary, m.DataDir, owner)
@@ -188,6 +209,7 @@ func (m *Manager) reportError(err error) {
 
 func (m *Manager) finish(o Outcome) {
 	m.mu.Lock()
+	run := m.runs[o.ID]
 	delete(m.runs, o.ID)
 	delete(m.starting, o.Owner)
 	m.busy[o.Owner] = false
@@ -200,8 +222,9 @@ func (m *Manager) finish(o Outcome) {
 	if errors.As(o.Err, &blocked) {
 		m.pendingApproval[o.Owner] = pendingApproval{taskID: o.TaskID, expires: m.now().Add(15 * time.Minute)}
 	}
+	silentStop := run != nil && run.stopRequested && errors.Is(o.Err, context.Canceled)
 	m.mu.Unlock()
-	if m.OnDone != nil {
+	if !silentStop && m.OnDone != nil {
 		m.OnDone(o)
 	}
 }
@@ -223,6 +246,7 @@ func (m *Manager) Stop(owner string) bool {
 	stopped := false
 	for _, r := range m.runs {
 		if owner == "" || r.owner == owner {
+			r.stopRequested = true
 			r.cancel()
 			stopped = true
 		}

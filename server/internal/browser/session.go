@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,11 +28,13 @@ import (
 )
 
 const (
-	width             = 1280
-	height            = 800
-	startupTimeout    = 20 * time.Second
-	maxChromeStderr   = 64 << 10
-	chromeStderrLines = 20
+	width              = 1280
+	height             = 800
+	startupTimeout     = 20 * time.Second
+	maxChromeStderr    = 64 << 10
+	chromeStderrLines  = 20
+	networkQuietPeriod = 500 * time.Millisecond
+	networkIdleTimeout = 15 * time.Second
 )
 
 var directChromeBinary = "/opt/google/chrome/chrome"
@@ -53,6 +56,11 @@ type Session struct {
 	processMu   sync.Mutex
 	processErr  error
 	closeErr    error
+	pageMu      sync.Mutex
+	loadEvents  uint64
+	networkSeen uint64
+	activeNet   map[string]struct{}
+	lastNetwork time.Time
 }
 
 type cdpResponse struct {
@@ -76,6 +84,12 @@ func (e *IrreversibleBlockedError) Error() string {
 
 // Start launches one Chromium process with a persistent profile scoped to owner.
 func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Session, error) {
+	return StartWithLogger(ctx, binary, dataDir, owner, key, nil)
+}
+
+// StartWithLogger launches Chromium and gives its private proxy a destination-
+// only logger. Request paths and query strings are intentionally never logged.
+func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []byte, log *slog.Logger) (*Session, error) {
 	if binary == "" {
 		binary = "chromium"
 	}
@@ -97,7 +111,7 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 	if err := os.MkdirAll(profile, 0700); err != nil {
 		return nil, err
 	}
-	proxy, err := StartForwardProxy()
+	proxy, err := StartForwardProxyWithLogger(log)
 	if err != nil {
 		_ = saveEncryptedProfile(profile, profileFile, key)
 		_ = os.RemoveAll(profile)
@@ -114,7 +128,7 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 		_ = os.RemoveAll(profile)
 		return nil, fmt.Errorf("browser: start chromium: %w", err)
 	}
-	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy, stderr: stderr, processDone: make(chan struct{})}
+	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy, stderr: stderr, processDone: make(chan struct{}), activeNet: map[string]struct{}{}}
 	go s.waitProcess()
 	wsURL, err := s.waitTarget(ctx)
 	if err != nil {
@@ -130,13 +144,42 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 	for _, c := range []struct {
 		method string
 		params any
-	}{{"Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}}, {"Emulation.setLocaleOverride", map[string]any{"locale": "ru-KZ"}}, {"Emulation.setTimezoneOverride", map[string]any{"timezoneId": "Asia/Almaty"}}} {
+	}{{"Page.enable", nil}, {"Network.enable", nil}, {"Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}}, {"Emulation.setLocaleOverride", map[string]any{"locale": "ru-KZ"}}, {"Emulation.setTimezoneOverride", map[string]any{"timezoneId": "Asia/Almaty"}}} {
 		if _, err = s.call(ctx, c.method, c.params); err != nil {
 			s.Close()
 			return nil, err
 		}
 	}
+	if err = s.setUserAgent(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+const fallbackChromeUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+func (s *Session) setUserAgent(ctx context.Context) error {
+	var version struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if b, err := s.call(ctx, "Browser.getVersion", nil); err == nil {
+		_ = json.Unmarshal(b, &version)
+	}
+	_, err := s.call(ctx, "Emulation.setUserAgentOverride", map[string]any{
+		"userAgent":      normalUserAgent(version.UserAgent),
+		"acceptLanguage": "ru-KZ,ru;q=0.9",
+		"platform":       "Linux x86_64",
+	})
+	return err
+}
+
+func normalUserAgent(reported string) string {
+	candidate := strings.ReplaceAll(reported, "HeadlessChrome", "Chrome")
+	if candidate == "" || strings.Contains(candidate, "HeadlessChrome") {
+		return fallbackChromeUserAgent
+	}
+	return candidate
 }
 
 // browserHome gives Chromium a directory owned by the service's data tree,
@@ -306,13 +349,21 @@ func (s *Session) readLoop() {
 			return
 		}
 		var m struct {
-			ID     int64           `json:"id"`
+			ID     int64  `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				RequestID string `json:"requestId"`
+			} `json:"params"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(b, &m) != nil || m.ID == 0 {
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		if m.ID == 0 {
+			s.noteCDPEvent(m.Method, m.Params.RequestID)
 			continue
 		}
 		s.mu.Lock()
@@ -321,6 +372,77 @@ func (s *Session) readLoop() {
 		s.mu.Unlock()
 		if ch != nil {
 			ch <- cdpResponse{m.Result, m.Error}
+		}
+	}
+}
+
+func (s *Session) noteCDPEvent(method, requestID string) {
+	if method != "Page.loadEventFired" && method != "Network.requestWillBeSent" && method != "Network.loadingFinished" && method != "Network.loadingFailed" {
+		return
+	}
+	s.pageMu.Lock()
+	now := time.Now()
+	s.lastNetwork = now
+	s.networkSeen++
+	switch method {
+	case "Page.loadEventFired":
+		s.loadEvents++
+	case "Network.requestWillBeSent":
+		if requestID != "" {
+			if s.activeNet == nil {
+				s.activeNet = map[string]struct{}{}
+			}
+			s.activeNet[requestID] = struct{}{}
+		}
+	case "Network.loadingFinished", "Network.loadingFailed":
+		delete(s.activeNet, requestID)
+	}
+	s.pageMu.Unlock()
+}
+
+type pageMarker struct {
+	loads, network uint64
+}
+
+func (s *Session) markPage() pageMarker {
+	s.pageMu.Lock()
+	defer s.pageMu.Unlock()
+	return pageMarker{loads: s.loadEvents, network: s.networkSeen}
+}
+
+// waitForPageIdle waits for the load event and then for a quiet network. Some
+// sites keep analytics connections alive forever, so the 15-second ceiling is
+// intentionally a successful screenshot point, not a task failure.
+func (s *Session) waitForPageIdle(ctx context.Context, marker pageMarker) error {
+	started := time.Now()
+	deadline := time.NewTimer(networkIdleTimeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		s.pageMu.Lock()
+		sawLoad := s.loadEvents > marker.loads
+		sawNetwork := s.networkSeen > marker.network
+		active := len(s.activeNet)
+		last := s.lastNetwork
+		s.pageMu.Unlock()
+		if sawLoad && active == 0 && time.Since(last) >= networkQuietPeriod {
+			return nil
+		}
+		// A page may not emit Page.loadEventFired (for example a same-document
+		// navigation), but after its network settles it is still safe to show.
+		if !sawLoad && sawNetwork && active == 0 && time.Since(last) >= networkQuietPeriod {
+			return nil
+		}
+		if !sawLoad && !sawNetwork && time.Since(started) >= networkQuietPeriod {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return nil
+		case <-tick.C:
 		}
 	}
 }
@@ -360,8 +482,11 @@ func (s *Session) Navigate(ctx context.Context, target string) error {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return errors.New("browser: only http(s) URLs can be opened")
 	}
-	_, err = s.call(ctx, "Page.navigate", map[string]any{"url": u.String()})
-	return err
+	marker := s.markPage()
+	if _, err = s.call(ctx, "Page.navigate", map[string]any{"url": u.String()}); err != nil {
+		return err
+	}
+	return s.waitForPageIdle(ctx, marker)
 }
 func (s *Session) URL(ctx context.Context) (string, error) {
 	var out struct {
@@ -440,8 +565,14 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 					return desktop.Result{}, &IrreversibleBlockedError{Label: label}
 				}
 			}
+			marker := s.markPage()
 			if err := s.action(ctx, a); err != nil {
 				return desktop.Result{}, err
+			}
+			if isNavigatingAction(a) {
+				if err := s.waitForPageIdle(ctx, marker); err != nil {
+					return desktop.Result{}, err
+				}
 			}
 		}
 	}
@@ -450,6 +581,10 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 		return desktop.Result{}, err
 	}
 	return desktop.Result{Screenshot: base64.StdEncoding.EncodeToString(shot), OK: true}, nil
+}
+
+func isNavigatingAction(a desktop.Action) bool {
+	return a.Type == "click" || a.Type == "double_click" || a.Type == "keypress"
 }
 
 func (s *Session) irreversibleTarget(ctx context.Context, a desktop.Action) (string, bool, error) {

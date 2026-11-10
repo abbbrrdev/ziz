@@ -1084,6 +1084,7 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		return (browser.Runner{Runner: runner, Session: s, Progress: progress, AllowIrreversible: confirmed}).Run(runCtx, instruction)
 	})
 	m.SecretKey = append([]byte(nil), a.cfg.SecretKey...)
+	m.Log = a.log
 	// Startup errors include a filtered tail of Chrome stderr; keep it in the
 	// server log while OnDone reports the same failed task to the person/task.
 	m.OnError = func(err error) { a.log.Error("browser session", "err", err) }

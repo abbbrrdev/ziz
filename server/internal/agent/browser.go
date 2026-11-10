@@ -64,6 +64,14 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	}
 	id, err := a.browser.Start(ctx, tc.handle, linkID, p.Instruction, p.Confirmed)
 	if err != nil {
+		var active interface{ ExistingSessionID() string }
+		if errors.As(err, &active) && active.ExistingSessionID() != "" {
+			return map[string]any{
+				"started":    false,
+				"session_id": active.ExistingSessionID(),
+				"note":       "облачный браузер уже выполняет задачу; не запускай новую и дождись её итога. Заменить её можно только через web_task_stop",
+			}, nil
+		}
 		return nil, err
 	}
 	if linkID != "" && a.tasks != nil {

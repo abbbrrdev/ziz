@@ -92,3 +92,11 @@ func TestChromiumBinaryPrefersDirectInstall(t *testing.T) {
 		t.Fatalf("binary = %q, want direct Chrome %q", got, direct)
 	}
 }
+
+func TestNormalUserAgentHidesHeadlessChrome(t *testing.T) {
+	reported := "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 HeadlessChrome/131.0.0.0 Safari/537.36"
+	got := normalUserAgent(reported)
+	if strings.Contains(got, "HeadlessChrome") || !strings.Contains(got, "Chrome/131.0.0.0") {
+		t.Fatalf("normal user agent = %q", got)
+	}
+}
