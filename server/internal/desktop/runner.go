@@ -108,21 +108,7 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 	}
 	navigator, hasNavigator := dev.(Navigator)
 	tools := runnerTools(hasNavigator)
-	body := item{
-		"model":        o.Model,
-		"instructions": sys,
-		"tools":        tools,
-		"truncation":   "auto",
-		"store":        true, // previous_response_id needs the stored conversation
-		"input": []item{{
-			"type": "message",
-			"role": "user",
-			"content": []item{
-				{"type": "input_text", "text": "Задача: " + instruction},
-				{"type": "input_image", "image_url": "data:image/png;base64," + shot.Screenshot, "detail": "original"},
-			},
-		}},
-	}
+	body := runnerRequest(o.Model, sys, tools, instruction, shot.Screenshot, "")
 
 	for step := 0; step < max(o.MaxSteps, 1); step++ {
 		resp, err := o.create(ctx, body)
@@ -204,19 +190,24 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 			}
 			outputs = append(outputs, out)
 		}
-		for _, c := range functionCalls {
-			if progress != nil {
-				progress("Открываю страницу в браузере…")
+		if len(functionCalls) > 0 {
+			var notes []string
+			for _, c := range functionCalls {
+				if progress != nil {
+					progress("Открываю страницу в браузере…")
+				}
+				notes = append(notes, runNavigationFunction(ctx, navigator, c))
 			}
-			message := runNavigationFunction(ctx, navigator, c)
 			shot, err := dev.Do(ctx, Job{Kind: "screenshot", Text: "Смотрю на страницу…"})
 			if err != nil {
 				return "", err
 			}
-			outputs = append(outputs,
-				item{"type": "function_call_output", "call_id": c.CallID, "output": message},
-				inputImageMessage(shot.Screenshot),
-			)
+			// The computer tool permits an input_image only when starting a
+			// response. A navigation changed the screen, so restart a compact
+			// turn with the same task and its fresh screenshot rather than
+			// chaining it to a previous_response_id.
+			body = runnerRequest(o.Model, sys, tools, instruction, shot.Screenshot, strings.Join(notes, "\n"))
+			continue
 		}
 		body = item{
 			"model":                o.Model,
@@ -231,17 +222,24 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 	return "Остановился: слишком много шагов, задача, похоже, не получается.", nil
 }
 
-// inputImageMessage wraps an image in a user message. input_image is a
-// content part, not a top-level Responses API item; the latter rejects it
-// after a browser navigation function has returned.
-func inputImageMessage(screenshot string) item {
+func runnerRequest(model, sys string, tools []item, instruction, screenshot, navigationNote string) item {
+	task := "Задача: " + instruction
+	if navigationNote != "" {
+		task += "\n\nНавигация: " + navigationNote + "\nПродолжи с текущего экрана."
+	}
 	return item{
-		"type": "message",
-		"role": "user",
-		"content": []item{{
-			"type":      "input_image",
-			"image_url": "data:image/png;base64," + screenshot,
-			"detail":    "original",
+		"model":        model,
+		"instructions": sys,
+		"tools":        tools,
+		"truncation":   "auto",
+		"store":        true,
+		"input": []item{{
+			"type": "message",
+			"role": "user",
+			"content": []item{
+				{"type": "input_text", "text": task},
+				{"type": "input_image", "image_url": "data:image/png;base64," + screenshot, "detail": "original"},
+			},
 		}},
 	}
 }

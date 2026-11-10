@@ -66,14 +66,20 @@ func TestOpenURLFunctionNavigatesAndReturnsFreshScreenshot(t *testing.T) {
 	if !hasTool(bodies[0], "computer") || !hasTool(bodies[0], "open_url") || !hasTool(bodies[0], "go_back") || !hasTool(bodies[0], "reload") {
 		t.Fatalf("browser tools = %#v", bodies[0]["tools"])
 	}
-	input := bodies[1]["input"].([]any)
-	image, ok := input[1].(map[string]any)
-	if len(input) != 2 || input[0].(map[string]any)["type"] != "function_call_output" || input[0].(map[string]any)["call_id"] != "nav_1" || !ok || image["type"] != "message" || image["role"] != "user" {
-		t.Fatalf("function output = %#v", input)
+	if bodies[1]["previous_response_id"] != nil {
+		t.Fatalf("navigation screenshot must start a fresh response: %#v", bodies[1])
 	}
-	content := image["content"].([]any)
-	if len(content) != 1 || content[0].(map[string]any)["type"] != "input_image" {
-		t.Fatalf("image message = %#v", image)
+	input := bodies[1]["input"].([]any)
+	if len(input) != 1 {
+		t.Fatalf("fresh input = %#v", input)
+	}
+	message, ok := input[0].(map[string]any)
+	if !ok || message["type"] != "message" || message["role"] != "user" {
+		t.Fatalf("fresh message = %#v", input)
+	}
+	content := message["content"].([]any)
+	if len(content) != 2 || content[0].(map[string]any)["type"] != "input_text" || !strings.Contains(content[0].(map[string]any)["text"].(string), "Навигация: Навигация выполнена.") || content[1].(map[string]any)["type"] != "input_image" {
+		t.Fatalf("image message = %#v", message)
 	}
 }
 
