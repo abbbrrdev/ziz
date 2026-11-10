@@ -40,6 +40,7 @@ type Manager struct {
 	lastUsed        map[string]time.Time
 	runs            map[string]*taskRun
 	busy            map[string]bool
+	starting        map[string]bool
 	pinUntil        map[string]time.Time
 	pendingApproval map[string]pendingApproval
 	now             func() time.Time
@@ -49,7 +50,7 @@ type Manager struct {
 type RunnerFunc func(context.Context, string, *Session, func(string), bool) (string, error)
 
 func NewManager(dataDir, binary string, maxSessions int, run RunnerFunc) *Manager {
-	return &Manager{DataDir: dataDir, Binary: binary, Max: maxSessions, Runner: run, sessions: map[string]*Session{}, lastUsed: map[string]time.Time{}, runs: map[string]*taskRun{}, busy: map[string]bool{}, pinUntil: map[string]time.Time{}, pendingApproval: map[string]pendingApproval{}, now: time.Now}
+	return &Manager{DataDir: dataDir, Binary: binary, Max: maxSessions, Runner: run, sessions: map[string]*Session{}, lastUsed: map[string]time.Time{}, runs: map[string]*taskRun{}, busy: map[string]bool{}, starting: map[string]bool{}, pinUntil: map[string]time.Time{}, pendingApproval: map[string]pendingApproval{}, now: time.Now}
 }
 
 func (m *Manager) Start(parent context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
@@ -69,7 +70,7 @@ func (m *Manager) Start(parent context.Context, owner, taskID, instruction strin
 		m.mu.Unlock()
 		return "", errors.New("у тебя уже выполняется задача в браузере")
 	}
-	if m.sessions[owner] == nil && len(m.sessions) >= max(m.Max, 1) {
+	if m.sessions[owner] == nil && len(m.sessions)+len(m.starting) >= max(m.Max, 1) {
 		m.mu.Unlock()
 		return "", errors.New("сейчас все облачные браузеры заняты; попробуй чуть позже")
 	}
@@ -82,27 +83,13 @@ func (m *Manager) Start(parent context.Context, owner, taskID, instruction strin
 		}
 	}
 	s := m.sessions[owner]
-	if s == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		var err error
-		starter := m.StartSession
-		if starter == nil {
-			starter = func(c context.Context, binary, dir, owner string) (*Session, error) {
-				return Start(c, binary, dir, owner, m.SecretKey)
-			}
-		}
-		s, err = starter(ctx, m.Binary, m.DataDir, owner)
-		cancel()
-		if err != nil {
-			m.mu.Unlock()
-			return "", err
-		}
-		m.sessions[owner] = s
-	}
 	delete(m.pendingApproval, owner)
 	id := randomID()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Minute)
 	m.busy[owner] = true
+	if s == nil {
+		m.starting[owner] = true
+	}
 	m.lastUsed[owner] = m.now()
 	m.runs[id] = &taskRun{id: id, owner: owner, taskID: taskID, cancel: cancel}
 	m.wg.Add(1)
@@ -118,7 +105,16 @@ func randomID() string {
 	}
 	return hex.EncodeToString(b)
 }
+
 func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction string, s *Session, confirmed bool) {
+	if s == nil {
+		var err error
+		s, err = m.startSession(ctx, owner)
+		if err != nil {
+			m.finish(Outcome{ID: id, Owner: owner, TaskID: taskID, Err: err})
+			return
+		}
+	}
 	progress := func(text string) {
 		if m.OnProgress != nil {
 			m.OnProgress(owner, id, text)
@@ -139,17 +135,74 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction string
 		handoff = "Ziz остановился перед оплатой: " + risk.Reason
 	}
 	inspectCancel()
+	m.finish(Outcome{ID: id, Owner: owner, TaskID: taskID, URL: url, PaymentURL: risk.PaymentURL, Text: text, Screenshot: shot, Err: err, HandoffReason: handoff})
+}
+
+// startSession keeps slow Chromium setup out of the tool call. Its bounded
+// context lets a failed process report an outcome instead of holding chat for
+// a startup timeout.
+func (m *Manager) startSession(ctx context.Context, owner string) (*Session, error) {
+	startCtx, cancel := context.WithTimeout(ctx, startupTimeout)
+	defer cancel()
+	starter := m.StartSession
+	if starter == nil {
+		starter = func(c context.Context, binary, dir, owner string) (*Session, error) {
+			return Start(c, binary, dir, owner, m.SecretKey)
+		}
+	}
+	s, err := starter(startCtx, m.Binary, m.DataDir, owner)
+	if err != nil {
+		m.clearStarting(owner)
+		m.reportError(err)
+		return nil, err
+	}
 	m.mu.Lock()
-	delete(m.runs, id)
-	m.busy[owner] = false
-	m.lastUsed[owner] = m.now()
+	delete(m.starting, owner)
+	stopped := m.closed || ctx.Err() != nil
+	if !stopped {
+		m.sessions[owner] = s
+		m.lastUsed[owner] = m.now()
+	}
+	m.mu.Unlock()
+	if stopped {
+		_ = s.Close()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("browser: manager is closed")
+	}
+	return s, nil
+}
+
+func (m *Manager) clearStarting(owner string) {
+	m.mu.Lock()
+	delete(m.starting, owner)
+	m.mu.Unlock()
+}
+
+func (m *Manager) reportError(err error) {
+	if err != nil && m.OnError != nil {
+		m.OnError(err)
+	}
+}
+
+func (m *Manager) finish(o Outcome) {
+	m.mu.Lock()
+	delete(m.runs, o.ID)
+	delete(m.starting, o.Owner)
+	m.busy[o.Owner] = false
+	if m.sessions[o.Owner] != nil {
+		m.lastUsed[o.Owner] = m.now()
+	} else {
+		delete(m.lastUsed, o.Owner)
+	}
 	var blocked *IrreversibleBlockedError
-	if errors.As(err, &blocked) {
-		m.pendingApproval[owner] = pendingApproval{taskID: taskID, expires: m.now().Add(15 * time.Minute)}
+	if errors.As(o.Err, &blocked) {
+		m.pendingApproval[o.Owner] = pendingApproval{taskID: o.TaskID, expires: m.now().Add(15 * time.Minute)}
 	}
 	m.mu.Unlock()
 	if m.OnDone != nil {
-		m.OnDone(Outcome{ID: id, Owner: owner, TaskID: taskID, URL: url, PaymentURL: risk.PaymentURL, Text: text, Screenshot: shot, Err: err, HandoffReason: handoff})
+		m.OnDone(o)
 	}
 }
 

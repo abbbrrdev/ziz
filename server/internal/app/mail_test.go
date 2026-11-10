@@ -87,7 +87,8 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 
 	ag.SetMail(gsvc, mailClient, "off", "")
 	a := &app{cfg: &config.Config{Location: loc, MailNotifyLimit: 5}, log: log, store: st, agent: ag,
-		google: gsvc, mail: mailClient, mailWatch: watch}
+		google: gsvc, mail: mailClient, mailWatch: watch,
+		clock: func() time.Time { return time.Date(2026, time.January, 1, 12, 0, 0, 0, loc) }}
 	return a, st, gsvc, mailClient, mux
 }
 

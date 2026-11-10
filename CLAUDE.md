@@ -135,8 +135,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   реестр data/devices.json (registry.go; токен у каждого свой, хранится sha256; helpers —
   handle'ы, кто может давать задачи из чата и получает отчёты). CLI на сервере:
   `ziz device add <имя> [tg:…] [--url=http://адрес:8788]` → код подключения `URL#токен`,
-  `ziz device list|helper|remove`. Hub слушает ZIZ_DESKTOP_ADDR (НЕ открытую панель
-  127.0.0.1:8787 — там /v1/send без пароля): POST /desktop/poll (long-poll Job
+  `ziz device list|helper|remove`. Hub слушает ZIZ_DESKTOP_ADDR, а локальная панель
+  127.0.0.1:8787 требует `ZIZ_HTTP_TOKEN`: POST /desktop/poll (long-poll Job
   step|screenshot|confirm|say|done; ?os=mac|windows), /desktop/result (скриншот PNG
   base64), /desktop/task (текстом), /desktop/voice (WAV → speech → задача), /desktop/stop.
   OpenAIRunner — Responses API с tool {"type":"computer"} (ZIZ_COMPUTER_MODEL), подсказки
@@ -166,8 +166,13 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   отдельный user-data-dir, профиль сохраняется между задачами, после закрытия сериализуется
   и шифруется AES-GCM через `ZIZ_SECRET_KEY` (во время работы каталог доступен только
   пользователю ziz). Язык ru-KZ, часовой пояс Asia/Almaty, окно 1280×800. Лимит параллельных
-  профилей `ZIZ_BROWSER_MAX` (2), простой 10 минут. `desktop.OpenAIRunner` управляет им через
-  адаптер `browser.Runner`; отдельного цикла модели нет. Перед каждым действием CDP проверяются
+  профилей `ZIZ_BROWSER_MAX` (2), простой 10 минут. Перед стартом Chrome получает свой HOME и
+  XDG config/cache/data в `<ZIZ_DATA_DIR>/browser/home` (0700), запускается напрямую из
+  `/opt/google/chrome/chrome`, если он установлен, и с отключёнными crash reporter/breakpad.
+  Старт сессии и Runner происходят в фоне (не задерживают `web_task`); старт Chrome ограничен 20 с,
+  его ранний выход сразу виден в результате и Advance, а отфильтрованный хвост stderr логируется.
+  `desktop.OpenAIRunner` управляет им через адаптер `browser.Runner`; отдельного цикла модели нет.
+  Перед каждым действием CDP проверяются
   URL, поля карты и iframe шлюзов; платёжный экран блокирует действия Ziz. При такой остановке
   сохраняется HTTPS URL главного фрейма либо платёжного iframe: шлюз можно открыть только у себя
   по короткой ссылке живого вида, не в браузере Ziz. CAPTCHA, пароли и SMS вводит человек в живом

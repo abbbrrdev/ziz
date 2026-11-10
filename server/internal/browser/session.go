@@ -2,6 +2,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -26,9 +27,14 @@ import (
 )
 
 const (
-	width  = 1280
-	height = 800
+	width             = 1280
+	height            = 800
+	startupTimeout    = 20 * time.Second
+	maxChromeStderr   = 64 << 10
+	chromeStderrLines = 20
 )
+
+var directChromeBinary = "/opt/google/chrome/chrome"
 
 type Session struct {
 	Owner       string
@@ -42,6 +48,10 @@ type Session struct {
 	profileFile string
 	profileKey  []byte
 	proxy       *ForwardProxy
+	stderr      *stderrTail
+	processDone chan struct{}
+	processMu   sync.Mutex
+	processErr  error
 	closeErr    error
 }
 
@@ -74,6 +84,10 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 	}
 	ownerHash := sha256.Sum256([]byte(owner))
 	baseDir := filepath.Join(dataDir, "browser")
+	homeDir, err := browserHome(baseDir)
+	if err != nil {
+		return nil, err
+	}
 	profileName := hex.EncodeToString(ownerHash[:])
 	profile := filepath.Join(baseDir, profileName)
 	profileFile := filepath.Join(baseDir, profileName+".profile.enc")
@@ -89,16 +103,19 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 		_ = os.RemoveAll(profile)
 		return nil, err
 	}
-	cmd := exec.Command(binary, "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--disable-quic", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
+	cmd := exec.Command(chromiumBinary(binary), "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--disable-quic", "--disable-crash-reporter", "--disable-breakpad", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
 	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	stderr := &stderrTail{}
+	cmd.Stderr = stderr
+	cmd.Env = chromiumEnv(homeDir)
 	if err := cmd.Start(); err != nil {
 		_ = proxy.Close()
 		_ = saveEncryptedProfile(profile, profileFile, key)
 		_ = os.RemoveAll(profile)
 		return nil, fmt.Errorf("browser: start chromium: %w", err)
 	}
-	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy}
+	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy, stderr: stderr, processDone: make(chan struct{})}
+	go s.waitProcess()
 	wsURL, err := s.waitTarget(ctx)
 	if err != nil {
 		s.Close()
@@ -122,6 +139,115 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 	return s, nil
 }
 
+// browserHome gives Chromium a directory owned by the service's data tree,
+// never the systemd account's unwritable HOME.
+func browserHome(baseDir string) (string, error) {
+	home := filepath.Join(baseDir, "home")
+	if err := os.MkdirAll(home, 0700); err != nil {
+		return "", fmt.Errorf("browser: create Chrome home: %w", err)
+	}
+	if err := os.Chmod(home, 0700); err != nil {
+		return "", fmt.Errorf("browser: secure Chrome home: %w", err)
+	}
+	return home, nil
+}
+
+// chromiumBinary bypasses the google-chrome wrapper when the real executable
+// is installed, so its setup logic cannot touch the service account's HOME.
+func chromiumBinary(fallback string) string {
+	if _, err := os.Stat(directChromeBinary); err == nil {
+		return directChromeBinary
+	}
+	return fallback
+}
+
+func chromiumEnv(home string) []string {
+	overrides := map[string]string{
+		"HOME":            home,
+		"XDG_CONFIG_HOME": home,
+		"XDG_CACHE_HOME":  home,
+		"XDG_DATA_HOME":   home,
+	}
+	env := make([]string, 0, len(os.Environ())+len(overrides))
+	for _, value := range os.Environ() {
+		name, _, _ := strings.Cut(value, "=")
+		if _, overridden := overrides[name]; !overridden {
+			env = append(env, value)
+		}
+	}
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
+		env = append(env, name+"="+overrides[name])
+	}
+	return env
+}
+
+type stderrTail struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (t *stderrTail) Write(p []byte) (int, error) {
+	n := len(p)
+	t.mu.Lock()
+	t.data = append(t.data, p...)
+	if len(t.data) > maxChromeStderr {
+		t.data = append([]byte(nil), t.data[len(t.data)-maxChromeStderr:]...)
+	}
+	t.mu.Unlock()
+	return n, nil
+}
+
+func (t *stderrTail) String() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	data := append([]byte(nil), t.data...)
+	t.mu.Unlock()
+	var lines []string
+	for _, line := range strings.Split(string(bytes.TrimSpace(data)), "\n") {
+		line = strings.TrimSpace(line)
+		low := strings.ToLower(line)
+		if line == "" || strings.Contains(low, "dbus") || strings.Contains(low, "failed to connect to the bus") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) > chromeStderrLines {
+		lines = lines[len(lines)-chromeStderrLines:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (s *Session) waitProcess() {
+	err := s.cmd.Wait()
+	s.processMu.Lock()
+	s.processErr = err
+	s.processMu.Unlock()
+	close(s.processDone)
+}
+
+func (s *Session) processExitError() error {
+	s.processMu.Lock()
+	err := s.processErr
+	s.processMu.Unlock()
+	code := -1
+	if s.cmd != nil && s.cmd.ProcessState != nil {
+		code = s.cmd.ProcessState.ExitCode()
+	}
+	message := "browser: Chrome завершился до запуска DevTools"
+	if code >= 0 {
+		message += fmt.Sprintf(" (код %d)", code)
+	}
+	if stderr := s.stderr.String(); stderr != "" {
+		message += ": " + stderr
+	}
+	if err != nil && code < 0 {
+		message += ": " + err.Error()
+	}
+	return errors.New(message)
+}
+
 func (s *Session) waitTarget(ctx context.Context) (string, error) {
 	base := "http://127.0.0.1"
 	portFile := filepath.Join(filepath.Dir(s.cmd.Args[0]), "DevToolsActivePort")
@@ -135,15 +261,17 @@ func (s *Session) waitTarget(ctx context.Context) (string, error) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
+		select {
+		case <-s.processDone:
+			return "", s.processExitError()
+		default:
 		}
 		b, err := os.ReadFile(portFile)
 		if err == nil {
 			port, _ := strconv.Atoi(strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0]))
 			if port > 0 {
-				base += ":" + strconv.Itoa(port)
-				resp, e := client.Get(base + "/json/list")
+				endpoint := base + ":" + strconv.Itoa(port)
+				resp, e := client.Get(endpoint + "/json/list")
 				if e == nil {
 					var targets []struct {
 						Type         string `json:"type"`
@@ -163,7 +291,9 @@ func (s *Session) waitTarget(ctx context.Context) (string, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", fmt.Errorf("browser: таймаут ожидания DevTools Chrome: %w", ctx.Err())
+		case <-s.processDone:
+			return "", s.processExitError()
 		case <-ticker.C:
 		}
 	}
@@ -521,14 +651,7 @@ func (s *Session) Close() error {
 				_, _ = s.call(ctx, "Browser.close", map[string]any{})
 				cancel()
 			}
-			done := make(chan error, 1)
-			go func() { done <- s.cmd.Wait() }()
-			select {
-			case <-done:
-			case <-time.After(3 * time.Second):
-				_ = s.cmd.Process.Kill()
-				<-done
-			}
+			s.waitForProcess()
 		}
 		if s.ws != nil {
 			_ = s.ws.Close()
@@ -544,6 +667,26 @@ func (s *Session) Close() error {
 		}
 	})
 	return s.closeErr
+}
+
+func (s *Session) waitForProcess() {
+	if s.processDone == nil {
+		done := make(chan error, 1)
+		go func() { done <- s.cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = s.cmd.Process.Kill()
+			<-done
+		}
+		return
+	}
+	select {
+	case <-s.processDone:
+	case <-time.After(3 * time.Second):
+		_ = s.cmd.Process.Kill()
+		<-s.processDone
+	}
 }
 
 var _ desktop.Hands = (*Session)(nil)

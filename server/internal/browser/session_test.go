@@ -1,6 +1,13 @@
 package browser
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestNormalizeKeysAndModifiers(t *testing.T) {
 	for _, tc := range []struct {
@@ -11,5 +18,77 @@ func TestNormalizeKeysAndModifiers(t *testing.T) {
 		if key != tc.key || code != tc.code || mod != tc.modifier {
 			t.Errorf("normalizeKey(%q)=(%q,%q,%d)", tc.in, key, code, mod)
 		}
+	}
+}
+
+func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "fake-chrome")
+	envOut := filepath.Join(dir, "env")
+	argsOut := filepath.Join(dir, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$HOME\" \"$XDG_CONFIG_HOME\" \"$XDG_CACHE_HOME\" \"$XDG_DATA_HOME\" > \"$ZIZ_BROWSER_ENV_OUT\"\nprintf '%s\\n' \"$@\" > \"$ZIZ_BROWSER_ARGS_OUT\"\nprintf 'ERROR: Failed to connect to the bus\\n' >&2\nprintf 'fake Chrome failed\\n' >&2\nexit 17\n"
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZIZ_BROWSER_ENV_OUT", envOut)
+	t.Setenv("ZIZ_BROWSER_ARGS_OUT", argsOut)
+	oldDirect := directChromeBinary
+	directChromeBinary = filepath.Join(dir, "missing-chrome")
+	t.Cleanup(func() { directChromeBinary = oldDirect })
+
+	dataDir := filepath.Join(dir, "data")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err := Start(ctx, binary, dataDir, "tg:1", make([]byte, 32))
+	if err == nil {
+		t.Fatal("exited Chrome started successfully")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("dead Chrome was detected too slowly: %v", elapsed)
+	}
+	message := err.Error()
+	if !strings.Contains(message, "код 17") || !strings.Contains(message, "fake Chrome failed") {
+		t.Fatalf("unexpected startup error: %v", err)
+	}
+	if strings.Contains(strings.ToLower(message), "connect to the bus") {
+		t.Fatalf("dbus noise leaked into error: %v", err)
+	}
+	home := filepath.Join(dataDir, "browser", "home")
+	gotEnv, err := os.ReadFile(envOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Split(strings.TrimSpace(string(gotEnv)), "\n"); len(got) != 4 || got[0] != home || got[1] != home || got[2] != home || got[3] != home {
+		t.Fatalf("Chrome environment = %q, want all homes %q", gotEnv, home)
+	}
+	info, err := os.Stat(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0700 {
+		t.Fatalf("Chrome home permissions = %o, want 0700", info.Mode().Perm())
+	}
+	args, err := os.ReadFile(argsOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--disable-crash-reporter", "--disable-breakpad"} {
+		if !strings.Contains(string(args), flag) {
+			t.Errorf("Chrome arguments missing %s: %s", flag, args)
+		}
+	}
+}
+
+func TestChromiumBinaryPrefersDirectInstall(t *testing.T) {
+	direct := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(direct, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldDirect := directChromeBinary
+	directChromeBinary = direct
+	t.Cleanup(func() { directChromeBinary = oldDirect })
+	if got := chromiumBinary("google-chrome-stable"); got != direct {
+		t.Fatalf("binary = %q, want direct Chrome %q", got, direct)
 	}
 }

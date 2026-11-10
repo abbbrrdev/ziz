@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -75,5 +76,85 @@ func TestManagerOneShotBookingApproval(t *testing.T) {
 	}
 	if m.Confirm("tg:1", "task-1") {
 		t.Fatal("approval was reusable")
+	}
+}
+
+func TestManagerStartsSessionInBackground(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	deadline := make(chan time.Time, 1)
+	completed := make(chan Outcome, 1)
+	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, *Session, func(string), bool) (string, error) {
+		return "done", nil
+	})
+	m.StartSession = func(ctx context.Context, _, _, _ string) (*Session, error) {
+		if d, ok := ctx.Deadline(); ok {
+			deadline <- d
+		} else {
+			t.Error("startup context has no deadline")
+		}
+		close(started)
+		<-release
+		return &Session{}, nil
+	}
+	m.OnDone = func(o Outcome) { completed <- o }
+	before := time.Now()
+	id, err := m.Start(context.Background(), "tg:1", "", "open site", false)
+	if err != nil || id == "" {
+		t.Fatalf("Start = %q, %v", id, err)
+	}
+	if elapsed := time.Since(before); elapsed > 100*time.Millisecond {
+		t.Fatalf("Start waited for session startup: %v", elapsed)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("background session startup did not begin")
+	}
+	select {
+	case d := <-deadline:
+		left := time.Until(d)
+		if left < startupTimeout-time.Second || left > startupTimeout+time.Second {
+			t.Fatalf("startup deadline has %v left, want about %v", left, startupTimeout)
+		}
+	default:
+		t.Fatal("startup deadline was not supplied")
+	}
+	close(release)
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("background task did not complete")
+	}
+}
+
+func TestManagerReportsStartupFailureAsOutcome(t *testing.T) {
+	launchErr := errors.New("browser: Chrome завершился до запуска DevTools (код 17)")
+	completed := make(chan Outcome, 1)
+	logged := make(chan error, 1)
+	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, *Session, func(string), bool) (string, error) {
+		return "", errors.New("runner started after a launch failure")
+	})
+	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return nil, launchErr }
+	m.OnError = func(err error) { logged <- err }
+	m.OnDone = func(o Outcome) { completed <- o }
+	if _, err := m.Start(context.Background(), "tg:1", "task-1", "open site", false); err != nil {
+		t.Fatalf("Start returned a background launch failure: %v", err)
+	}
+	select {
+	case got := <-logged:
+		if !errors.Is(got, launchErr) {
+			t.Fatalf("logged error = %v, want %v", got, launchErr)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("launch failure was not logged")
+	}
+	select {
+	case got := <-completed:
+		if got.TaskID != "task-1" || !errors.Is(got.Err, launchErr) {
+			t.Fatalf("outcome = %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("launch failure was not sent to OnDone")
 	}
 }
