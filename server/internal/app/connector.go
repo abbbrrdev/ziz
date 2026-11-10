@@ -1,0 +1,59 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"github.com/rauan/ziz/internal/connector"
+	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/web"
+	"html"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// handleConnectorForm keeps bearer tokens out of chat history and model input.
+// The one-time token is consumed only on POST, so a user may safely view the form first.
+func (a *app) handleConnectorForm(w http.ResponseWriter, r *http.Request) {
+	if a.connectors == nil || a.connectorLinks == nil {
+		web.WriteHTML(w, 404, "Подключения недоступны", "<p>Функция не настроена.</p>")
+		return
+	}
+	if r.Method == http.MethodGet {
+		web.WriteHTML(w, 200, "Подключить сервис", `<form method="post"><p><label>Название <input name="name" required></label></p><p><label>MCP URL <input name="url" type="url" required placeholder="https://…"></label></p><p><label>Bearer token (если нужен) <input name="token" type="password"></label></p><button>Проверить и подключить</button></form><p>Токен передаётся только серверу Ziz и хранится зашифрованным.</p>`)
+		return
+	}
+	if e := r.ParseForm(); e != nil {
+		web.WriteHTML(w, 400, "Ошибка", "<p>Не удалось прочитать форму.</p>")
+		return
+	}
+	owner, e := a.connectorLinks.Consume(r.PathValue("token"))
+	if e != nil {
+		web.WriteHTML(w, 400, "Ссылка недействительна", "<p>Попросите Ziz выдать новую ссылку.</p>")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	raw := strings.TrimSpace(r.FormValue("url"))
+	token := strings.TrimSpace(r.FormValue("token"))
+	auth := "none"
+	if token != "" {
+		auth = "bearer"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	e = connector.SafeURL(ctx, raw)
+	var cli *mcp.Client
+	var tools []mcp.Tool
+	if e == nil {
+		cli, tools, e = mcp.Connect(ctx, name, raw, token)
+	}
+	_ = cli
+	if e == nil {
+		_, e = a.connectors.Add(ctx, connector.Connector{Owner: owner, Name: name, URL: raw, Auth: auth, Token: token, Tools: tools})
+	}
+	if e != nil {
+		web.WriteHTML(w, 400, "Не удалось подключить", `<p>`+html.EscapeString(e.Error())+`</p><p>Проверьте HTTPS URL и доступ сервера.</p>`)
+		return
+	}
+	web.WriteHTML(w, 200, "Сервис подключён", fmt.Sprintf("<p>Подключение %s готово. Вернитесь в чат с Ziz.</p>", html.EscapeString(name)))
+}

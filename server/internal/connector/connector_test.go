@@ -1,0 +1,40 @@
+package connector
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+)
+
+func key() []byte { return []byte("12345678901234567890123456789012") }
+func TestEncryptedAndIsolated(t *testing.T) {
+	d := t.TempDir()
+	s, e := Open(d, key())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.rows = append(s.rows, Connector{Owner: "a", Name: "x", URL: "https://example.com/mcp", Auth: "bearer", Token: "secret"})
+	if e = s.saveLocked(); e != nil {
+		t.Fatal(e)
+	}
+	b, _ := os.ReadFile(d + "/connectors.json")
+	if strings.Contains(string(b), "secret") {
+		t.Fatal("plaintext token")
+	}
+	s, e = Open(d, key())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(s.List("b")) != 0 || len(s.List("a")) != 1 {
+		t.Fatal("owner isolation")
+	}
+}
+func TestSafeURLRejectsPrivate(t *testing.T) {
+	if e := SafeURL(context.Background(), "http://example.com"); e == nil {
+		t.Fatal("http accepted")
+	}
+	if e := SafeURL(context.Background(), "https://127.0.0.1/x"); e == nil {
+		t.Fatal("loopback accepted")
+	}
+}

@@ -27,6 +27,7 @@ import (
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/httpapi"
@@ -128,20 +129,22 @@ type app struct {
 	desktop    *desktop.Hub      // nil when Ziz Desktop is off
 	webBrowser *browser.Manager
 
-	web           *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
-	browserLinks  *web.OneTimeLink
-	liveMu        sync.Mutex
-	liveBySession map[string]liveView
-	liveViewers   map[string]liveView
-	google        *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
-	mail          *mail.Client      // nil alongside google
-	mailWatch     *mail.Watch       // nil alongside google
-	calendar      *calendar.Service // always set: the built-in calendar works without Google
-	tasks         *task.Store       // always set: long-running tasks need no external configuration
-	recipes       *recipe.Store
-	tickets       *ticket.Store
-	clock         func() time.Time // overridden in tests; nil means time.Now
-	telegramBot   string           // populated after Telegram token validation
+	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
+	browserLinks   *web.OneTimeLink
+	liveMu         sync.Mutex
+	liveBySession  map[string]liveView
+	liveViewers    map[string]liveView
+	google         *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail           *mail.Client      // nil alongside google
+	mailWatch      *mail.Watch       // nil alongside google
+	calendar       *calendar.Service // always set: the built-in calendar works without Google
+	tasks          *task.Store       // always set: long-running tasks need no external configuration
+	recipes        *recipe.Store
+	connectors     *connector.Store
+	connectorLinks *web.OneTimeLink
+	tickets        *ticket.Store
+	clock          func() time.Time // overridden in tests; nil means time.Now
+	telegramBot    string           // populated after Telegram token validation
 }
 
 func (a *app) now() time.Time {
@@ -215,6 +218,24 @@ func setup() (*app, error) {
 	}
 	a.tickets = ticketStore
 	ag.SetTickets(ticketStore)
+	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
+		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)
+		if err != nil {
+			return nil, fmt.Errorf("connectors: %w", err)
+		}
+		links, err := web.NewOneTimeLink(cfg.SecretKey, 15*time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		a.connectors, a.connectorLinks = cs, links
+		ag.SetConnectors(cs, func(owner string) (string, error) {
+			token, err := links.Issue(owner)
+			if err != nil {
+				return "", err
+			}
+			return webSrv.URL("/connectors/add/" + token), nil
+		})
+	}
 	return a, nil
 }
 
@@ -541,6 +562,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
 	}
 	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
+	if a.connectorLinks != nil {
+		a.web.Handle("GET /connectors/add/{token}", a.handleConnectorForm)
+		a.web.Handle("POST /connectors/add/{token}", a.handleConnectorForm)
+	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
