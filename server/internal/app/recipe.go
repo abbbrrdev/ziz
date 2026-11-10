@@ -105,6 +105,9 @@ func (a *app) handleRecipeShare(w http.ResponseWriter, r *http.Request) {
 	}
 	code := strings.ToUpper(strings.TrimSpace(r.PathValue("code")))
 	telegram := "https://t.me/share/url?url=" + url.QueryEscape(a.web.URL("/r/"+code)) + "&text=" + url.QueryEscape("Рецепт "+code)
+	if a.telegramBot != "" {
+		telegram = "https://t.me/" + url.PathEscape(a.telegramBot) + "?start=" + url.QueryEscape("recipe_"+code)
+	}
 	whatsapp := "https://wa.me/?text=" + url.QueryEscape("Рецепт "+code)
 	body := fmt.Sprintf("<p><strong>%s</strong></p><p>%s</p><p>Напишите своему Ziz: <code>рецепт %s</code>.</p><p><a href=\"%s\">Открыть в Telegram</a> · <a href=\"%s\">Открыть в WhatsApp</a></p>", html.EscapeString(x.Title), html.EscapeString(x.Instruction), html.EscapeString(code), telegram, whatsapp)
 	web.WriteHTML(w, http.StatusOK, "Рецепт Ziz", body)

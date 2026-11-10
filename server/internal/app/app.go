@@ -139,6 +139,7 @@ type app struct {
 	tasks         *task.Store       // always set: long-running tasks need no external configuration
 	recipes       *recipe.Store
 	clock         func() time.Time // overridden in tests; nil means time.Now
+	telegramBot   string           // populated after Telegram token validation
 }
 
 func (a *app) now() time.Time {
@@ -479,6 +480,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		if err != nil {
 			return fmt.Errorf("telegram token rejected: %w", err)
 		}
+		a.telegramBot = name
 		a.log.Info("telegram connected", "bot", "@"+name)
 	}
 	if a.cfg.Has(config.ChannelIMessage) {
@@ -653,7 +655,12 @@ func serve(ctx context.Context, plugins []Channel) error {
 				}
 				text := m.Text
 				if strings.HasPrefix(text, "/start") {
-					text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
+					parts := strings.Fields(text)
+					if len(parts) == 2 && strings.HasPrefix(parts[1], "recipe_") {
+						text = "рецепт " + strings.TrimPrefix(parts[1], "recipe_")
+					} else {
+						text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
+					}
 				}
 				a.incoming(d, r, handle, text, ids...)
 			}
