@@ -49,7 +49,7 @@ func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, c
 	if len(protected.AuthorizationServers) == 0 {
 		return "", errors.New("MCP server did not publish an authorization server")
 	}
-	meta, err := o.meta(ctx, strings.TrimRight(protected.AuthorizationServers[0], "/"), "/.well-known/oauth-authorization-server")
+	meta, err := o.authorizationMeta(ctx, protected.AuthorizationServers[0])
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +101,7 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	if e := SafeURL(ctx, authBase); e != nil {
 		return "", e
 	}
-	meta, e := o.meta(ctx, authBase, "/.well-known/oauth-authorization-server")
+	meta, e := o.authorizationMeta(ctx, authBase)
 	if e != nil {
 		return "", e
 	}
@@ -187,6 +187,30 @@ func (o *OAuth) metaURL(ctx context.Context, raw string) (oauthMeta, error) {
 	var m oauthMeta
 	err = json.NewDecoder(res.Body).Decode(&m)
 	return m, err
+}
+
+// authorizationMeta uses RFC 8414 path insertion. For example, GitHub
+// advertises https://github.com/login/oauth, whose metadata is at
+// https://github.com/.well-known/oauth-authorization-server/login/oauth —
+// not under /login/oauth/.well-known/.
+func (o *OAuth) authorizationMeta(ctx context.Context, issuer string) (oauthMeta, error) {
+	raw, err := authorizationMetadataURL(issuer)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	return o.metaURL(ctx, raw)
+}
+
+func authorizationMetadataURL(issuer string) (string, error) {
+	u, err := url.Parse(issuer)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("invalid OAuth authorization server URL")
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.Path = "/.well-known/oauth-authorization-server" + strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	return u.String(), nil
 }
 func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, error) {
 	o.mu.Lock()

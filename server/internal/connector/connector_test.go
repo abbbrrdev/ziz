@@ -38,3 +38,13 @@ func TestSafeURLRejectsPrivate(t *testing.T) {
 		t.Fatal("loopback accepted")
 	}
 }
+
+func TestAuthorizationMetadataURLUsesRFC8414PathInsertion(t *testing.T) {
+	u, err := authorizationMetadataURL("https://github.com/login/oauth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://github.com/.well-known/oauth-authorization-server/login/oauth"; u != want {
+		t.Fatalf("metadata URL = %q, want %q", u, want)
+	}
+}

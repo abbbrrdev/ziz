@@ -53,6 +53,7 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
 - `connect_mcp` отдаёт одноразовую форму `/connectors/add/<token>`; токен не проходит через чат. Форма проверяет MCP initialize/tools/list. Есть list/disconnect/use_connector; потенциально изменяющие MCP-инструменты требуют явного подтверждения.
 - Реализованы MCP Authorization discovery, DCR и PKCE; пресет Notion подключается одной командой, GitHub — через OAuth App из `ZIZ_GITHUB_OAUTH_CLIENT_ID` и `ZIZ_GITHUB_OAUTH_CLIENT_SECRET`.
 - GitHub использует стабильный endpoint `https://api.githubcopilot.com/mcp/`, не экспериментальный `/insiders`; после деплоя проверить «подключи GitHub» и затем «что у меня в GitHub?». Refresh-токены пока не реализованы.
+- OAuth metadata у GitHub находится по RFC 8414 с path insertion (`/.well-known/oauth-authorization-server/login/oauth`), а не под `/login/oauth/.well-known/`; это исправлено после живого лога с HTTP 404.
 
 ### Задача 7 — рецепты
 - `internal/recipe` хранит `data/recipes.json`, умеет базовые расписания «каждый день 08:00», «пт 18:00», «каждые 2 часа», лимит `ZIZ_RECIPES_MAX` (10), коды шаринга и импорт без автора/истории.
