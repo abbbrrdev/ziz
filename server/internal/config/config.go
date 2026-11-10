@@ -116,6 +116,7 @@ type Config struct {
 	// are fixed at 22:00–09:00, same as mail (internal/mail.QuietHours) —
 	// not worth a separate knob for the same policy.
 	ProactiveMaxDay int // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
+	RecipesMax      int // ZIZ_RECIPES_MAX: enabled or draft automations per person
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -373,6 +374,9 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)
+	}
+	if c.RecipesMax, err = strconv.Atoi(get("ZIZ_RECIPES_MAX", "10")); err != nil || c.RecipesMax < 1 {
+		return nil, errors.New("ZIZ_RECIPES_MAX: укажи целое число не меньше 1")
 	}
 
 	return c, nil

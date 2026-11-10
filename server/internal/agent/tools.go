@@ -24,11 +24,12 @@ const (
 
 // toolCtx is what a tool call knows about the conversation.
 type toolCtx struct {
-	handle   string
-	city     int
-	now      time.Time
-	userText string
-	taskID   string // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
+	handle     string
+	city       int
+	now        time.Time
+	userText   string
+	taskID     string // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
+	automation bool   // a recipe wake-up: irreversible/external actions are prohibited
 }
 
 type tool struct {

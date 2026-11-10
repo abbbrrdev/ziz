@@ -21,6 +21,7 @@ import (
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/rates"
+	"github.com/rauan/ziz/internal/recipe"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/weather"
@@ -74,6 +75,7 @@ type Agent struct {
 
 	tasks     *task.Store  // nil: long-running tasks disabled (tests that don't set it)
 	taskLocks *task.Locker // serializes Advance calls per task id
+	recipes   *recipe.Store
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -135,10 +137,13 @@ func (a *Agent) SetCalendar(c *calendar.Service) { a.calendar = c }
 // Advance).
 func (a *Agent) SetTasks(t *task.Store) { a.tasks, a.taskLocks = t, task.NewLocker() }
 
+// SetRecipes enables reusable scheduled automations.
+func (a *Agent) SetRecipes(r *recipe.Store) { a.recipes = r }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), callTools(), browserTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), callTools(), browserTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -412,6 +417,10 @@ func (a *Agent) JudgeEmail(ctx context.Context, from, subject, snippet string) (
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {
 	res := claude.Block{Type: "tool_result", ToolUseID: call.ID}
+	if tc.automation && externalAutomationTool(call.Name) {
+		res.Content, res.IsError = "автоматизация не может выполнять внешнее действие без нового явного подтверждения человека; предложи его в ответе", true
+		return res
+	}
 	t, ok := a.toolIndex[call.Name]
 	if !ok {
 		res.Content, res.IsError = "unknown tool "+call.Name, true
@@ -434,6 +443,14 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 	}
 	res.Content = string(b)
 	return res
+}
+
+func externalAutomationTool(name string) bool {
+	switch name {
+	case "contact_business", "business_reply", "call_business", "call_me", "email_send_draft", "web_task", "web_task_confirm", "calendar_add_event", "calendar_update_event", "calendar_delete_event":
+		return true
+	}
+	return false
 }
 
 // historyMessages converts stored turns into alternating user/assistant messages,

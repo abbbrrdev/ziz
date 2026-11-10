@@ -39,6 +39,7 @@ import (
 	"github.com/rauan/ziz/internal/osm"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/rates"
+	"github.com/rauan/ziz/internal/recipe"
 	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/scheduler"
 	"github.com/rauan/ziz/internal/speech"
@@ -136,7 +137,8 @@ type app struct {
 	mailWatch     *mail.Watch       // nil alongside google
 	calendar      *calendar.Service // always set: the built-in calendar works without Google
 	tasks         *task.Store       // always set: long-running tasks need no external configuration
-	clock         func() time.Time  // overridden in tests; nil means time.Now
+	recipes       *recipe.Store
+	clock         func() time.Time // overridden in tests; nil means time.Now
 }
 
 func (a *app) now() time.Time {
@@ -198,6 +200,12 @@ func setup() (*app, error) {
 	}
 	a.tasks = taskStore
 	ag.SetTasks(taskStore)
+	recipeStore, err := recipe.Open(cfg.DataDir, cfg.RecipesMax)
+	if err != nil {
+		return nil, fmt.Errorf("recipes: %w", err)
+	}
+	a.recipes = recipeStore
+	ag.SetRecipes(recipeStore)
 	return a, nil
 }
 
@@ -519,6 +527,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
 	}
 	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
+	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
 	}
@@ -543,6 +552,8 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); a.watchRecipes(ctx, d) }()
 
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
@@ -999,7 +1010,16 @@ func (a *app) watchMail(ctx context.Context, d *dispatcher) {
 
 func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 	u := a.store.User(handle, 0)
-	if !u.MailNotify {
+	hasEmailRecipe := false
+	if a.recipes != nil {
+		for _, r := range a.recipes.List(handle) {
+			if r.Enabled && r.Trigger.Kind == "event" && r.Trigger.Event == "new_email" {
+				hasEmailRecipe = true
+				break
+			}
+		}
+	}
+	if !u.MailNotify && !hasEmailRecipe {
 		return
 	}
 	now := a.now().In(a.cfg.Location)
@@ -1030,7 +1050,13 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 			a.log.Warn("mail: get", "handle", handle, "id", id, "err", err)
 			continue
 		}
-		if !mail.Candidate(full.Message) || !a.mailWatch.Allow(handle, today, a.cfg.MailNotifyLimit) {
+		if !mail.Candidate(full.Message) {
+			continue
+		}
+		// Event recipes see incoming mail regardless of whether it is judged
+		// important enough for the ordinary proactive mail notification.
+		a.triggerRecipes(ctx, d, handle, "new_email", full.From, full.Subject+"\n"+full.Snippet)
+		if !u.MailNotify || !a.mailWatch.Allow(handle, today, a.cfg.MailNotifyLimit) {
 			continue
 		}
 		important, reason, err := a.agent.JudgeEmail(ctx, full.From, full.Subject, full.Snippet)
