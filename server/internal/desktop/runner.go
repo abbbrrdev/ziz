@@ -110,6 +110,7 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 		"truncation":   "auto",
 		"store":        true, // previous_response_id needs the stored conversation
 		"input": []item{{
+			"type": "message",
 			"role": "user",
 			"content": []item{
 				{"type": "input_text", "text": "Задача: " + instruction},
@@ -209,7 +210,7 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 			}
 			outputs = append(outputs,
 				item{"type": "function_call_output", "call_id": c.CallID, "output": message},
-				item{"type": "input_image", "image_url": "data:image/png;base64," + shot.Screenshot, "detail": "original"},
+				inputImageMessage(shot.Screenshot),
 			)
 		}
 		body = item{
@@ -223,6 +224,21 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 		}
 	}
 	return "Остановился: слишком много шагов, задача, похоже, не получается.", nil
+}
+
+// inputImageMessage wraps an image in a user message. input_image is a
+// content part, not a top-level Responses API item; the latter rejects it
+// after a browser navigation function has returned.
+func inputImageMessage(screenshot string) item {
+	return item{
+		"type": "message",
+		"role": "user",
+		"content": []item{{
+			"type":      "input_image",
+			"image_url": "data:image/png;base64," + screenshot,
+			"detail":    "original",
+		}},
+	}
 }
 
 type computerCall struct {

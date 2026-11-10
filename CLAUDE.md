@@ -187,6 +187,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   компоненты Chrome отключены (sync, component update, pings, OptimizationHints/MediaRouter/Translate/
   AutofillServerCommunication).
   `desktop.OpenAIRunner` управляет им через адаптер `browser.Runner`; отдельного цикла модели нет.
+  После `open_url`/`go_back`/`reload` новый снимок возвращается Responses API как `input_image` внутри
+  `message`, а не отдельным item — текущий API отклоняет последнее.
   Перед каждым действием CDP проверяются
   URL, поля карты и iframe шлюзов; платёжный экран блокирует действия Ziz. При такой остановке
   сохраняется HTTPS URL главного фрейма либо платёжного iframe: шлюз можно открыть только у себя

@@ -65,8 +65,13 @@ func TestOpenURLFunctionNavigatesAndReturnsFreshScreenshot(t *testing.T) {
 		t.Fatalf("browser tools = %#v", bodies[0]["tools"])
 	}
 	input := bodies[1]["input"].([]any)
-	if len(input) != 2 || input[0].(map[string]any)["type"] != "function_call_output" || input[0].(map[string]any)["call_id"] != "nav_1" || input[1].(map[string]any)["type"] != "input_image" {
+	image, ok := input[1].(map[string]any)
+	if len(input) != 2 || input[0].(map[string]any)["type"] != "function_call_output" || input[0].(map[string]any)["call_id"] != "nav_1" || !ok || image["type"] != "message" || image["role"] != "user" {
 		t.Fatalf("function output = %#v", input)
+	}
+	content := image["content"].([]any)
+	if len(content) != 1 || content[0].(map[string]any)["type"] != "input_image" {
+		t.Fatalf("image message = %#v", image)
 	}
 }
 
