@@ -234,7 +234,9 @@ func setup() (*app, error) {
 		if cfg.GitHubOAuthClientID != "" && cfg.GitHubOAuthClientSecret != "" {
 			a.githubOAuth = connector.NewOAuth(cs, webSrv.URL)
 			ag.SetConnectorGitHubStart(func(ctx context.Context, owner string) (string, error) {
-				return a.githubOAuth.StartPreconfigured(ctx, owner, "github", "https://api.githubcopilot.com/mcp/insiders", cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret)
+				// Use GitHub's stable default toolset. The /insiders route is for
+				// experimental capabilities and may not be available to every account.
+				return a.githubOAuth.StartPreconfigured(ctx, owner, "github", "https://api.githubcopilot.com/mcp/", cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret)
 			})
 		}
 		ag.SetConnectors(cs, func(owner string) (string, error) {

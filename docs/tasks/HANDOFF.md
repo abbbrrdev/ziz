@@ -19,7 +19,7 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
 | 4 облачный браузер | код готов + 9 фиксов после ревью; ИДЁТ ЖИВОЙ ТЕСТ на kino.kz (см. ниже) |
 | 7 рецепты | код готов, нужна живая проверка Telegram/публичной ссылки |
 | 9 операторы | код готов, нужна настройка Telegram-группы и живой тест |
-| 8 коннекторы | базовый персональный MCP-контур готов; OAuth Notion/GitHub ещё не реализован |
+| 8 коннекторы | Notion OAuth проверен вживую; GitHub OAuth готов, нужна живая проверка после деплоя стабильного MCP endpoint |
 | 11 оплата, 6 iMessage | отложены до возвращения к Claude |
 
 ### Задача 4 — история багов (чтобы не наступать снова)
@@ -51,7 +51,8 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
 ### Задача 8 — коннекторы
 - Реализовано ядро личных MCP: `data/connectors.json`, токены AES-GCM, лимит 5, изоляция владельцев, HTTPS и защита от loopback/private SSRF.
 - `connect_mcp` отдаёт одноразовую форму `/connectors/add/<token>`; токен не проходит через чат. Форма проверяет MCP initialize/tools/list. Есть list/disconnect/use_connector; потенциально изменяющие MCP-инструменты требуют явного подтверждения.
-- Пока не сделано: MCP Authorization discovery / DCR / PKCE / refresh и пресеты OAuth для Notion/GitHub. Не подключать реальные сервисы, пока этот слой не дописан.
+- Реализованы MCP Authorization discovery, DCR и PKCE; пресет Notion подключается одной командой, GitHub — через OAuth App из `ZIZ_GITHUB_OAUTH_CLIENT_ID` и `ZIZ_GITHUB_OAUTH_CLIENT_SECRET`.
+- GitHub использует стабильный endpoint `https://api.githubcopilot.com/mcp/`, не экспериментальный `/insiders`; после деплоя проверить «подключи GitHub» и затем «что у меня в GitHub?». Refresh-токены пока не реализованы.
 
 ### Задача 7 — рецепты
 - `internal/recipe` хранит `data/recipes.json`, умеет базовые расписания «каждый день 08:00», «пт 18:00», «каждые 2 часа», лимит `ZIZ_RECIPES_MAX` (10), коды шаринга и импорт без автора/истории.
