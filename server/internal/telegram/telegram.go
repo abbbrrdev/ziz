@@ -21,10 +21,11 @@ import (
 const maxText = 4096 // Telegram limit per message
 
 type Client struct {
-	Token   string
-	BaseURL string
-	HTTP    *http.Client
-	Log     *slog.Logger
+	Token         string
+	BaseURL       string
+	HTTP          *http.Client
+	Log           *slog.Logger
+	IncludeGroups bool // only operator-mode callers opt in; private chat remains the default
 }
 
 func New(token string, log *slog.Logger) *Client {
@@ -36,12 +37,16 @@ func New(token string, log *slog.Logger) *Client {
 
 // Message is one incoming text message from a private chat.
 type Message struct {
-	ChatID    int64
-	UserID    int64
-	Username  string // without "@", may be empty
-	FirstName string
-	Text      string
-	Date      time.Time
+	ChatID       int64
+	UserID       int64
+	ChatType     string
+	Username     string // without "@", may be empty
+	FirstName    string
+	Text         string
+	ReplyText    string // text of replied-to message, for operator ticket routing
+	CallbackID   string
+	CallbackData string
+	Date         time.Time
 	// Location is set when the person shared a geo point (text is empty then).
 	Location *Location
 	// Voice is set for a voice note or an uploaded audio file (text is empty then).
@@ -64,6 +69,15 @@ type apiError struct {
 	Code       int
 	Desc       string
 	RetryAfter int
+}
+
+// SendInline sends a compact one-button keyboard used only by the trusted
+// operator group. Callback data is opaque application state, never user text.
+func (c *Client) SendInline(ctx context.Context, chatID int64, text, label, data string) error {
+	return c.call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": label, "callback_data": data}}}}}, nil)
+}
+func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
+	return c.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
 }
 
 func (e *apiError) Error() string { return fmt.Sprintf("telegram: %d %s", e.Code, e.Desc) }
@@ -127,8 +141,11 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 			var updates []struct {
 				UpdateID int64 `json:"update_id"`
 				Message  *struct {
-					Date     int64  `json:"date"`
-					Text     string `json:"text"`
+					Date           int64  `json:"date"`
+					Text           string `json:"text"`
+					ReplyToMessage *struct {
+						Text string `json:"text"`
+					} `json:"reply_to_message"`
 					Location *struct {
 						Latitude  float64 `json:"latitude"`
 						Longitude float64 `json:"longitude"`
@@ -154,9 +171,25 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 						FirstName string `json:"first_name"`
 					} `json:"from"`
 				} `json:"message"`
+				Callback *struct {
+					ID      string `json:"id"`
+					Data    string `json:"data"`
+					Message struct {
+						Chat struct {
+							ID   int64  `json:"id"`
+							Type string `json:"type"`
+						} `json:"chat"`
+					} `json:"message"`
+					From struct {
+						ID        int64  `json:"id"`
+						IsBot     bool   `json:"is_bot"`
+						Username  string `json:"username"`
+						FirstName string `json:"first_name"`
+					} `json:"from"`
+				} `json:"callback_query"`
 			}
 			err := c.call(ctx, "getUpdates", map[string]any{
-				"offset": offset, "timeout": 30, "allowed_updates": []string{"message"},
+				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query"},
 			}, &updates)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -180,8 +213,17 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 
 			for _, u := range updates {
 				offset = u.UpdateID + 1 // confirms this update on the next call
+				if cb := u.Callback; cb != nil {
+					if !c.IncludeGroups || cb.From.IsBot || (cb.Message.Chat.Type != "group" && cb.Message.Chat.Type != "supergroup") {
+						continue
+					}
+					if !yield(Message{ChatID: cb.Message.Chat.ID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {
+						return
+					}
+					continue
+				}
 				m := u.Message
-				if m == nil || m.Chat.Type != "private" || m.From.IsBot ||
+				if m == nil || (m.Chat.Type != "private" && (!c.IncludeGroups || (m.Chat.Type != "group" && m.Chat.Type != "supergroup"))) || m.From.IsBot ||
 					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil) {
 					continue
 				}
@@ -190,8 +232,11 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 					continue
 				}
 				msg := Message{
-					ChatID: m.Chat.ID, UserID: m.From.ID, Username: m.From.Username,
+					ChatID: m.Chat.ID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username,
 					FirstName: m.From.FirstName, Text: m.Text, Date: date,
+				}
+				if m.ReplyToMessage != nil {
+					msg.ReplyText = m.ReplyToMessage.Text
 				}
 				switch {
 				case m.Location != nil:

@@ -46,6 +46,7 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/telegram"
+	"github.com/rauan/ziz/internal/ticket"
 	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/weather"
@@ -138,6 +139,7 @@ type app struct {
 	calendar      *calendar.Service // always set: the built-in calendar works without Google
 	tasks         *task.Store       // always set: long-running tasks need no external configuration
 	recipes       *recipe.Store
+	tickets       *ticket.Store
 	clock         func() time.Time // overridden in tests; nil means time.Now
 	telegramBot   string           // populated after Telegram token validation
 }
@@ -207,6 +209,12 @@ func setup() (*app, error) {
 	}
 	a.recipes = recipeStore
 	ag.SetRecipes(recipeStore)
+	ticketStore, err := ticket.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("tickets: %w", err)
+	}
+	a.tickets = ticketStore
+	ag.SetTickets(ticketStore)
 	return a, nil
 }
 
@@ -393,6 +401,9 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
+	if a.routeTicketOwner(d.ctx, r, handle, text) {
+		return
+	}
 	// «связать 482913» / «помогать 482913»: a code from the Ziz app on a computer
 	if m := linkRe.FindStringSubmatch(strings.TrimSpace(text)); m != nil && a.desktop != nil {
 		a.linkComputer(d, handle, strings.ToLower(m[1]), m[2])
@@ -476,6 +487,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	if a.cfg.Has(config.ChannelTelegram) {
 		r.tg = telegram.New(a.cfg.TelegramToken, a.log)
+		r.tg.IncludeGroups = a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0
 		name, err := r.tg.Me(ctx)
 		if err != nil {
 			return fmt.Errorf("telegram token rejected: %w", err)
@@ -556,6 +568,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchRecipes(ctx, d) }()
+	if a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0 {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchTickets(ctx, d, r) }()
+	}
 
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
@@ -629,6 +645,30 @@ func serve(ctx context.Context, plugins []Channel) error {
 			defer wg.Done()
 			// Skip what piled up while Ziz was offline for long; answer recent messages.
 			for m := range r.tg.Poll(ctx, time.Now().Add(-10*time.Minute)) {
+				if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
+					if m.CallbackData != "" {
+						if id, ok := strings.CutPrefix(m.CallbackData, "ticket_take:"); ok {
+							a.operatorMessage(ctx, d, r, fmt.Sprintf("tg:%d", m.UserID), "/take #"+id)
+							_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Заявка взята")
+						}
+						continue
+					}
+					operatorText := m.Text
+					if !strings.HasPrefix(operatorText, "#") && m.ReplyText != "" {
+						if id := ticketIDFromText(m.ReplyText); id != "" {
+							if strings.HasPrefix(operatorText, "/done") || strings.HasPrefix(operatorText, "/cancel") || strings.HasPrefix(operatorText, "/take") {
+								operatorText = strings.Fields(operatorText)[0] + " #" + id + strings.TrimPrefix(operatorText, strings.Fields(operatorText)[0])
+							} else {
+								operatorText = "#" + id + " " + operatorText
+							}
+						}
+					}
+					a.operatorMessage(ctx, d, r, fmt.Sprintf("tg:%d", m.UserID), operatorText)
+					continue
+				}
+				if m.ChatType != "private" {
+					continue
+				}
 				handle := fmt.Sprintf("tg:%d", m.ChatID)
 				var ids []string
 				if m.Username != "" {

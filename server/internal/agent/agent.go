@@ -24,6 +24,7 @@ import (
 	"github.com/rauan/ziz/internal/recipe"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/ticket"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -76,6 +77,7 @@ type Agent struct {
 	tasks     *task.Store  // nil: long-running tasks disabled (tests that don't set it)
 	taskLocks *task.Locker // serializes Advance calls per task id
 	recipes   *recipe.Store
+	tickets   *ticket.Store
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -140,10 +142,13 @@ func (a *Agent) SetTasks(t *task.Store) { a.tasks, a.taskLocks = t, task.NewLock
 // SetRecipes enables reusable scheduled automations.
 func (a *Agent) SetRecipes(r *recipe.Store) { a.recipes = r }
 
+// SetTickets enables the opt-in handoff queue for human operators.
+func (a *Agent) SetTickets(t *ticket.Store) { a.tickets = t }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), callTools(), browserTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), callTools(), browserTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
