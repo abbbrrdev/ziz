@@ -775,7 +775,7 @@ func (s *Session) action(ctx context.Context, a desktop.Action) error {
 			Buttons    int    `json:"buttons,omitempty"`
 		}
 		if a.Type == "scroll" {
-			_, err := s.call(ctx, "Input.dispatchMouseEvent", ev{Type: "mouseWheel", X: a.X, Y: a.Y, DeltaX: a.ScrollX, DeltaY: a.ScrollY})
+			_, err := s.call(ctx, "Input.dispatchMouseEvent", mouseWheelEvent(a))
 			return err
 		}
 		button := a.Button
@@ -817,6 +817,18 @@ func (s *Session) action(ctx context.Context, a desktop.Action) error {
 		return s.keypress(ctx, a.Keys)
 	default:
 		return fmt.Errorf("browser: unsupported action %q", a.Type)
+	}
+}
+
+// mouseWheelEvent deliberately keeps both delta fields, including a zero
+// horizontal delta: CDP rejects mouseWheel events when either is omitted.
+func mouseWheelEvent(a desktop.Action) map[string]any {
+	return map[string]any{
+		"type":   "mouseWheel",
+		"x":      a.X,
+		"y":      a.Y,
+		"deltaX": a.ScrollX,
+		"deltaY": a.ScrollY,
 	}
 }
 

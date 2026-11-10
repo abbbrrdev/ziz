@@ -2,12 +2,15 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rauan/ziz/internal/desktop"
 )
 
 func TestNormalizeKeysAndModifiers(t *testing.T) {
@@ -124,6 +127,20 @@ func TestSameLoginHostAllowsOnlyRequestedSiteAndSubdomains(t *testing.T) {
 		if got := sameLoginHost(tc.current, tc.requested); got != tc.want {
 			t.Errorf("sameLoginHost(%q, %q) = %v, want %v", tc.current, tc.requested, got, tc.want)
 		}
+	}
+}
+
+func TestMouseWheelEventIncludesZeroHorizontalDelta(t *testing.T) {
+	raw, err := json.Marshal(mouseWheelEvent(desktop.Action{Type: "scroll", X: 640, Y: 400, ScrollY: 600}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event["type"] != "mouseWheel" || event["deltaX"] != float64(0) || event["deltaY"] != float64(600) {
+		t.Fatalf("wheel event = %#v", event)
 	}
 }
 
