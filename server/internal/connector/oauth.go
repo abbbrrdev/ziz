@@ -47,7 +47,7 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	if e := SafeURL(ctx, resource); e != nil {
 		return "", e
 	}
-	protected, e := o.meta(ctx, resource, "/.well-known/oauth-protected-resource")
+	protected, e := o.protectedMeta(ctx, resource)
 	if e != nil {
 		return "", e
 	}
@@ -83,6 +83,67 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: time.Now()}
 	o.mu.Unlock()
 	return meta.AuthorizationEndpoint + "?" + q.Encode(), nil
+}
+
+// protectedMeta follows the MCP authorization challenge. Servers such as
+// Notion deliberately answer an unauthenticated MCP request with 401 and a
+// resource_metadata URL; that is discovery, not a failed login.
+func (o *OAuth) protectedMeta(ctx context.Context, resource string) (oauthMeta, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resource, nil)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	res, err := o.HTTP.Do(req)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	metaURL := resourceMetadataURL(res.Header.Get("WWW-Authenticate"))
+	res.Body.Close()
+	if metaURL != "" {
+		return o.metaURL(ctx, metaURL)
+	}
+	// RFC 9728 fallback: metadata is rooted at the origin, not appended to
+	// the MCP path (the old code incorrectly requested /mcp/.well-known/...).
+	u, err := url.Parse(resource)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	return o.metaURL(ctx, u.Scheme+"://"+u.Host+"/.well-known/oauth-protected-resource")
+}
+
+func resourceMetadataURL(header string) string {
+	const key = "resource_metadata=\""
+	i := strings.Index(header, key)
+	if i < 0 {
+		return ""
+	}
+	rest := header[i+len(key):]
+	j := strings.IndexByte(rest, '"')
+	if j < 0 {
+		return ""
+	}
+	return rest[:j]
+}
+
+func (o *OAuth) metaURL(ctx context.Context, raw string) (oauthMeta, error) {
+	if err := SafeURL(ctx, raw); err != nil {
+		return oauthMeta{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	res, err := o.HTTP.Do(req)
+	if err != nil {
+		return oauthMeta{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return oauthMeta{}, fmt.Errorf("oauth discovery: HTTP %d", res.StatusCode)
+	}
+	var m oauthMeta
+	err = json.NewDecoder(res.Body).Decode(&m)
+	return m, err
 }
 func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, error) {
 	o.mu.Lock()
