@@ -24,7 +24,10 @@ var (
 	gateway           = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|epay\.homebank\.kz|homebank|jusan|tiptoppay|wooppay|forte|bcc|kassa24|onevision|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
 	paymentPath       = regexp.MustCompile(`(?i)(^|[/_-])(payment|checkout|pay)([/_-]|$)`)
 	irreversibleLabel = regexp.MustCompile(`(?i)(купить|оплатить|к оплате|подтвердить брон|подтвердить заказ|забронировать|записаться|оформить заказ|confirm booking|place order|book now|reserve now|submit order)`)
-	humanInput        = regexp.MustCompile(`(?i)(captcha|recaptcha|hcaptcha|cf-challenge|one-time-code|verification code|sms.{0,20}код|код.{0,20}sms|одноразов.{0,15}код)`)
+	passwordField     = regexp.MustCompile(`(?i)type\s*=\s*["']?password|current-password`)
+	codeField         = regexp.MustCompile(`(?i)(one-time-code|verification.?code|\b(?:otp|sms)[_-]?(?:code|token)?\b|(?:код|code)[_-]?(?:подтверждения|verification))`)
+	captchaField      = regexp.MustCompile(`(?i)(captcha|recaptcha|hcaptcha|cf-challenge)`)
+	humanInputTag     = regexp.MustCompile(`(?is)<(?:input|textarea|iframe|div|section)\b[^>]*>`)
 )
 
 // DetectPayment checks a main-frame URL and markup. Session.PaymentRisk also
@@ -149,17 +152,19 @@ func (t frameTree) urls() []string {
 }
 
 func DetectHumanInput(html string) string {
-	low := strings.ToLower(html)
-	if humanInput.MatchString(low) {
-		return "нужно пройти CAPTCHA или ввести код подтверждения"
-	}
-	for _, tag := range inputTag.FindAllString(html, -1) {
+	// Do not scan the entire document: many ordinary pages merely load a
+	// reCAPTCHA script or contain copy about a future code step. Only a real
+	// form/widget is a reason to hand the browser over to the person.
+	for _, tag := range humanInputTag.FindAllString(html, -1) {
 		attrs := strings.ToLower(tag)
-		if regexp.MustCompile(`(?i)type\s*=\s*["']?password`).MatchString(attrs) || strings.Contains(attrs, "current-password") {
-			return "нужно войти в аккаунт"
+		if passwordField.MatchString(attrs) {
+			return "нужно ввести пароль"
 		}
-		if strings.Contains(attrs, "one-time-code") {
+		if codeField.MatchString(attrs) {
 			return "нужно ввести код подтверждения"
+		}
+		if captchaField.MatchString(attrs) {
+			return "нужно пройти CAPTCHA"
 		}
 	}
 	return ""

@@ -110,6 +110,23 @@ func TestNormalUserAgentHidesHeadlessChrome(t *testing.T) {
 	}
 }
 
+func TestSameLoginHostAllowsOnlyRequestedSiteAndSubdomains(t *testing.T) {
+	for _, tc := range []struct {
+		current, requested string
+		want               bool
+	}{
+		{"kino.kz", "kino.kz", true},
+		{"auth.kino.kz", "kino.kz", true},
+		{"www.kino.kz", "kino.kz", true},
+		{"kino.kz.evil.example", "kino.kz", false},
+		{"accounts.google.com", "kino.kz", false},
+	} {
+		if got := sameLoginHost(tc.current, tc.requested); got != tc.want {
+			t.Errorf("sameLoginHost(%q, %q) = %v, want %v", tc.current, tc.requested, got, tc.want)
+		}
+	}
+}
+
 func TestOpenURLBlocksPaymentBeforeNavigation(t *testing.T) {
 	err := (&Session{}).OpenURL(context.Background(), "https://kaspi.kz/pay")
 	var blocked *PaymentBlockedError

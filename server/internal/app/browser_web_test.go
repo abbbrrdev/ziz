@@ -2,12 +2,14 @@ package app
 
 import (
 	"bytes"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/web"
 )
 
@@ -40,5 +42,22 @@ func TestLiveBrowserActionJobLetsThePersonConfirmOwnClick(t *testing.T) {
 	job := liveBrowserActionJob(desktop.Action{Type: "click", X: 100, Y: 200})
 	if job.Kind != "step" || !job.AllowIrreversible || len(job.Actions) != 1 || job.Actions[0].Type != "click" {
 		t.Fatalf("live action job = %+v", job)
+	}
+}
+
+func TestSendBrowserResultUsesOnlyPhotoCaptionOnTelegram(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := &telegram.Client{Token: "token", BaseURL: srv.URL, HTTP: srv.Client()}
+	if err := sendBrowserResult(t.Context(), router{tg: tg}, "tg:42", "Итог", []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(paths, ","); got != "/bottoken/sendPhoto" {
+		t.Fatalf("requests = %s, want only sendPhoto", got)
 	}
 }

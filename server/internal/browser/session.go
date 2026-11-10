@@ -613,6 +613,51 @@ func (s *Session) VisibleText(ctx context.Context) (string, error) {
 	}
 	return out.Result.Value, err
 }
+
+// FillKnownEmail puts an already connected email address into an empty,
+// visible email field. It never runs on another host: a redirect to an
+// identity provider or an unrelated page still requires the person to act.
+func (s *Session) FillKnownEmail(ctx context.Context, email, requestedHost string) (bool, error) {
+	email = strings.TrimSpace(email)
+	if email == "" || requestedHost == "" {
+		return false, nil
+	}
+	current, err := s.URL(ctx)
+	if err != nil {
+		return false, err
+	}
+	u, err := url.Parse(current)
+	if err != nil || !sameLoginHost(u.Hostname(), requestedHost) {
+		return false, nil
+	}
+	const findEmailField = `(()=>{const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=="none"&&s.visibility!=="hidden"&&r.width>0&&r.height>0};const isEmail=e=>e.matches('input[type="email"],input[autocomplete="email"],input[name*="email" i],input[id*="email" i],input[placeholder*="email" i],input[placeholder*="почт" i],input[aria-label*="email" i],input[aria-label*="почт" i]');const e=[...document.querySelectorAll('input')].find(e=>visible(e)&&!e.disabled&&!e.readOnly&&!e.value&&isEmail(e));if(!e)return false;e.focus();return true})()`
+	b, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": findEmailField, "returnByValue": true})
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return false, err
+	}
+	if !out.Result.Value {
+		return false, nil
+	}
+	_, err = s.call(ctx, "Input.insertText", map[string]any{"text": email})
+	return err == nil, err
+}
+
+func sameLoginHost(current, requested string) bool {
+	clean := func(host string) string {
+		host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+		return strings.TrimPrefix(host, "www.")
+	}
+	current, requested = clean(current), clean(requested)
+	return current == requested || strings.HasSuffix(current, "."+requested)
+}
 func (s *Session) Screenshot(ctx context.Context) ([]byte, error) {
 	b, err := s.call(ctx, "Page.captureScreenshot", map[string]any{"format": "png", "captureBeyondViewport": false})
 	if err != nil {

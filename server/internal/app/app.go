@@ -1079,10 +1079,16 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 	a.liveBySession = map[string]liveView{}
 	a.liveViewers = map[string]liveView{}
 	runner := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
-	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium без адресной строки и вкладок, а не рабочим столом. Для навигации используй open_url, go_back и reload; не пользуйся горячими клавишами адресной строки или вкладок. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Если нужна авторизация, CAPTCHA или SMS-код, остановись для человека. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
-	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction string, s *browser.Session, progress func(string), confirmed bool) (string, error) {
-		return (browser.Runner{Runner: runner, Session: s, Progress: progress, AllowIrreversible: confirmed}).Run(runCtx, instruction)
+	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium без адресной строки и вкладок, а не рабочим столом. Для навигации используй open_url, go_back и reload; не пользуйся горячими клавишами адресной строки или вкладок. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли, SMS или одноразовые коды, данные карты. Обычное поле e-mail на исходном сайте браузер может заполнить сам, если адрес уже подключён; всё остальное для входа оставь человеку. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
+	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction, site string, s *browser.Session, progress func(string), confirmed bool, email string) (string, error) {
+		return (browser.Runner{Runner: runner, Session: s, Progress: progress, AllowIrreversible: confirmed, LoginEmail: email, Site: site}).Run(runCtx, instruction)
 	})
+	m.KnownEmail = func(owner string) string {
+		if a.google == nil {
+			return ""
+		}
+		return a.google.Email(owner)
+	}
 	m.SecretKey = append([]byte(nil), a.cfg.SecretKey...)
 	m.Log = a.log
 	// Startup errors include a filtered tail of Chrome stderr; keep it in the
@@ -1153,20 +1159,9 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 				}
 			}
 		} else {
-			if err := r.Send(ctx, o.Owner, result); err != nil {
-				a.log.Warn("browser result send", "err", err)
-			}
 			_ = a.store.AppendHistory(o.Owner, store.Turn{Role: "assistant", Text: result, At: time.Now()})
 		}
-		if strings.HasPrefix(o.Owner, "tg:") && r.tg != nil && len(o.Screenshot) > 0 {
-			if chatID, err := strconv.ParseInt(strings.TrimPrefix(o.Owner, "tg:"), 10, 64); err == nil {
-				caption := trim(result, 900)
-				if err := r.tg.SendPhoto(ctx, chatID, o.Screenshot, caption); err != nil {
-					a.log.Warn("browser screenshot send", "err", err)
-					_ = r.Send(ctx, o.Owner, result)
-				}
-			}
-		} else if err := r.Send(ctx, o.Owner, result); err != nil {
+		if err := sendBrowserResult(ctx, r, o.Owner, result, o.Screenshot); err != nil {
 			a.log.Warn("browser result send", "err", err)
 		}
 	}
@@ -1187,6 +1182,21 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 			}
 		}
 	}()
+}
+
+// sendBrowserResult uses the screenshot caption as the one result message in
+// Telegram. Sending it once as text and again as a caption creates duplicate
+// bubbles; if the photo upload fails, the ordinary text result remains the
+// reliable fallback.
+func sendBrowserResult(ctx context.Context, r router, owner, result string, screenshot []byte) error {
+	if strings.HasPrefix(owner, "tg:") && r.tg != nil && len(screenshot) > 0 {
+		if chatID, err := strconv.ParseInt(strings.TrimPrefix(owner, "tg:"), 10, 64); err == nil {
+			if err := r.tg.SendPhoto(ctx, chatID, screenshot, trim(result, 900)); err == nil {
+				return nil
+			}
+		}
+	}
+	return r.Send(ctx, owner, result)
 }
 
 // startDesktop serves the Ziz Desktop apps on their own address — never on

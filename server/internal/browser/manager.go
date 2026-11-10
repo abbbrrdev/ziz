@@ -41,6 +41,11 @@ type Manager struct {
 	SecretKey       []byte
 	Max             int
 	Runner          RunnerFunc
+	// KnownEmail returns the email address already connected by this owner.
+	// It is passed to the browser runner only to fill a clearly labelled login
+	// field on the site the person asked to open; it is never put into an LLM
+	// instruction or a browser outcome.
+	KnownEmail      func(owner string) string
 	StartSession    func(context.Context, string, string, string) (*Session, error)
 	OpenURL         func(context.Context, *Session, string) error
 	OnError         func(error)
@@ -59,7 +64,7 @@ type Manager struct {
 	wg              sync.WaitGroup
 	closed          bool
 }
-type RunnerFunc func(context.Context, string, *Session, func(string), bool) (string, error)
+type RunnerFunc func(context.Context, string, string, *Session, func(string), bool, string) (string, error)
 
 func NewManager(dataDir, binary string, maxSessions int, run RunnerFunc) *Manager {
 	return &Manager{DataDir: dataDir, Binary: binary, Max: maxSessions, Runner: run, sessions: map[string]*Session{}, lastUsed: map[string]time.Time{}, runs: map[string]*taskRun{}, busy: map[string]bool{}, starting: map[string]bool{}, pinUntil: map[string]time.Time{}, pendingApproval: map[string]pendingApproval{}, now: time.Now}
@@ -169,7 +174,11 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction, site 
 			m.OnProgress(owner, id, text)
 		}
 	}
-	text, err := m.Runner(ctx, instruction, s, progress, confirmed)
+	email := ""
+	if m.KnownEmail != nil {
+		email = m.KnownEmail(owner)
+	}
+	text, err := m.Runner(ctx, instruction, site, s, progress, confirmed, email)
 	inspectCtx, inspectCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	shot, _ := s.Screenshot(inspectCtx)
 	url, _ := s.URL(inspectCtx)

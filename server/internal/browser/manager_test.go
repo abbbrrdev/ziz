@@ -10,7 +10,7 @@ import (
 
 func TestManagerSessionLimitAndIdleExpiry(t *testing.T) {
 	finished := make(chan Outcome, 1)
-	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, _ string, _ *Session, _ func(string), _ bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, _ string, _ string, _ *Session, _ func(string), _ bool, _ string) (string, error) {
 		<-ctx.Done()
 		return "stopped", ctx.Err()
 	})
@@ -55,7 +55,7 @@ func TestManagerSessionLimitAndIdleExpiry(t *testing.T) {
 
 func TestManagerReturnsActiveSessionInsteadOfReplacingIt(t *testing.T) {
 	ran := make(chan string, 2)
-	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, instruction string, _ *Session, _ func(string), _ bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(ctx context.Context, instruction string, _ string, _ *Session, _ func(string), _ bool, _ string) (string, error) {
 		ran <- instruction
 		<-ctx.Done()
 		return "", ctx.Err()
@@ -91,7 +91,7 @@ func TestManagerOpensSiteBeforeRunner(t *testing.T) {
 	var order []string
 	var opened string
 	completed := make(chan Outcome, 1)
-	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, _ *Session, _ func(string), _ bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, _ string, _ *Session, _ func(string), _ bool, _ string) (string, error) {
 		order = append(order, "runner")
 		return "done", nil
 	})
@@ -118,10 +118,49 @@ func TestManagerOpensSiteBeforeRunner(t *testing.T) {
 	}
 }
 
+func TestManagerPassesKnownEmailOnlyForTaskOwner(t *testing.T) {
+	gotEmail := make(chan string, 1)
+	gotSite := make(chan string, 1)
+	completed := make(chan Outcome, 1)
+	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, site string, _ *Session, _ func(string), _ bool, email string) (string, error) {
+		gotSite <- site
+		gotEmail <- email
+		return "done", nil
+	})
+	m.KnownEmail = func(owner string) string {
+		if owner != "tg:1" {
+			t.Errorf("email requested for %q", owner)
+		}
+		return "me@example.com"
+	}
+	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return &Session{}, nil }
+	m.OpenURL = func(context.Context, *Session, string) error { return nil }
+	m.OnDone = func(o Outcome) { completed <- o }
+	if _, err := m.StartAt(context.Background(), "tg:1", "", "войти", "https://kino.kz", false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-gotEmail:
+		if got != "me@example.com" {
+			t.Fatalf("email = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("runner did not receive known email")
+	}
+	if got := <-gotSite; got != "https://kino.kz" {
+		t.Fatalf("site = %q", got)
+	}
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("task did not complete")
+	}
+}
+
 func TestManagerOneShotBookingApproval(t *testing.T) {
 	completed := make(chan Outcome, 2)
 	ranApproved := make(chan bool, 2)
-	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, _ *Session, _ func(string), approved bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, _ string, _ *Session, _ func(string), approved bool, _ string) (string, error) {
 		ranApproved <- approved
 		if !approved {
 			return "", &IrreversibleBlockedError{Label: "забронировать"}
@@ -163,7 +202,7 @@ func TestManagerStartsSessionInBackground(t *testing.T) {
 	release := make(chan struct{})
 	deadline := make(chan time.Time, 1)
 	completed := make(chan Outcome, 1)
-	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, *Session, func(string), bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, string, *Session, func(string), bool, string) (string, error) {
 		return "done", nil
 	})
 	m.StartSession = func(ctx context.Context, _, _, _ string) (*Session, error) {
@@ -211,7 +250,7 @@ func TestManagerReportsStartupFailureAsOutcome(t *testing.T) {
 	launchErr := errors.New("browser: Chrome завершился до запуска DevTools (код 17)")
 	completed := make(chan Outcome, 1)
 	logged := make(chan error, 1)
-	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, *Session, func(string), bool) (string, error) {
+	m := NewManager(t.TempDir(), "", 1, func(context.Context, string, string, *Session, func(string), bool, string) (string, error) {
 		return "", errors.New("runner started after a launch failure")
 	})
 	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return nil, launchErr }
