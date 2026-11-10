@@ -27,8 +27,51 @@ type oauthMeta struct {
 }
 type pendingOAuth struct {
 	Owner, Name, Resource, Verifier, ClientID, TokenEndpoint string
+	ClientSecret                                             string
 	Created                                                  time.Time
 }
+
+// StartPreconfigured is for providers such as GitHub Remote MCP that do not
+// support dynamic client registration. Endpoints are still discovered from
+// the MCP authorization challenge; only the registered client credentials
+// come from server configuration.
+func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, clientID, clientSecret string) (string, error) {
+	if clientID == "" || clientSecret == "" {
+		return "", errors.New("GitHub OAuth is not configured on the server")
+	}
+	if err := SafeURL(ctx, resource); err != nil {
+		return "", err
+	}
+	protected, err := o.protectedMeta(ctx, resource)
+	if err != nil {
+		return "", err
+	}
+	if len(protected.AuthorizationServers) == 0 {
+		return "", errors.New("MCP server did not publish an authorization server")
+	}
+	meta, err := o.meta(ctx, strings.TrimRight(protected.AuthorizationServers[0], "/"), "/.well-known/oauth-authorization-server")
+	if err != nil {
+		return "", err
+	}
+	if meta.AuthorizationEndpoint == "" || meta.TokenEndpoint == "" {
+		return "", errors.New("authorization server metadata is incomplete")
+	}
+	verifier, err := randText(32)
+	if err != nil {
+		return "", err
+	}
+	state, err := randText(24)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {resource}}
+	o.mu.Lock()
+	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: meta.TokenEndpoint, Created: time.Now()}
+	o.mu.Unlock()
+	return meta.AuthorizationEndpoint + "?" + q.Encode(), nil
+}
+
 type OAuth struct {
 	Store     *Store
 	PublicURL func(string) string
@@ -154,11 +197,16 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 		return Connector{}, errors.New("oauth link expired")
 	}
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
+	if p.ClientSecret != "" {
+		v.Set("client_secret", p.ClientSecret)
+		v.Set("redirect_uri", o.PublicURL("/oauth/github/callback"))
+	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, p.TokenEndpoint, strings.NewReader(v.Encode()))
 	if e != nil {
 		return Connector{}, e
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
 	res, e := o.HTTP.Do(req)
 	if e != nil {
 		return Connector{}, e

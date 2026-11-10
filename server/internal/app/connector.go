@@ -77,3 +77,19 @@ func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Reques
 	}
 	web.WriteHTML(w, 200, "Сервис подключён", "<p>"+html.EscapeString(x.Name)+" подключён. Вернитесь в чат с Ziz.</p>")
 }
+
+func (a *app) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
+	if a.githubOAuth == nil {
+		web.WriteHTML(w, 404, "GitHub недоступен", "<p>OAuth не настроен.</p>")
+		return
+	}
+	x, err := a.githubOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	if err != nil {
+		web.WriteHTML(w, 400, "Не удалось подключить GitHub", "<p>"+html.EscapeString(err.Error())+"</p>")
+		return
+	}
+	text := "✅ GitHub подключён. Теперь могу смотреть твои репозитории, issues и pull requests."
+	_ = d.out.Send(r.Context(), x.Owner, text)
+	_ = a.store.AppendHistory(x.Owner, store.Turn{Role: "assistant", Text: text, At: a.now()})
+	web.WriteHTML(w, 200, "GitHub подключён", "<p>GitHub подключён. Вернитесь в чат с Ziz.</p>")
+}

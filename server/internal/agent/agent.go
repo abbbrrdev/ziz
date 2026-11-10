@@ -75,13 +75,14 @@ type Agent struct {
 
 	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
 
-	tasks               *task.Store  // nil: long-running tasks disabled (tests that don't set it)
-	taskLocks           *task.Locker // serializes Advance calls per task id
-	recipes             *recipe.Store
-	tickets             *ticket.Store
-	connectors          *connector.Store
-	connectorStart      func(string) (string, error)
-	connectorOAuthStart func(context.Context, string, string, string) (string, error)
+	tasks                *task.Store  // nil: long-running tasks disabled (tests that don't set it)
+	taskLocks            *task.Locker // serializes Advance calls per task id
+	recipes              *recipe.Store
+	tickets              *ticket.Store
+	connectors           *connector.Store
+	connectorStart       func(string) (string, error)
+	connectorOAuthStart  func(context.Context, string, string, string) (string, error)
+	connectorGitHubStart func(context.Context, string) (string, error)
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -153,6 +154,9 @@ func (a *Agent) SetConnectors(s *connector.Store, start func(string) (string, er
 }
 func (a *Agent) SetConnectorOAuthStart(f func(context.Context, string, string, string) (string, error)) {
 	a.connectorOAuthStart = f
+}
+func (a *Agent) SetConnectorGitHubStart(f func(context.Context, string) (string, error)) {
+	a.connectorGitHubStart = f
 }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {

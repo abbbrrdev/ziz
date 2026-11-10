@@ -143,6 +143,7 @@ type app struct {
 	connectors     *connector.Store
 	connectorLinks *web.OneTimeLink
 	connectorOAuth *connector.OAuth
+	githubOAuth    *connector.OAuth
 	tickets        *ticket.Store
 	clock          func() time.Time // overridden in tests; nil means time.Now
 	telegramBot    string           // populated after Telegram token validation
@@ -230,6 +231,12 @@ func setup() (*app, error) {
 		}
 		a.connectors, a.connectorLinks = cs, links
 		a.connectorOAuth = connector.NewOAuth(cs, webSrv.URL)
+		if cfg.GitHubOAuthClientID != "" && cfg.GitHubOAuthClientSecret != "" {
+			a.githubOAuth = connector.NewOAuth(cs, webSrv.URL)
+			ag.SetConnectorGitHubStart(func(ctx context.Context, owner string) (string, error) {
+				return a.githubOAuth.StartPreconfigured(ctx, owner, "github", "https://api.githubcopilot.com/mcp/insiders", cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret)
+			})
+		}
 		ag.SetConnectors(cs, func(owner string) (string, error) {
 			token, err := links.Issue(owner)
 			if err != nil {
@@ -571,6 +578,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	if a.connectorOAuth != nil {
 		a.web.Handle("GET /oauth/mcp/callback", func(w http.ResponseWriter, r *http.Request) { a.handleConnectorOAuthCallback(w, r, d) })
+	}
+	if a.githubOAuth != nil {
+		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	if a.browserLinks != nil {

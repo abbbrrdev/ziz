@@ -115,10 +115,12 @@ type Config struct {
 	// the Task/Advance engine. See docs/tasks/03-proactive.md. Quiet hours
 	// are fixed at 22:00–09:00, same as mail (internal/mail.QuietHours) —
 	// not worth a separate knob for the same policy.
-	ProactiveMaxDay int             // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
-	RecipesMax      int             // ZIZ_RECIPES_MAX: enabled or draft automations per person
-	OperatorChat    string          // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
-	Operators       map[string]bool // ZIZ_OPERATORS: comma-separated Telegram handles allowed to operate
+	ProactiveMaxDay         int             // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
+	RecipesMax              int             // ZIZ_RECIPES_MAX: enabled or draft automations per person
+	GitHubOAuthClientID     string          // ZIZ_GITHUB_OAUTH_CLIENT_ID
+	GitHubOAuthClientSecret string          // ZIZ_GITHUB_OAUTH_CLIENT_SECRET
+	OperatorChat            string          // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
+	Operators               map[string]bool // ZIZ_OPERATORS: comma-separated Telegram handles allowed to operate
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -389,6 +391,12 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.RecipesMax, err = strconv.Atoi(get("ZIZ_RECIPES_MAX", "10")); err != nil || c.RecipesMax < 1 {
 		return nil, errors.New("ZIZ_RECIPES_MAX: укажи целое число не меньше 1")
+	}
+	if c.GitHubOAuthClientID, err = resolveSecret(os.Getenv("ZIZ_GITHUB_OAUTH_CLIENT_ID")); err != nil {
+		return nil, fmt.Errorf("ZIZ_GITHUB_OAUTH_CLIENT_ID: %w", err)
+	}
+	if c.GitHubOAuthClientSecret, err = resolveSecret(os.Getenv("ZIZ_GITHUB_OAUTH_CLIENT_SECRET")); err != nil {
+		return nil, fmt.Errorf("ZIZ_GITHUB_OAUTH_CLIENT_SECRET: %w", err)
 	}
 
 	return c, nil
