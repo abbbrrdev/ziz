@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -39,6 +40,10 @@ type OpenAIRunner struct {
 	Model    string
 	MaxSteps int
 	HTTP     *http.Client
+	// RetryDelay is used once after a transient Responses API timeout. A
+	// browser task has a 15-minute parent deadline, so one retry is useful
+	// without allowing an unavailable API to hold it forever.
+	RetryDelay time.Duration
 	// Context adds what Ziz knows about the person (name, city) to the instructions.
 	Context func() string
 	// ExtraInstructions are appended for specialized computer-use sessions.
@@ -47,7 +52,7 @@ type OpenAIRunner struct {
 
 func NewOpenAIRunner(key, model string) *OpenAIRunner {
 	return &OpenAIRunner{BaseURL: "https://api.openai.com/v1", Key: key, Model: model, MaxSteps: 60,
-		HTTP: &http.Client{Timeout: 3 * time.Minute}}
+		HTTP: &http.Client{Timeout: 4 * time.Minute}, RetryDelay: time.Second}
 }
 
 const instructions = `Ты — Ziz, помощник, который управляет компьютером человека мышью и клавиатурой, чтобы выполнить задачу или починить проблему.
@@ -317,6 +322,41 @@ func (o *OpenAIRunner) create(ctx context.Context, body item) (*response, error)
 	if err != nil {
 		return nil, err
 	}
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		resp, err := o.do(ctx, raw)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if attempt == 1 || !retryableResponseError(ctx, err) {
+			break
+		}
+		delay := o.RetryDelay
+		if delay <= 0 {
+			delay = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	return nil, lastErr
+}
+
+func retryableResponseError(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var networkErr net.Error
+	return errors.As(err, &networkErr) && (networkErr.Timeout() || networkErr.Temporary())
+}
+
+func (o *OpenAIRunner) do(ctx context.Context, raw []byte) (*response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/responses", bytes.NewReader(raw))
 	if err != nil {
 		return nil, err

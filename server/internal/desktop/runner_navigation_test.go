@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type navigationHands struct {
@@ -81,6 +83,39 @@ func TestCloudBrowserHintsHaveNoAddressBarKeys(t *testing.T) {
 	}
 	if tools := runnerTools(false); len(tools) != 1 || tools[0]["type"] != "computer" {
 		t.Fatalf("non-browser tools = %#v", tools)
+	}
+}
+
+func TestOpenAIRunnerRetriesTimedOutResponse(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		call := calls
+		mu.Unlock()
+		if call == 1 {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		_, _ = w.Write([]byte(`{"id":"resp_ok","output":[]}`))
+	}))
+	defer server.Close()
+	runner := NewOpenAIRunner("sk", "test")
+	runner.BaseURL = server.URL
+	runner.HTTP = &http.Client{Timeout: 10 * time.Millisecond}
+	runner.RetryDelay = time.Millisecond
+	resp, err := runner.create(context.Background(), item{"model": "test"})
+	if err != nil || resp.ID != "resp_ok" {
+		t.Fatalf("create = %#v, %v", resp, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
 	}
 }
 
