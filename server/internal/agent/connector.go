@@ -13,6 +13,13 @@ var errNoConnectors = errors.New("подключения не настроены
 
 func connectorTools() []tool {
 	return []tool{
+		{def: claude.Tool{Name: "connect_notion", Description: "Подключить Notion по явной просьбе человека. URL и OAuth выбираются автоматически: не спрашивай адрес, токен или пароль; просто верни ссылку на вход Notion.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(ctx context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+			if a.connectorOAuthStart == nil {
+				return nil, errNoConnectors
+			}
+			u, e := a.connectorOAuthStart(ctx, tc.handle, "notion", "https://mcp.notion.com/mcp")
+			return map[string]string{"connect_url": u}, e
+		}},
 		{def: claude.Tool{Name: "connect_mcp", Description: "Подключить личный MCP-сервис (Notion, GitHub или свой). Никогда не проси токен в чате: верни защищённую одноразовую форму.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.connectorStart == nil {
 				return nil, errNoConnectors
