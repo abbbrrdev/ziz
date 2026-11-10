@@ -57,3 +57,16 @@ func (a *app) handleConnectorForm(w http.ResponseWriter, r *http.Request) {
 	}
 	web.WriteHTML(w, 200, "Сервис подключён", fmt.Sprintf("<p>Подключение %s готово. Вернитесь в чат с Ziz.</p>", html.EscapeString(name)))
 }
+
+func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if a.connectorOAuth == nil {
+		web.WriteHTML(w, 404, "Подключения недоступны", "<p>Функция не настроена.</p>")
+		return
+	}
+	x, err := a.connectorOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	if err != nil {
+		web.WriteHTML(w, 400, "Не удалось подключить", "<p>"+html.EscapeString(err.Error())+"</p>")
+		return
+	}
+	web.WriteHTML(w, 200, "Сервис подключён", "<p>"+html.EscapeString(x.Name)+" подключён. Вернитесь в чат с Ziz.</p>")
+}

@@ -20,6 +20,17 @@ func connectorTools() []tool {
 			u, e := a.connectorStart(tc.handle)
 			return map[string]string{"connect_url": u}, e
 		}},
+		{def: claude.Tool{Name: "connect_oauth_mcp", Description: "Подключить OAuth MCP через официальный вход. Не проси пароль или токен в чате.", InputSchema: schema(`{"type":"object","required":["name","url"],"properties":{"name":{"type":"string"},"url":{"type":"string"}}}`)}, run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+			var p struct{ Name, URL string }
+			if e := json.Unmarshal(in, &p); e != nil {
+				return nil, e
+			}
+			if a.connectorOAuthStart == nil {
+				return nil, errNoConnectors
+			}
+			u, e := a.connectorOAuthStart(ctx, tc.handle, p.Name, p.URL)
+			return map[string]string{"connect_url": u}, e
+		}},
 		{def: claude.Tool{Name: "list_connectors", Description: "Показать мои подключённые сервисы без токенов.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.connectors == nil {
 				return nil, errNoConnectors

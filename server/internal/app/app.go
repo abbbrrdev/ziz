@@ -142,6 +142,7 @@ type app struct {
 	recipes        *recipe.Store
 	connectors     *connector.Store
 	connectorLinks *web.OneTimeLink
+	connectorOAuth *connector.OAuth
 	tickets        *ticket.Store
 	clock          func() time.Time // overridden in tests; nil means time.Now
 	telegramBot    string           // populated after Telegram token validation
@@ -228,6 +229,7 @@ func setup() (*app, error) {
 			return nil, err
 		}
 		a.connectors, a.connectorLinks = cs, links
+		a.connectorOAuth = connector.NewOAuth(cs, webSrv.URL)
 		ag.SetConnectors(cs, func(owner string) (string, error) {
 			token, err := links.Issue(owner)
 			if err != nil {
@@ -235,6 +237,7 @@ func setup() (*app, error) {
 			}
 			return webSrv.URL("/connectors/add/" + token), nil
 		})
+		ag.SetConnectorOAuthStart(a.connectorOAuth.Start)
 	}
 	return a, nil
 }
@@ -565,6 +568,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if a.connectorLinks != nil {
 		a.web.Handle("GET /connectors/add/{token}", a.handleConnectorForm)
 		a.web.Handle("POST /connectors/add/{token}", a.handleConnectorForm)
+	}
+	if a.connectorOAuth != nil {
+		a.web.Handle("GET /oauth/mcp/callback", a.handleConnectorOAuthCallback)
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	if a.browserLinks != nil {
