@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -84,6 +85,37 @@ func TestManagerReturnsActiveSessionInsteadOfReplacingIt(t *testing.T) {
 	}
 	m.Stop("tg:1")
 	m.Close()
+}
+
+func TestManagerOpensSiteBeforeRunner(t *testing.T) {
+	var order []string
+	var opened string
+	completed := make(chan Outcome, 1)
+	m := NewManager(t.TempDir(), "", 1, func(_ context.Context, _ string, _ *Session, _ func(string), _ bool) (string, error) {
+		order = append(order, "runner")
+		return "done", nil
+	})
+	m.StartSession = func(context.Context, string, string, string) (*Session, error) { return &Session{}, nil }
+	m.OpenURL = func(_ context.Context, _ *Session, site string) error {
+		opened = site
+		order = append(order, "navigate")
+		return nil
+	}
+	m.OnDone = func(o Outcome) { completed <- o }
+	if _, err := m.StartAt(context.Background(), "tg:1", "", "выбери сеанс", "https://kino.kz", false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("browser task did not finish")
+	}
+	if got := fmt.Sprint(order); got != "[navigate runner]" {
+		t.Fatalf("order = %s", got)
+	}
+	if opened != "https://kino.kz" {
+		t.Fatalf("site = %q", opened)
+	}
 }
 
 func TestManagerOneShotBookingApproval(t *testing.T) {

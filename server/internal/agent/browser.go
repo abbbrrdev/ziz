@@ -42,6 +42,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if p.Instruction == "" {
 		return nil, errors.New("instruction is required")
 	}
+	p.Site = strings.TrimSpace(p.Site)
 	if p.Site != "" {
 		site := strings.TrimSpace(p.Site)
 		if !strings.Contains(site, "://") {
@@ -51,7 +52,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return nil, errors.New("site должен быть адресом сайта http(s)")
 		}
-		p.Instruction = "Открой сайт " + u.String() + ". " + p.Instruction
+		p.Site = u.String()
 	}
 	linkID := cmp.Or(p.TaskID, tc.taskID)
 	if linkID != "" {
@@ -62,7 +63,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if p.Confirmed && (!explicitYes(tc.userText) || !a.browser.Confirm(tc.handle, linkID)) {
 		return nil, errors.New("не вижу ожидающего действия для подтверждения; спроси человека ещё раз")
 	}
-	id, err := a.browser.Start(ctx, tc.handle, linkID, p.Instruction, p.Confirmed)
+	id, err := a.browser.StartAt(ctx, tc.handle, linkID, p.Instruction, p.Site, p.Confirmed)
 	if err != nil {
 		var active interface{ ExistingSessionID() string }
 		if errors.As(err, &active) && active.ExistingSessionID() != "" {

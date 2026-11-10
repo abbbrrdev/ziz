@@ -1079,7 +1079,7 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 	a.liveBySession = map[string]liveView{}
 	a.liveViewers = map[string]liveView{}
 	runner := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
-	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium на Linux, а не рабочим столом. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Если нужна авторизация, CAPTCHA или SMS-код, остановись для человека. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
+	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium без адресной строки и вкладок, а не рабочим столом. Для навигации используй open_url, go_back и reload; не пользуйся горячими клавишами адресной строки или вкладок. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли/SMS/данные карты. Если нужна авторизация, CAPTCHA или SMS-код, остановись для человека. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
 	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction string, s *browser.Session, progress func(string), confirmed bool) (string, error) {
 		return (browser.Runner{Runner: runner, Session: s, Progress: progress, AllowIrreversible: confirmed}).Run(runCtx, instruction)
 	})

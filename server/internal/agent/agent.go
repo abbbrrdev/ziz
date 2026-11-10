@@ -95,6 +95,7 @@ type Computers interface {
 
 type BrowserTasks interface {
 	Start(ctx context.Context, owner, taskID, instruction string, confirmed bool) (string, error)
+	StartAt(ctx context.Context, owner, taskID, instruction, site string, confirmed bool) (string, error)
 	Stop(owner string) bool
 	Confirm(owner, taskID string) bool
 }

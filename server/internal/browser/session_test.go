@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +74,15 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--disable-crash-reporter", "--disable-breakpad"} {
+	for _, flag := range []string{
+		"--disable-crash-reporter",
+		"--disable-breakpad",
+		"--disable-component-update",
+		"--disable-sync",
+		"--disable-default-apps",
+		"--no-pings",
+		"--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication",
+	} {
 		if !strings.Contains(string(args), flag) {
 			t.Errorf("Chrome arguments missing %s: %s", flag, args)
 		}
@@ -98,5 +107,13 @@ func TestNormalUserAgentHidesHeadlessChrome(t *testing.T) {
 	got := normalUserAgent(reported)
 	if strings.Contains(got, "HeadlessChrome") || !strings.Contains(got, "Chrome/131.0.0.0") {
 		t.Fatalf("normal user agent = %q", got)
+	}
+}
+
+func TestOpenURLBlocksPaymentBeforeNavigation(t *testing.T) {
+	err := (&Session{}).OpenURL(context.Background(), "https://kaspi.kz/pay")
+	var blocked *PaymentBlockedError
+	if !errors.As(err, &blocked) || !blocked.Risk.Blocked {
+		t.Fatalf("OpenURL payment error = %v", err)
 	}
 }

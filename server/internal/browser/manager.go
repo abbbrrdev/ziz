@@ -42,6 +42,7 @@ type Manager struct {
 	Max             int
 	Runner          RunnerFunc
 	StartSession    func(context.Context, string, string, string) (*Session, error)
+	OpenURL         func(context.Context, *Session, string) error
 	OnError         func(error)
 	OnProgress      func(owner, id, text string)
 	OnDone          func(Outcome)
@@ -65,6 +66,13 @@ func NewManager(dataDir, binary string, maxSessions int, run RunnerFunc) *Manage
 }
 
 func (m *Manager) Start(parent context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
+	return m.StartAt(parent, owner, taskID, instruction, "", confirmed)
+}
+
+// StartAt starts a task and opens site before the computer-use model sees its
+// first screenshot. Site is kept separate from the natural-language task so
+// the model never has to pretend a headless browser has an address bar.
+func (m *Manager) StartAt(parent context.Context, owner, taskID, instruction, site string, confirmed bool) (string, error) {
 	if owner == "" || instruction == "" {
 		return "", errors.New("browser: owner and instruction are required")
 	}
@@ -115,7 +123,11 @@ func (m *Manager) Start(parent context.Context, owner, taskID, instruction strin
 	m.runs[id] = &taskRun{id: id, owner: owner, taskID: taskID, cancel: cancel}
 	m.wg.Add(1)
 	m.mu.Unlock()
-	go func() { defer m.wg.Done(); defer cancel(); m.run(ctx, id, owner, taskID, instruction, s, confirmed) }()
+	go func() {
+		defer m.wg.Done()
+		defer cancel()
+		m.run(ctx, id, owner, taskID, instruction, site, s, confirmed)
+	}()
 	return id, nil
 }
 
@@ -127,12 +139,28 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction string, s *Session, confirmed bool) {
+func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction, site string, s *Session, confirmed bool) {
 	if s == nil {
 		var err error
 		s, err = m.startSession(ctx, owner)
 		if err != nil {
 			m.finish(Outcome{ID: id, Owner: owner, TaskID: taskID, Err: err})
+			return
+		}
+	}
+	if site != "" {
+		openURL := m.OpenURL
+		if openURL == nil {
+			openURL = func(ctx context.Context, s *Session, site string) error { return s.OpenURL(ctx, site) }
+		}
+		if err := openURL(ctx, s, site); err != nil {
+			outcome := Outcome{ID: id, Owner: owner, TaskID: taskID, Err: err}
+			var paymentBlocked *PaymentBlockedError
+			if errors.As(err, &paymentBlocked) {
+				outcome.PaymentURL = paymentBlocked.Risk.PaymentURL
+				outcome.HandoffReason = "Ziz остановился перед оплатой: " + paymentBlocked.Risk.Reason
+			}
+			m.finish(outcome)
 			return
 		}
 	}

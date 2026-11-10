@@ -178,6 +178,13 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   маскирует `HeadlessChrome` той же версией обычного Chrome, Accept-Language — `ru-KZ,ru;q=0.9`.
   Прокси предпочитает IPv4, кратко пробует следующие адреса и логирует только hostname/port запрещённых
   или неудачных соединений — никогда URL path или query.
+  `web_task.site` открывается через CDP до первого снимка для модели (не через несуществующую в headless
+  адресную строку). Только в этом browser-адаптере Responses API получает рядом с `computer` функции
+  `open_url`, `go_back`, `reload`: URL принимает лишь HTTP(S), переход проверяет оплату до и после
+  загрузки, а следующий шаг получает свежий снимок. Для Mac/Windows этих функций нет. Пустая после
+  15 секунд страница (нет текста и изображений) заканчивает задачу «сайт не загрузился». Фоновые
+  компоненты Chrome отключены (sync, component update, pings, OptimizationHints/MediaRouter/Translate/
+  AutofillServerCommunication).
   `desktop.OpenAIRunner` управляет им через адаптер `browser.Runner`; отдельного цикла модели нет.
   Перед каждым действием CDP проверяются
   URL, поля карты и iframe шлюзов; платёжный экран блокирует действия Ziz. При такой остановке

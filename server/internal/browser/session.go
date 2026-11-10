@@ -35,6 +35,7 @@ const (
 	chromeStderrLines  = 20
 	networkQuietPeriod = 500 * time.Millisecond
 	networkIdleTimeout = 15 * time.Second
+	contentWaitTimeout = 15 * time.Second
 )
 
 var directChromeBinary = "/opt/google/chrome/chrome"
@@ -117,7 +118,7 @@ func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []b
 		_ = os.RemoveAll(profile)
 		return nil, err
 	}
-	cmd := exec.Command(chromiumBinary(binary), "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--disable-quic", "--disable-crash-reporter", "--disable-breakpad", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
+	cmd := exec.Command(chromiumBinary(binary), "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--no-pings", "--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication", "--disable-extensions", "--disable-quic", "--disable-crash-reporter", "--disable-breakpad", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
 	cmd.Stdout = io.Discard
 	stderr := &stderrTail{}
 	cmd.Stderr = stderr
@@ -479,7 +480,7 @@ func (s *Session) call(ctx context.Context, method string, params any) (json.Raw
 
 func (s *Session) Navigate(ctx context.Context, target string) error {
 	u, err := url.Parse(target)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return errors.New("browser: only http(s) URLs can be opened")
 	}
 	marker := s.markPage()
@@ -487,6 +488,94 @@ func (s *Session) Navigate(ctx context.Context, target string) error {
 		return err
 	}
 	return s.waitForPageIdle(ctx, marker)
+}
+
+// OpenURL is the safe navigation entry point for a cloud-browser model. It
+// rejects payment URLs before opening them, then checks the rendered page for
+// payment prompts and a genuinely loaded document.
+func (s *Session) OpenURL(ctx context.Context, target string) error {
+	if risk := paymentURLRisk(target, "URL платежа или платёжного шлюза"); risk.Blocked {
+		return &PaymentBlockedError{Risk: risk}
+	}
+	if err := s.Navigate(ctx, target); err != nil {
+		return err
+	}
+	return s.afterNavigation(ctx)
+}
+
+// GoBack and Reload use CDP instead of synthetic keyboard shortcuts because a
+// headless Chromium session intentionally has no address bar or tab strip.
+func (s *Session) GoBack(ctx context.Context) error {
+	marker := s.markPage()
+	if _, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": "history.back()", "returnByValue": true}); err != nil {
+		return err
+	}
+	if err := s.waitForPageIdle(ctx, marker); err != nil {
+		return err
+	}
+	return s.afterNavigation(ctx)
+}
+
+func (s *Session) Reload(ctx context.Context) error {
+	marker := s.markPage()
+	if _, err := s.call(ctx, "Page.reload", nil); err != nil {
+		return err
+	}
+	if err := s.waitForPageIdle(ctx, marker); err != nil {
+		return err
+	}
+	return s.afterNavigation(ctx)
+}
+
+func (s *Session) afterNavigation(ctx context.Context) error {
+	risk, err := s.PaymentRisk(ctx)
+	if err != nil {
+		return fmt.Errorf("browser: payment check after navigation: %w", err)
+	}
+	if risk.Blocked {
+		return &PaymentBlockedError{Risk: risk}
+	}
+	return s.waitForPageContent(ctx)
+}
+
+func (s *Session) waitForPageContent(ctx context.Context) error {
+	deadline := time.NewTimer(contentWaitTimeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		text, err := s.VisibleText(ctx)
+		if err != nil {
+			return err
+		}
+		hasImages, err := s.hasImages(ctx)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(text) != "" || hasImages {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errors.New("сайт не загрузился")
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Session) hasImages(ctx context.Context) (bool, error) {
+	var out struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+	}
+	b, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": "document.images.length > 0", "returnByValue": true})
+	if err == nil {
+		err = json.Unmarshal(b, &out)
+	}
+	return out.Result.Value, err
 }
 func (s *Session) URL(ctx context.Context) (string, error) {
 	var out struct {
@@ -571,6 +660,9 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 			}
 			if isNavigatingAction(a) {
 				if err := s.waitForPageIdle(ctx, marker); err != nil {
+					return desktop.Result{}, err
+				}
+				if err := s.afterNavigation(ctx); err != nil {
 					return desktop.Result{}, err
 				}
 			}

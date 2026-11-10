@@ -17,6 +17,15 @@ type Hands interface {
 	Do(ctx context.Context, j Job) (Result, error)
 }
 
+// Navigator is implemented only by the cloud-browser adapter. Keeping it
+// separate from Hands means real Mac and Windows computers never receive
+// browser-only function tools.
+type Navigator interface {
+	OpenURL(context.Context, string) error
+	GoBack(context.Context) error
+	Reload(context.Context) error
+}
+
 type Runner interface {
 	Run(ctx context.Context, instruction string, dev Hands, info Info) (string, error)
 }
@@ -64,7 +73,7 @@ func osHints(os string) string {
 зависшую программу — сначала ALT+F4 и в окне «Программа не отвечает» кнопка «Закрыть программу»; диспетчер задач
 (CTRL+SHIFT+ESC) может не слушаться мыши, потому что работает с правами администратора. Копировать/вставить — CTRL+C/CTRL+V.`
 	case "linux":
-		return `Это облачный браузер на Linux. Работай только внутри вкладки Chromium: адресная строка — CTRL+L, обновить — CTRL+R, новая вкладка — CTRL+T, закрыть — CTRL+W. Не открывай системные программы и настройки.`
+		return `Это одна вкладка облачного браузера без адресной строки и вкладок. Чтобы открыть сайт, вызови open_url; назад — go_back; обновить страницу — reload. Не пользуйся горячими клавишами для адресной строки или вкладок. Не открывай системные программы и настройки.`
 	default:
 		return `Это Mac. Программы открывай через Spotlight (CMD+SPACE, название, ENTER). Обновить страницу — CMD+R, закрыть окно — CMD+W,
 выйти из программы — CMD+Q, зависшую программу — CMD+ALT+ESC → выбрать → «Завершить». Копировать/вставить — CMD+C/CMD+V.`
@@ -92,10 +101,12 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 			sys += "\n\nО человеке: " + c
 		}
 	}
+	navigator, hasNavigator := dev.(Navigator)
+	tools := runnerTools(hasNavigator)
 	body := item{
 		"model":        o.Model,
 		"instructions": sys,
-		"tools":        []item{{"type": "computer"}},
+		"tools":        tools,
 		"truncation":   "auto",
 		"store":        true, // previous_response_id needs the stored conversation
 		"input": []item{{
@@ -112,7 +123,8 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 		if err != nil {
 			return "", err
 		}
-		var calls []computerCall
+		var computerCalls []computerCall
+		var functionCalls []functionCall
 		var said []string
 		for _, raw := range resp.Output {
 			var head struct{ Type string }
@@ -123,7 +135,13 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 				if err := json.Unmarshal(raw, &c); err != nil {
 					return "", fmt.Errorf("computer_call: %w", err)
 				}
-				calls = append(calls, c)
+				computerCalls = append(computerCalls, c)
+			case "function_call":
+				var c functionCall
+				if err := json.Unmarshal(raw, &c); err != nil {
+					return "", fmt.Errorf("function_call: %w", err)
+				}
+				functionCalls = append(functionCalls, c)
 			case "message":
 				var m struct {
 					Content []struct{ Type, Text string }
@@ -136,7 +154,7 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 				}
 			}
 		}
-		if len(calls) == 0 {
+		if len(computerCalls) == 0 && len(functionCalls) == 0 {
 			if len(said) == 0 {
 				return "Готово.", nil
 			}
@@ -147,7 +165,7 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 		}
 
 		var outputs []item
-		for _, c := range calls {
+		for _, c := range computerCalls {
 			actions := c.allActions()
 			var acked []json.RawMessage
 			if len(c.PendingSafetyChecks) > 0 {
@@ -180,10 +198,24 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 			}
 			outputs = append(outputs, out)
 		}
+		for _, c := range functionCalls {
+			if progress != nil {
+				progress("Открываю страницу в браузере…")
+			}
+			message := runNavigationFunction(ctx, navigator, c)
+			shot, err := dev.Do(ctx, Job{Kind: "screenshot", Text: "Смотрю на страницу…"})
+			if err != nil {
+				return "", err
+			}
+			outputs = append(outputs,
+				item{"type": "function_call_output", "call_id": c.CallID, "output": message},
+				item{"type": "input_image", "image_url": "data:image/png;base64," + shot.Screenshot, "detail": "original"},
+			)
+		}
 		body = item{
 			"model":                o.Model,
 			"instructions":         sys,
-			"tools":                []item{{"type": "computer"}},
+			"tools":                tools,
 			"truncation":           "auto",
 			"store":                true,
 			"previous_response_id": resp.ID,
@@ -199,6 +231,51 @@ type computerCall struct {
 	// older shape: one action per call
 	Action              *Action           `json:"action"`
 	PendingSafetyChecks []json.RawMessage `json:"pending_safety_checks"`
+}
+
+type functionCall struct {
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+func runnerTools(withNavigator bool) []item {
+	tools := []item{{"type": "computer"}}
+	if !withNavigator {
+		return tools
+	}
+	return append(tools,
+		item{"type": "function", "name": "open_url", "description": "Открыть HTTP(S)-адрес в единственной вкладке. Не используй для оплаты.", "parameters": item{"type": "object", "required": []string{"url"}, "properties": item{"url": item{"type": "string", "description": "HTTP(S)-адрес"}}}},
+		item{"type": "function", "name": "go_back", "description": "Вернуться на предыдущую страницу единственной вкладки.", "parameters": item{"type": "object", "properties": item{}}},
+		item{"type": "function", "name": "reload", "description": "Обновить текущую страницу единственной вкладки.", "parameters": item{"type": "object", "properties": item{}}},
+	)
+}
+
+func runNavigationFunction(ctx context.Context, nav Navigator, c functionCall) string {
+	if nav == nil {
+		return "Навигация недоступна на этом компьютере."
+	}
+	var err error
+	switch c.Name {
+	case "open_url":
+		var args struct {
+			URL string `json:"url"`
+		}
+		if json.Unmarshal([]byte(c.Arguments), &args) != nil || strings.TrimSpace(args.URL) == "" {
+			return "Нужен непустой HTTP(S)-адрес."
+		}
+		err = nav.OpenURL(ctx, args.URL)
+	case "go_back":
+		err = nav.GoBack(ctx)
+	case "reload":
+		err = nav.Reload(ctx)
+	default:
+		return "Неизвестная команда навигации."
+	}
+	if err != nil {
+		return "Навигация не выполнена: " + err.Error()
+	}
+	return "Навигация выполнена."
 }
 
 func (c computerCall) allActions() []Action {

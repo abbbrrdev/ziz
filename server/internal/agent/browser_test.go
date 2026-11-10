@@ -12,6 +12,7 @@ import (
 
 type fakeBrowser struct {
 	owner, taskID, instruction string
+	site                       string
 	stopped                    bool
 	confirmOK, confirmed       bool
 }
@@ -20,6 +21,10 @@ func (f *fakeBrowser) Start(_ context.Context, owner, taskID, instruction string
 	f.owner, f.taskID, f.instruction = owner, taskID, instruction
 	f.confirmed = confirmed
 	return "session-1", nil
+}
+func (f *fakeBrowser) StartAt(ctx context.Context, owner, taskID, instruction, site string, confirmed bool) (string, error) {
+	f.site = site
+	return f.Start(ctx, owner, taskID, instruction, confirmed)
 }
 func (f *fakeBrowser) Stop(owner string) bool            { f.stopped = owner == f.owner; return f.stopped }
 func (f *fakeBrowser) Confirm(owner, taskID string) bool { return f.confirmOK }
@@ -32,6 +37,9 @@ func (e activeBrowserError) ExistingSessionID() string { return e.id }
 type alreadyRunningBrowser struct{}
 
 func (alreadyRunningBrowser) Start(context.Context, string, string, string, bool) (string, error) {
+	return "session-live", activeBrowserError{id: "session-live"}
+}
+func (alreadyRunningBrowser) StartAt(context.Context, string, string, string, string, bool) (string, error) {
 	return "session-live", activeBrowserError{id: "session-live"}
 }
 func (alreadyRunningBrowser) Stop(string) bool            { return false }
@@ -50,7 +58,7 @@ func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 		t.Fatalf("task create: %s %v", created.Content, err)
 	}
 	got := a.runTool(context.Background(), toolCtx{handle: "tg:1", taskID: taskOut.ID}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"выбери сеанс","site":"kino.kz"}`)})
-	if got.IsError || f.taskID != taskOut.ID || f.owner != "tg:1" || f.instruction != "Открой сайт https://kino.kz. выбери сеанс" {
+	if got.IsError || f.taskID != taskOut.ID || f.owner != "tg:1" || f.site != "https://kino.kz" || f.instruction != "выбери сеанс" {
 		t.Fatalf("web_task: %+v; browser=%+v", got, f)
 	}
 	linked, ok := a.tasks.FindByLink(task.LinkBrowser, "session-1")

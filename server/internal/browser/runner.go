@@ -17,19 +17,28 @@ type Runner struct {
 }
 
 func (r Runner) Run(ctx context.Context, instruction string) (string, error) {
-	hands := protectedHands{session: r.Session, allowIrreversible: r.AllowIrreversible}
+	hands := &protectedHands{session: r.Session, allowIrreversible: r.AllowIrreversible}
 	if runner, ok := r.Runner.(*desktop.OpenAIRunner); ok {
-		return runner.RunWithProgress(ctx, instruction, hands, desktop.Info{Name: "облачный браузер", OS: "linux"}, r.Progress)
+		text, err := runner.RunWithProgress(ctx, instruction, hands, desktop.Info{Name: "облачный браузер", OS: "linux"}, r.Progress)
+		if hands.paymentBlocked != nil {
+			return text, hands.paymentBlocked
+		}
+		return text, err
 	}
-	return r.Runner.Run(ctx, instruction, hands, desktop.Info{Name: "облачный браузер", OS: "linux"})
+	text, err := r.Runner.Run(ctx, instruction, hands, desktop.Info{Name: "облачный браузер", OS: "linux"})
+	if hands.paymentBlocked != nil {
+		return text, hands.paymentBlocked
+	}
+	return text, err
 }
 
 type protectedHands struct {
 	session           *Session
 	allowIrreversible bool
+	paymentBlocked    *PaymentBlockedError
 }
 
-func (h protectedHands) Do(ctx context.Context, j desktop.Job) (desktop.Result, error) {
+func (h *protectedHands) Do(ctx context.Context, j desktop.Job) (desktop.Result, error) {
 	if j.Kind == "step" {
 		for _, a := range j.Actions {
 			if a.Type == "screenshot" || a.Type == "wait" {
@@ -48,4 +57,32 @@ func (h protectedHands) Do(ctx context.Context, j desktop.Job) (desktop.Result, 
 	return h.session.Do(ctx, j)
 }
 
+// OpenURL, GoBack and Reload are exposed only through desktop.Navigator. The
+// regular Mac/Windows Hands deliberately do not implement that interface.
+func (h *protectedHands) OpenURL(ctx context.Context, target string) error {
+	err := h.session.OpenURL(ctx, target)
+	h.rememberPayment(err)
+	return err
+}
+
+func (h *protectedHands) GoBack(ctx context.Context) error {
+	err := h.session.GoBack(ctx)
+	h.rememberPayment(err)
+	return err
+}
+
+func (h *protectedHands) Reload(ctx context.Context) error {
+	err := h.session.Reload(ctx)
+	h.rememberPayment(err)
+	return err
+}
+
+func (h *protectedHands) rememberPayment(err error) {
+	var blocked *PaymentBlockedError
+	if errors.As(err, &blocked) {
+		h.paymentBlocked = blocked
+	}
+}
+
 var _ desktop.Hands = (*Session)(nil)
+var _ desktop.Navigator = (*protectedHands)(nil)

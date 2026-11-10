@@ -25,7 +25,7 @@ func TestRunnerUsesDesktopRunnerAndBrowserHands(t *testing.T) {
 	if err != nil || got != "ok" {
 		t.Fatalf("Run=%q, %v", got, err)
 	}
-	protected, ok := base.hands.(protectedHands)
+	protected, ok := base.hands.(*protectedHands)
 	if !ok || protected.session != session || base.info.Name != "облачный браузер" || base.instruction != "найди сайт" {
 		t.Fatalf("runner args: %#v %#v %q", base.hands, base.info, base.instruction)
 	}
