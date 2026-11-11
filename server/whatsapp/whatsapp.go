@@ -27,6 +27,7 @@ import (
 	"github.com/rauan/ziz/internal/app"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/render"
 )
 
 func main() { app.Main(&channel{}) }
@@ -355,7 +356,7 @@ func (c *channel) Send(ctx context.Context, to, text string) error {
 		return err
 	}
 	_ = cli.SendChatPresence(ctx, j, types.ChatPresencePaused, types.ChatPresenceMediaText)
-	_, err = cli.SendMessage(ctx, j, &waE2E.Message{Conversation: proto.String(text)})
+	_, err = cli.SendMessage(ctx, j, &waE2E.Message{Conversation: proto.String(render.WhatsApp(text))})
 	return err
 }
 
@@ -380,6 +381,7 @@ func (g waGroupChannel) Reply(ctx context.Context, message group.Message, text, 
 		return err
 	}
 	parts := strings.SplitN(replyTo, "|", 2)
+	text = render.WhatsApp(text)
 	content := &waE2E.Message{Conversation: proto.String(text)}
 	if len(parts) > 0 && parts[0] != "" {
 		contextInfo := &waE2E.ContextInfo{StanzaID: proto.String(parts[0]), RemoteJID: proto.String(chat.String())}
@@ -410,7 +412,11 @@ func (g waGroupChannel) CreatePoll(ctx context.Context, message group.Message, q
 	if multiple {
 		count = 0
 	} // zero means any number of selections in whatsmeow
-	response, err := cli.SendMessage(ctx, chat, cli.BuildPollCreation(question, options, count))
+	plainOptions := make([]string, len(options))
+	for i, option := range options {
+		plainOptions[i] = render.Plain(option)
+	}
+	response, err := cli.SendMessage(ctx, chat, cli.BuildPollCreation(render.Plain(question), plainOptions, count))
 	return string(response.ID), err
 }
 

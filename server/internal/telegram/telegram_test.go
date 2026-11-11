@@ -76,6 +76,39 @@ func TestPollAndSend(t *testing.T) {
 	}
 }
 
+func TestSendFallsBackToPlainTextAfterEntityParseError(t *testing.T) {
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body)
+		if len(sent) == 1 {
+			_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"Bad Request: can't parse entities"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	if err := c.Send(context.Background(), 42, "**важно**"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 {
+		t.Fatalf("sent %d requests, want 2", len(sent))
+	}
+	if got := sent[0]["parse_mode"]; got != "HTML" {
+		t.Fatalf("first parse_mode = %v, want HTML", got)
+	}
+	if _, ok := sent[1]["parse_mode"]; ok {
+		t.Fatalf("plain fallback retained parse_mode: %#v", sent[1])
+	}
+	if got := sent[1]["text"]; got != "важно" {
+		t.Fatalf("fallback text = %q, want plain", got)
+	}
+}
+
 func TestPollParsesVoiceAndAudio(t *testing.T) {
 	now := time.Now().Unix()
 	var calls int

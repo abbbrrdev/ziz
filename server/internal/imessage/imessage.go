@@ -20,6 +20,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/render"
 )
 
 // Message is one incoming iMessage/SMS from a 1:1 chat.
@@ -227,12 +229,12 @@ end run`
 
 // Send delivers a text message to a phone number or Apple ID email.
 func (b *Bridge) Send(ctx context.Context, to, text string) error {
-	return osascript(ctx, sendScript, to, text)
+	return osascript(ctx, sendScript, to, render.Plain(text))
 }
 
 // SendGroup sends to the durable chat guid (style 43), not to one member.
 func (b *Bridge) SendGroup(ctx context.Context, chatID, text string) error {
-	return osascript(ctx, sendGroupScript, chatID, text)
+	return osascript(ctx, sendGroupScript, chatID, render.Plain(text))
 }
 
 // SendFile delivers a file (e.g. a ticket .pkpass or QR image) by absolute path.

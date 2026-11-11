@@ -14,8 +14,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/rauan/ziz/internal/render"
 )
 
 const maxText = 4096 // Telegram limit per message
@@ -87,7 +90,7 @@ type apiError struct {
 // SendInline sends a compact one-button keyboard used only by the trusted
 // operator group. Callback data is opaque application state, never user text.
 func (c *Client) SendInline(ctx context.Context, chatID int64, text, label, data string) error {
-	return c.call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": label, "callback_data": data}}}}}, nil)
+	return c.sendText(ctx, chatID, text, 0, map[string]any{"inline_keyboard": [][]map[string]string{{{"text": label, "callback_data": data}}}})
 }
 func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 	return c.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
@@ -95,11 +98,7 @@ func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 
 // Reply sends text as a reply to a concrete group message.
 func (c *Client) Reply(ctx context.Context, chatID, replyTo int64, text string) error {
-	params := map[string]any{"chat_id": chatID, "text": text}
-	if replyTo != 0 {
-		params["reply_parameters"] = map[string]any{"message_id": replyTo}
-	}
-	return c.call(ctx, "sendMessage", params, nil)
+	return c.sendText(ctx, chatID, text, replyTo, nil)
 }
 
 // SendPoll creates a non-anonymous native poll. The returned values are the
@@ -111,7 +110,11 @@ func (c *Client) SendPoll(ctx context.Context, chatID int64, question string, op
 			ID string `json:"id"`
 		} `json:"poll"`
 	}
-	err = c.call(ctx, "sendPoll", map[string]any{"chat_id": chatID, "question": question, "options": options, "is_anonymous": false, "allows_multiple_answers": multiple}, &out)
+	plainOptions := make([]string, len(options))
+	for i, option := range options {
+		plainOptions[i] = render.Plain(option)
+	}
+	err = c.call(ctx, "sendPoll", map[string]any{"chat_id": chatID, "question": render.Plain(question), "options": plainOptions, "is_anonymous": false, "allows_multiple_answers": multiple}, &out)
 	return out.Poll.ID, out.MessageID, err
 }
 
@@ -339,18 +342,25 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 	}
 }
 
-// Send delivers text to a chat, splitting messages longer than Telegram's limit.
+// Send delivers Markdown to a chat as Telegram HTML. A Bot API entity parse
+// error is retried as safe plain text, so a surprising model response never
+// makes Ziz silently lose an answer.
 func (c *Client) Send(ctx context.Context, chatID int64, text string) error {
-	for _, part := range chunks(text, maxText) {
-		err := c.call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": part}, nil)
-		var ae *apiError
-		if errors.As(err, &ae) && ae.RetryAfter > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(ae.RetryAfter) * time.Second):
-			}
-			err = c.call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": part}, nil)
+	return c.sendText(ctx, chatID, text, 0, nil)
+}
+
+func (c *Client) sendText(ctx context.Context, chatID int64, markdown string, replyTo int64, markup any) error {
+	for i, part := range render.TelegramChunks(markdown) {
+		params := map[string]any{"chat_id": chatID, "text": part, "parse_mode": "HTML"}
+		if i == 0 && replyTo != 0 {
+			params["reply_parameters"] = map[string]any{"message_id": replyTo}
+		}
+		if i == 0 && markup != nil {
+			params["reply_markup"] = markup
+		}
+		err := c.callWithRetry(ctx, "sendMessage", params, nil)
+		if isParseError(err) {
+			return c.sendPlainText(ctx, chatID, render.Plain(markdown), replyTo, markup)
 		}
 		if err != nil {
 			return err
@@ -359,13 +369,60 @@ func (c *Client) Send(ctx context.Context, chatID int64, text string) error {
 	return nil
 }
 
+func (c *Client) sendPlainText(ctx context.Context, chatID int64, text string, replyTo int64, markup any) error {
+	for i, part := range chunks(text, maxText) {
+		params := map[string]any{"chat_id": chatID, "text": part}
+		if i == 0 && replyTo != 0 {
+			params["reply_parameters"] = map[string]any{"message_id": replyTo}
+		}
+		if i == 0 && markup != nil {
+			params["reply_markup"] = markup
+		}
+		if err := c.callWithRetry(ctx, "sendMessage", params, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Client) callWithRetry(ctx context.Context, method string, params, out any) error {
+	err := c.call(ctx, method, params, out)
+	var ae *apiError
+	if !errors.As(err, &ae) || ae.RetryAfter <= 0 {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Duration(ae.RetryAfter) * time.Second):
+	}
+	return c.call(ctx, method, params, out)
+}
+
+func isParseError(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && ae.Code == http.StatusBadRequest &&
+		(strings.Contains(strings.ToLower(ae.Desc), "parse entities") || strings.Contains(strings.ToLower(ae.Desc), "can't parse"))
+}
+
 // SendPhoto delivers a PNG screenshot with an optional caption.
 func (c *Client) SendPhoto(ctx context.Context, chatID int64, png []byte, caption string) error {
+	err := c.sendPhoto(ctx, chatID, png, render.Telegram(caption), true)
+	if isParseError(err) {
+		return c.sendPhoto(ctx, chatID, png, render.Plain(caption), false)
+	}
+	return err
+}
+
+func (c *Client) sendPhoto(ctx context.Context, chatID int64, png []byte, caption string, html bool) error {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	_ = w.WriteField("chat_id", strconv.FormatInt(chatID, 10))
 	if caption != "" {
 		_ = w.WriteField("caption", caption)
+	}
+	if html {
+		_ = w.WriteField("parse_mode", "HTML")
 	}
 	f, err := w.CreateFormFile("photo", "browser.png")
 	if err != nil {
@@ -409,8 +466,9 @@ func (c *Client) SendPhoto(ctx context.Context, chatID int64, png []byte, captio
 // keyboard. The button disappears after it is used.
 func (c *Client) AskLocation(ctx context.Context, chatID int64, text, button string) error {
 	return c.call(ctx, "sendMessage", map[string]any{
-		"chat_id": chatID,
-		"text":    text,
+		"chat_id":    chatID,
+		"text":       render.Telegram(text),
+		"parse_mode": "HTML",
 		"reply_markup": map[string]any{
 			"keyboard":          [][]map[string]any{{{"text": button, "request_location": true}}},
 			"resize_keyboard":   true,
