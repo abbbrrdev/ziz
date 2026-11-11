@@ -49,7 +49,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   (сейчас `whatsapp/`, go 1.26, whatsmeow + modernc sqlite).
 - Модель: OpenAI Responses API (gpt-6-luna) или Anthropic Messages API —
   выбирается ZIZ_PROVIDER; агенту всё равно (общие типы в internal/claude).
-- Хранилище: data/state.json (атомарная запись), WhatsApp-сессия: data/whatsapp.db.
+- Хранилище: data/state.json (атомарная запись), data/groups.json (опросы и счётчики групп,
+  без обычной переписки), WhatsApp-сессия: data/whatsapp.db.
 - Логи: log/slog. Тексты для пользователя — на русском, без markdown.
 
 ## Структура
@@ -57,7 +58,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `whatsapp/` — отдельный Go-модуль: `app.Main(&channel{})` + whatsmeow.
 - `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла,
   диспетчер (воркер на контакт, склейка сообщений подряд, «печатает…»),
-  команды serve | chat | doctor | send | version. Интерфейс плагина — channel.go.
+  общий groupManager (лимиты, test-mode, reply/опросы), команды serve | chat |
+  doctor | send | version. Интерфейс плагина — channel.go.
 - `internal/agent` — мозг: persona.go (характер Ziz), tools.go (инструменты),
   agent.go (цикл tool-use, история, разбивка ответа на пузыри через `---`).
 - `internal/claude`, `internal/openai` — клиенты моделей.
@@ -72,6 +74,9 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `internal/telegram` — Bot API, long polling.
 - `internal/imessage` — macOS: читает ~/Library/Messages/chat.db через sqlite3,
   отправляет через osascript. Работает только на Mac с Full Disk Access.
+- `internal/group` — нейтральные типы групп и атомарный data/groups.json: нативные и
+  текстовые опросы, последний голос участника, дневной счётчик. Обычная переписка группы
+  туда не записывается.
 - `internal/weather` — Open-Meteo (без ключа): Forecast (мин/макс температура,
   осадки, ветер, api.open-meteo.com/v1/forecast) и AirQuality (PM2.5,
   european_aqi, air-quality-api.open-meteo.com/v1/air-quality) по координатам.
@@ -361,7 +366,25 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 
 ## Хэндлы (id собеседника)
 - Telegram: `tg:<chat_id>`; WhatsApp: `wa:<jid>`; iMessage: `+7…` или email.
+- Группы: `tgg:<chat_id>`, `wag:<jid>@g.us`, `img:<chat guid>`; это отдельные
+  владельцы истории, дел и напоминаний. Автор группы остаётся личным хэндлом.
 - Allow-list принимает также `@username` (TG) и `+7…` для WhatsApp.
+
+## Групповые чаты
+- Включение: `ZIZ_GROUPS=off|test|live` (по умолчанию off), `ZIZ_GROUP_ALLOW` —
+  запятая из group-хэндлов для test, `ZIZ_GROUP_MAX_DAY` — ответов в группу в день
+  (100). В test неразрешённая группа получает одну фразу и Ziz выходит; id есть в
+  логе и в `/ziz id`. Операторская `ZIZ_OPERATOR_CHAT` обрабатывается раньше и не
+  попадает в этот слой.
+- В историю/модель проходят только обращение к Ziz или реплай ему (и голос текстового
+  опроса). Личные память, почта, календарь, коннекторы и компьютеры недоступны;
+  подтверждение браузерного действия привязано к автору. Живой вид/оплата из группы
+  приходят в личку автору, в группе — только краткий статус.
+- Telegram: privacy mode BotFather остаётся включён; триггеры — @бот, reply, `/ziz`;
+  опросы нативные неанонимные. WhatsApp фильтрует MentionedJID, цитату Ziz или
+  начало `Ziz,`/`Зиз:` локально; опросы нативные. iMessage style 43 и текстовые
+  опросы готовы, но остаются выключенными до ретранслятора задачи 6:
+  `ZIZ_IMESSAGE_GROUPS=on` ставить только после него.
 
 ## Город пользователя (не спрашиваем напрямую)
 - Хранится в профиле (store.User.City, 0 = неизвестен). Координаты НЕ храним.
@@ -572,6 +595,9 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   исходящие звонки заведениям).
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).
+- Группы: Telegram и WhatsApp готовы в `ZIZ_GROUPS=test|live`; общий слой хранит
+  только обращения/ответы и опросы. iMessage style 43 подготовлен, но отключён до
+  задачи 6 (`ZIZ_IMESSAGE_GROUPS=on` после её деплоя).
 - Идеи в очереди: время намаза Aladhan в брифинг, SMS-канал (USB-модем /
   Android-шлюз), бронь kino.kz до экрана оплаты, продакшн-WhatsApp (Business API),
   другие MCP-серверы (например документация/код).
