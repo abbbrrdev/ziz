@@ -117,3 +117,15 @@ func TestLoadWithoutGoogleDoesNotRequirePublicURL(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestLoadOperatorDisplayNames(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_OPERATORS", "tg:123=Аня, tg:456=Рауан, tg:789")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Operators["tg:123"] != "Аня" || c.Operators["tg:456"] != "Рауан" || c.Operators["tg:789"] != "" {
+		t.Fatalf("operators = %#v", c.Operators)
+	}
+}

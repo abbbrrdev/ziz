@@ -72,7 +72,7 @@ func firstNonEmpty(s, def string) string {
 // operatorMessage accepts only operators whitelisted in configuration. It
 // never uses user memory: group traffic has ticket summary/context only.
 func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, operator, text string) {
-	if !a.cfg.Operators[operator] {
+	if _, ok := a.cfg.Operators[operator]; !ok {
 		a.log.Warn("ticket: unauthorized operator", "from", operator)
 		return
 	}
@@ -88,7 +88,7 @@ func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, oper
 			_ = r.Send(ctx, a.cfg.OperatorChat, "Не получилось взять #"+id+": "+e.Error())
 			return
 		}
-		_ = r.Send(ctx, t.Owner, "👤 Оператор "+operator+" взял заявку. Можно писать сюда.")
+		_ = r.Send(ctx, t.Owner, "👤 Оператор "+a.operatorName(operator)+" взял заявку. Можно писать сюда.")
 	case "/done", "/cancel":
 		t, e := a.tickets.Get(id)
 		if e != nil {
@@ -106,7 +106,7 @@ func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, oper
 		if e != nil {
 			return
 		}
-		_ = r.Send(ctx, t.Owner, "👤 Оператор "+operator+": "+firstNonEmpty(summary, "Заявка закрыта.")+"\nОцените помощь от 1 до 5: /rate "+id+" <оценка>")
+		_ = r.Send(ctx, t.Owner, "👤 Оператор "+a.operatorName(operator)+": "+firstNonEmpty(summary, "Заявка закрыта.")+"\nОцените помощь от 1 до 5: /rate "+id+" <оценка>")
 		if t.TaskID != "" {
 			a.advanceTask(ctx, d, t.TaskID, "оператор закрыл заявку: "+summary)
 		}
@@ -144,9 +144,16 @@ func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, oper
 				return
 			}
 			_, _ = a.tickets.AddMessage(t.ID, ticket.Message{From: operator, Text: body})
-			_ = r.Send(ctx, t.Owner, "👤 Оператор "+operator+": "+body)
+			_ = r.Send(ctx, t.Owner, "👤 Оператор "+a.operatorName(operator)+": "+body)
 		}
 	}
+}
+
+func (a *app) operatorName(handle string) string {
+	if name := strings.TrimSpace(a.cfg.Operators[handle]); name != "" {
+		return name
+	}
+	return "оператор"
 }
 func (a *app) routeTicketOwner(ctx context.Context, r router, handle, text string) bool {
 	if a.tickets == nil {

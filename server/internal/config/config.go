@@ -115,12 +115,12 @@ type Config struct {
 	// the Task/Advance engine. See docs/tasks/03-proactive.md. Quiet hours
 	// are fixed at 22:00–09:00, same as mail (internal/mail.QuietHours) —
 	// not worth a separate knob for the same policy.
-	ProactiveMaxDay         int             // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
-	RecipesMax              int             // ZIZ_RECIPES_MAX: enabled or draft automations per person
-	GitHubOAuthClientID     string          // ZIZ_GITHUB_OAUTH_CLIENT_ID
-	GitHubOAuthClientSecret string          // ZIZ_GITHUB_OAUTH_CLIENT_SECRET
-	OperatorChat            string          // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
-	Operators               map[string]bool // ZIZ_OPERATORS: comma-separated Telegram handles allowed to operate
+	ProactiveMaxDay         int               // ZIZ_PROACTIVE_MAX_DAY: followup wake-ups per person per day
+	RecipesMax              int               // ZIZ_RECIPES_MAX: enabled or draft automations per person
+	GitHubOAuthClientID     string            // ZIZ_GITHUB_OAUTH_CLIENT_ID
+	GitHubOAuthClientSecret string            // ZIZ_GITHUB_OAUTH_CLIENT_SECRET
+	OperatorChat            string            // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
+	Operators               map[string]string // ZIZ_OPERATORS: tg:<id>=display name pairs allowed to operate
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -329,10 +329,13 @@ func Load(envFile string) (*Config, error) {
 	if c.OperatorChat != "" && !strings.HasPrefix(c.OperatorChat, "tg:") {
 		c.OperatorChat = "tg:" + c.OperatorChat
 	}
-	c.Operators = map[string]bool{}
-	for h := range strings.SplitSeq(get("ZIZ_OPERATORS", ""), ",") {
-		if h = NormalizeHandle(h); h != "" {
-			c.Operators[h] = true
+	c.Operators = map[string]string{}
+	for entry := range strings.SplitSeq(get("ZIZ_OPERATORS", ""), ",") {
+		handle, name, _ := strings.Cut(strings.TrimSpace(entry), "=")
+		if handle = NormalizeHandle(handle); handle != "" {
+			// Keep old handle-only configuration working without ever exposing
+			// the internal transport identifier to the person in the chat.
+			c.Operators[handle] = strings.TrimSpace(name)
 		}
 	}
 
