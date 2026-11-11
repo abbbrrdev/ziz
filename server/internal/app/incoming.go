@@ -1,0 +1,151 @@
+package app
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/task"
+)
+
+// incomingPollVote resolves a vote on a native poll Ziz created for a
+// personal show_options card and feeds the chosen option back to the agent
+// exactly as if the person had typed it (see internal/rich).
+func (a *app) incomingPollVote(d *dispatcher, r router, handle, nativeID string, optionHashes [][]byte, identities ...string) {
+	if a.actions == nil || !a.allowed(d, r, handle, identities) {
+		return
+	}
+	acts, err := a.actions.ResolveNativePoll(nativeID, handle, "", "", optionHashes)
+	if err != nil || len(acts) == 0 {
+		return
+	}
+	a.incoming(d, r, handle, acts[0].Payload, identities...)
+}
+
+func (a *app) agentGroupActions() (*groupManager, bool) {
+	a.groupMu.Lock()
+	defer a.groupMu.Unlock()
+	return a.groupManager, a.groupManager != nil
+}
+
+// allowed checks the allow-list and tells strangers how to get in.
+func (a *app) allowed(d *dispatcher, r router, handle string, identities []string) bool {
+	if a.cfg.Allowed(append([]string{handle}, identities...)...) {
+		return true
+	}
+	a.log.Info("not on allow-list", "handle", handle, "ids", identities)
+	_ = r.Send(d.ctx, handle, "Привет! Я Ziz, сейчас в закрытом тесте 🔒\nТвой id: "+handle+
+		"\nПопроси создателя добавить его в список.")
+	return false
+}
+
+// incoming applies the allow-list and hands a message to the dispatcher.
+// On a first contact with an unknown city, Ziz also offers the location button.
+func (a *app) incoming(d *dispatcher, r router, handle, text string, identities ...string) {
+	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
+	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
+		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
+		if a.tasks != nil {
+			if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
+				a.advanceTask(d.ctx, d, tk.ID, fmt.Sprintf("заведение «%s» ответило в WhatsApp (переписка %s): «%s»", t.Business, t.ID, strings.TrimSpace(text)))
+				return
+			}
+		}
+		d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
+			"Это написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; "+
+			"меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]",
+			t.Business, t.ID, strings.TrimSpace(text)))
+		return
+	}
+	if !a.allowed(d, r, handle, identities) {
+		return
+	}
+	if a.routeTicketOwner(d.ctx, r, handle, text) {
+		return
+	}
+	// «связать 482913» / «помогать 482913»: a code from the Ziz app on a computer
+	if m := linkRe.FindStringSubmatch(strings.TrimSpace(text)); m != nil && a.desktop != nil {
+		a.linkComputer(d, handle, strings.ToLower(m[1]), m[2])
+		return
+	}
+	// A clean "1"–"8" reply to a show_options card (Telegram and iMessage can
+	// use this too, but it matters mainly for WhatsApp, which has no buttons).
+	if a.actions != nil {
+		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
+			text = act.Payload
+		}
+	}
+	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {
+		d.offerLocation.Store(handle, true)
+	}
+	a.log.Info("message", "from", handle, "text", trim(text, 80))
+	d.dispatch(handle, handle, text)
+}
+
+// incomingLocation turns a shared geo point into a city. Only the city is
+// stored — never the coordinates.
+func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon float64, identities ...string) {
+	if !a.allowed(d, r, handle, identities) {
+		return
+	}
+	d.offerLocation.Delete(handle)
+	city, km, ok := kino.NearestCity(lat, lon, 80)
+	if !ok {
+		a.log.Info("location: no kino.kz city nearby", "from", handle, "km", int(km))
+		d.dispatch(handle, handle, "[Я отправил геолокацию, но рядом нет городов, которые ты знаешь. Скажи это коротко и по-дружески.]")
+		return
+	}
+	if err := a.store.SetCity(handle, city.ID); err != nil {
+		a.log.Error("save city", "err", err)
+	}
+	a.log.Info("location → city", "from", handle, "city", city.Name)
+	d.dispatch(handle, handle, "[Я отправил геолокацию — система определила мой город: "+city.Name+
+		". Коротко подтверди и предложи, чем помочь рядом.]")
+}
+
+// incomingVoice transcribes a voice note or audio file and hands the
+// recognized text to the agent as a bracketed note (same pattern as
+// incomingLocation), so Ziz can hedge if the transcription looks shaky.
+// The caller must already have checked the audio's duration — this always
+// downloads-free bytes straight into memory and never writes them to disk.
+func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte, mime string, identities ...string) {
+	if !a.allowed(d, r, handle, identities) {
+		return
+	}
+	if a.speech == nil {
+		a.log.Info("voice: speech-to-text unavailable (no OPENAI_API_KEY)", "from", handle)
+		d.dispatch(handle, handle, "[Я отправил голосовое, но у Ziz сейчас нет доступа к распознаванию речи. "+
+			"Вежливо скажи, что голосовые пока не понимаешь, и попроси написать текстом.]")
+		return
+	}
+
+	stop := showTyping(d.ctx, r, handle)
+	text, err := a.speech.Transcribe(d.ctx, audio, mime)
+	stop()
+	if err != nil {
+		a.log.Error("transcribe", "from", handle, "err", err)
+		d.dispatch(handle, handle, "[Я отправил голосовое, но распознать не получилось — технический сбой у Ziz. "+
+			"Вежливо попроси написать текстом или прислать ещё раз.]")
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		d.dispatch(handle, handle, "[Я отправил голосовое, но там, кажется, не было разборчивой речи (тишина или шум). "+
+			"Спроси, что я хотел сказать, или попроси написать текстом.]")
+		return
+	}
+	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
+	d.dispatch(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
+}
+
+
+var linkRe = regexp.MustCompile(`(?i)^(связать|привязать|link|помогать|помочь)\s*:?\s*(\d{6})$`)
+
+func trim(s string, n int) string {
+	rs := []rune(s)
+	if len(rs) <= n {
+		return s
+	}
+	return string(rs[:n]) + "…"
+}
