@@ -8,13 +8,10 @@ import (
 	"fmt"
 	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/mcp"
-	"net"
-	"net/netip"
-	"net/url"
+	"github.com/rauan/ziz/internal/netguard"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -163,22 +160,5 @@ func (s *Store) SetTools(owner, name string, tools []mcp.Tool) error {
 	return errors.New("connector not found")
 }
 func SafeURL(ctx context.Context, raw string) error {
-	u, e := url.Parse(raw)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" {
-		return errors.New("connector URL must be HTTPS")
-	}
-	ips, e := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
-	if e != nil {
-		return fmt.Errorf("resolve connector URL: %w", e)
-	}
-	for _, ip := range ips {
-		if private(ip) {
-			return errors.New("connector URL resolves to a private or loopback address")
-		}
-	}
-	return nil
+	return netguard.ValidateHTTPSURL(ctx, raw)
 }
-func private(ip netip.Addr) bool {
-	return !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
-}
-func _unused() { _ = strings.TrimSpace }

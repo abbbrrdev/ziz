@@ -96,6 +96,7 @@ func testHandshakeAndCall(t *testing.T, sse bool) {
 	defer srv.Close()
 
 	c := New("search", srv.URL, "secret-token")
+	c.HTTP = srv.Client() // local httptest is intentionally blocked in production.
 	if err := c.Initialize(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +143,21 @@ func TestConnectUnreachable(t *testing.T) {
 	}
 }
 
+func TestClientBlocksPrivateEndpoint(t *testing.T) {
+	c := New("search", "https://100.64.0.1/mcp", "")
+	if err := c.Initialize(context.Background()); err == nil || !strings.Contains(err.Error(), "private") {
+		t.Fatalf("private endpoint error = %v", err)
+	}
+}
+
 func TestConnectHelper(t *testing.T) {
 	f := &fakeServer{sessionID: "s1"}
 	srv := httptest.NewServer(f.handler(t))
 	defer srv.Close()
 
-	c, tools, err := Connect(context.Background(), "search", srv.URL, "")
+	c := New("search", srv.URL, "")
+	c.HTTP = srv.Client() // local httptest is intentionally blocked in production.
+	_, tools, err := connect(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
 	}

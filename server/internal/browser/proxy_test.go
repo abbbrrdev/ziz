@@ -15,13 +15,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rauan/ziz/internal/netguard"
 )
 
 func TestForwardProxyBlocksForbiddenAddresses(t *testing.T) {
 	p := newForwardProxy(nil, func(context.Context, string) ([]netip.Addr, error) { return nil, fmt.Errorf("no DNS") }, nil)
 	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "169.254.1.1", "224.0.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1"} {
 		ip, err := netipParse(raw)
-		if err != nil || !blockedIP(ip) {
+		if err != nil || !netguard.BlockedIP(ip) {
 			t.Fatalf("%s must be blocked: %v", raw, err)
 		}
 	}

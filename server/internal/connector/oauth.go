@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/netguard"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,6 +57,9 @@ func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, c
 	if meta.AuthorizationEndpoint == "" || meta.TokenEndpoint == "" {
 		return "", errors.New("authorization server metadata is incomplete")
 	}
+	if err := validateOAuthEndpoints(ctx, meta); err != nil {
+		return "", err
+	}
 	verifier, err := randText(32)
 	if err != nil {
 		return "", err
@@ -81,7 +85,7 @@ type OAuth struct {
 }
 
 func NewOAuth(s *Store, public func(string) string) *OAuth {
-	return &OAuth{Store: s, PublicURL: public, HTTP: &http.Client{Timeout: 15 * time.Second}, pending: map[string]pendingOAuth{}}
+	return &OAuth{Store: s, PublicURL: public, HTTP: netguard.NewHTTPClient(15 * time.Second), pending: map[string]pendingOAuth{}}
 }
 func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string, error) {
 	if o.Store == nil || o.PublicURL == nil {
@@ -107,6 +111,9 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	}
 	if meta.AuthorizationEndpoint == "" || meta.TokenEndpoint == "" {
 		return "", errors.New("authorization server metadata is incomplete")
+	}
+	if err := validateOAuthEndpoints(ctx, meta); err != nil {
+		return "", err
 	}
 	clientID, e := o.register(ctx, meta.RegistrationEndpoint)
 	if e != nil {
@@ -136,7 +143,7 @@ func (o *OAuth) protectedMeta(ctx context.Context, resource string) (oauthMeta, 
 	if err != nil {
 		return oauthMeta{}, err
 	}
-	res, err := o.HTTP.Do(req)
+	res, err := o.httpClient().Do(req)
 	if err != nil {
 		return oauthMeta{}, err
 	}
@@ -176,7 +183,7 @@ func (o *OAuth) metaURL(ctx context.Context, raw string) (oauthMeta, error) {
 	if err != nil {
 		return oauthMeta{}, err
 	}
-	res, err := o.HTTP.Do(req)
+	res, err := o.httpClient().Do(req)
 	if err != nil {
 		return oauthMeta{}, err
 	}
@@ -222,6 +229,9 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 	}
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
 	if p.ClientSecret != "" {
+		if !githubTokenEndpoint(p.TokenEndpoint) {
+			return Connector{}, errors.New("configured client secret may only be sent to GitHub's token endpoint")
+		}
 		v.Set("client_secret", p.ClientSecret)
 		v.Set("redirect_uri", o.PublicURL("/oauth/github/callback"))
 	}
@@ -231,7 +241,10 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	res, e := o.HTTP.Do(req)
+	if e = SafeURL(ctx, p.TokenEndpoint); e != nil {
+		return Connector{}, e
+	}
+	res, e := netguard.NoRedirect(o.httpClient()).Do(req)
 	if e != nil {
 		return Connector{}, e
 	}
@@ -258,7 +271,7 @@ func (o *OAuth) meta(ctx context.Context, base, path string) (oauthMeta, error) 
 	if e != nil {
 		return oauthMeta{}, e
 	}
-	res, e := o.HTTP.Do(req)
+	res, e := o.httpClient().Do(req)
 	if e != nil {
 		return oauthMeta{}, e
 	}
@@ -274,12 +287,15 @@ func (o *OAuth) register(ctx context.Context, endpoint string) (string, error) {
 	if endpoint == "" {
 		return "", errors.New("authorization server does not support dynamic client registration")
 	}
+	if err := SafeURL(ctx, endpoint); err != nil {
+		return "", err
+	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(fmt.Sprintf(`{"client_name":"Ziz","redirect_uris":[%q],"grant_types":["authorization_code","refresh_token"],"token_endpoint_auth_method":"none"}`, o.PublicURL("/oauth/mcp/callback"))))
 	if e != nil {
 		return "", e
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, e := o.HTTP.Do(req)
+	res, e := o.httpClient().Do(req)
 	if e != nil {
 		return "", e
 	}
@@ -294,6 +310,30 @@ func (o *OAuth) register(ctx context.Context, endpoint string) (string, error) {
 		return "", errors.New("dynamic registration returned no client_id")
 	}
 	return out.ClientID, nil
+}
+
+func (o *OAuth) httpClient() *http.Client {
+	if o.HTTP == nil {
+		return netguard.NewHTTPClient(15 * time.Second)
+	}
+	return o.HTTP
+}
+
+func validateOAuthEndpoints(ctx context.Context, meta oauthMeta) error {
+	for _, endpoint := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint} {
+		if endpoint == "" {
+			continue
+		}
+		if err := SafeURL(ctx, endpoint); err != nil {
+			return fmt.Errorf("unsafe OAuth endpoint: %w", err)
+		}
+	}
+	return nil
+}
+
+func githubTokenEndpoint(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.Path == "/login/oauth/access_token" && u.RawQuery == "" && u.Fragment == ""
 }
 func randText(n int) (string, error) {
 	b := make([]byte, n)

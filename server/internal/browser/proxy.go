@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/netguard"
 )
 
 const proxyDialAttemptTimeout = 3 * time.Second
@@ -125,7 +127,7 @@ func requestHostPort(r *http.Request) (host, port string, err error) {
 
 func (p *ForwardProxy) checkedIPs(ctx context.Context, host string) ([]netip.Addr, error) {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		if blockedIP(ip) {
+		if netguard.BlockedIP(ip) {
 			return nil, errors.New("private IP")
 		}
 		return []netip.Addr{ip}, nil
@@ -135,7 +137,7 @@ func (p *ForwardProxy) checkedIPs(ctx context.Context, host string) ([]netip.Add
 		return nil, errors.New("DNS lookup failed")
 	}
 	for _, ip := range ips {
-		if blockedIP(ip.Unmap()) {
+		if netguard.BlockedIP(ip.Unmap()) {
 			return nil, errors.New("private IP")
 		}
 	}
@@ -157,17 +159,6 @@ func preferIPv4(ips []netip.Addr) []netip.Addr {
 		}
 	}
 	return ordered
-}
-
-func blockedIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	if ip.Is4() {
-		return netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-	}
-	return false
 }
 
 func (p *ForwardProxy) dialChecked(ctx context.Context, ips []netip.Addr, port string) (net.Conn, error) {

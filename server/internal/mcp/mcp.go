@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/rauan/ziz/internal/netguard"
 )
 
 const protocolVersion = "2025-06-18"
@@ -49,7 +51,7 @@ type Client struct {
 }
 
 func New(name, url, token string) *Client {
-	return &Client{Name: name, URL: url, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return &Client{Name: name, URL: url, Token: token, HTTP: netguard.NewHTTPClient(30 * time.Second)}
 }
 
 type rpcRequest struct {
@@ -253,6 +255,10 @@ func truncate(s string, n int) string {
 // Ziz must work fine with any MCP server unavailable.
 func Connect(ctx context.Context, name, url, token string) (*Client, []Tool, error) {
 	c := New(name, url, token)
+	return connect(ctx, c)
+}
+
+func connect(ctx context.Context, c *Client) (*Client, []Tool, error) {
 	if err := c.Initialize(ctx); err != nil {
 		return nil, nil, err
 	}
