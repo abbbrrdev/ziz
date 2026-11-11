@@ -20,7 +20,7 @@ func groupToolAllowed(name string) bool {
 		return true
 	}
 	switch name {
-	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill":
+	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options":
 		return true
 	default:
 		return false
@@ -119,5 +119,5 @@ func groupSystemPrompt(m group.Message, now interface{ Format(string) string }, 
 		"На такую просьбу скажи: «это личное, напиши мне в личку». Не выдавай личные факты. " +
 		"Кто попросил действие (" + name + "), тот один может его подтвердить; чужое «да» не подходит. " +
 		"Если облачный браузер дошёл до живого вида или оплаты, объясни, что отправишь это только автору в личку, а деньги и реквизиты не трогай. " +
-		"Для выбора 2–4 вариантов используй create_poll. Брони и звонки допустимы только после явного подтверждения автора; итог сообщай группе."
+		"Для карточки 2–8 вариантов используй show_options; в Telegram выбрать может только автор запроса, а WhatsApp покажет опрос. Брони и звонки допустимы только после явного подтверждения автора; итог сообщай группе."
 }

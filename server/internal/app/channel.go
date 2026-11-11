@@ -50,4 +50,7 @@ type Host interface {
 	// IncomingGroupPollVote passes decrypted native-poll option hashes. The app
 	// maps hashes to the poll's stored options without retaining group chatter.
 	IncomingGroupPollVote(channel, nativeID, author string, optionHashes [][]byte)
+	// IncomingPollVote passes decrypted native-poll option hashes from a
+	// personal (non-group) chat — the vote on a show_options card.
+	IncomingPollVote(handle, nativeID string, optionHashes [][]byte, identities ...string)
 }

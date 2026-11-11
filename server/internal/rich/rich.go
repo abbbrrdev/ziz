@@ -1,0 +1,127 @@
+// Package rich contains the channel-neutral shape of a structured Ziz
+// message. Channel adapters decide how to present it (buttons, a poll, or a
+// plain numbered list) without exposing a messenger SDK to the agent.
+package rich
+
+import (
+	"errors"
+	"net/url"
+	"strings"
+)
+
+// Message is an outgoing rich message. Image supports an already-downloaded
+// image as well as a public HTTPS URL; a channel may gracefully fall back to
+// Text when it cannot present a particular form.
+type Message struct {
+	Text    string
+	Image   Image
+	Buttons [][]Button
+	Poll    *Poll
+}
+
+type Image struct {
+	URL   string
+	Bytes []byte
+}
+
+// Button has exactly one target: URL is opened by the messenger, Action is
+// an opaque server-side id. Action ids are deliberately not user text.
+type Button struct {
+	Text   string
+	URL    string
+	Action string
+}
+
+// Poll is used by WhatsApp, whose buttons are not reliable for linked
+// ordinary accounts. Each option points back to the same persisted action
+// store as Telegram callback buttons.
+type Poll struct {
+	Question string
+	Options  []PollOption
+}
+
+type PollOption struct {
+	Text   string
+	Action string
+}
+
+// Delivery is channel-specific metadata needed by the core after sending.
+// NativePollID is set for a WhatsApp poll and then bound to persisted actions.
+type Delivery struct {
+	NativePollID string
+}
+
+// Options is the model-facing shape accepted by show_options.
+type Options struct {
+	Title string   `json:"title"`
+	Items []Option `json:"items"`
+	Note  string   `json:"note,omitempty"`
+}
+
+type Option struct {
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	Price    string `json:"price,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Choice   string `json:"choice,omitempty"`
+}
+
+func (o Options) Validate() error {
+	if len([]rune(strings.TrimSpace(o.Title))) == 0 || len([]rune(o.Title)) > 160 {
+		return errors.New("title must be 1–160 characters")
+	}
+	if len(o.Items) < 2 || len(o.Items) > 8 {
+		return errors.New("items must contain 2–8 options")
+	}
+	for _, item := range o.Items {
+		if strings.TrimSpace(item.Title) == "" || len([]rune(item.Title)) > 120 {
+			return errors.New("every item needs a title up to 120 characters")
+		}
+		if len([]rune(item.Subtitle)) > 320 || len([]rune(item.Price)) > 80 || len([]rune(item.Choice)) > 160 {
+			return errors.New("option text is too long")
+		}
+		if item.URL != "" && !httpsURL(item.URL) {
+			return errors.New("option url must be an absolute http(s) URL")
+		}
+		if item.ImageURL != "" && !httpsURL(item.ImageURL) {
+			return errors.New("image_url must be an absolute https URL")
+		}
+	}
+	return nil
+}
+
+func httpsURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
+}
+
+// Text renders the universally useful part of an options card. The renderer
+// turns its Markdown into the correct syntax for the actual channel.
+func (o Options) Text() string {
+	var b strings.Builder
+	b.WriteString("# ")
+	b.WriteString(strings.TrimSpace(o.Title))
+	for i, item := range o.Items {
+		b.WriteString("\n")
+		b.WriteString(ordinal(i + 1))
+		b.WriteString(". **")
+		b.WriteString(strings.TrimSpace(item.Title))
+		b.WriteString("**")
+		if s := strings.TrimSpace(item.Subtitle); s != "" {
+			b.WriteString("\n")
+			b.WriteString(s)
+		}
+		if p := strings.TrimSpace(item.Price); p != "" {
+			b.WriteString(" · ")
+			b.WriteString(p)
+		}
+	}
+	if note := strings.TrimSpace(o.Note); note != "" {
+		b.WriteString("\n\n")
+		b.WriteString(note)
+	}
+	return b.String()
+}
+
+func ordinal(n int) string { return string(rune('0' + n)) }

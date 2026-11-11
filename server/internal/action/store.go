@@ -1,0 +1,265 @@
+// Package action stores short-lived, opaque message actions. The action id
+// placed in a Telegram callback or mapped from a WhatsApp poll never contains
+// user text or a URL, so the messenger cannot forge an instruction for Ziz.
+package action
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	ErrNotFound  = errors.New("action not found")
+	ErrExpired   = errors.New("action expired")
+	ErrForbidden = errors.New("action belongs to another person")
+)
+
+const defaultTTL = 24 * time.Hour
+
+// Action is persisted in data/actions.json. Owner is the personal chat or
+// group that owns the list. Group and Author are populated for a group card
+// so one participant cannot choose on another participant's behalf.
+type Action struct {
+	ID      string    `json:"id"`
+	Owner   string    `json:"owner"`
+	Group   string    `json:"group,omitempty"`
+	Author  string    `json:"author,omitempty"`
+	Payload string    `json:"payload"`
+	Expires time.Time `json:"expires"`
+	BatchID string    `json:"batch_id,omitempty"`
+}
+
+type Batch struct {
+	ID       string    `json:"id"`
+	Owner    string    `json:"owner"`
+	Group    string    `json:"group,omitempty"`
+	Author   string    `json:"author,omitempty"`
+	Actions  []string  `json:"actions"`
+	NativeID string    `json:"native_id,omitempty"`
+	Labels   []string  `json:"labels,omitempty"`
+	Expires  time.Time `json:"expires"`
+}
+
+type disk struct {
+	Actions map[string]Action `json:"actions"`
+	Batches map[string]Batch  `json:"batches,omitempty"`
+}
+
+// Store writes data/actions.json atomically and keeps no permanent choices.
+type Store struct {
+	mu   sync.Mutex
+	path string
+	disk disk
+	now  func() time.Time
+}
+
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{path: filepath.Join(dir, "actions.json"), now: time.Now, disk: disk{Actions: map[string]Action{}, Batches: map[string]Batch{}}}
+	b, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &s.disk); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	}
+	if s.disk.Actions == nil {
+		s.disk.Actions = map[string]Action{}
+	}
+	if s.disk.Batches == nil {
+		s.disk.Batches = map[string]Batch{}
+	}
+	return s, nil
+}
+
+// CreateBatch creates a selection action for every payload. Labels are the
+// short visible poll labels and must have the same order as payloads.
+func (s *Store) CreateBatch(owner, group, author string, labels, payloads []string) (Batch, []Action, error) {
+	if strings.TrimSpace(owner) == "" || len(payloads) < 2 || len(payloads) != len(labels) {
+		return Batch{}, nil, errors.New("action batch needs owner and matching 2+ labels/payloads")
+	}
+	now := s.now()
+	expires := now.Add(defaultTTL)
+	b := Batch{ID: newID(), Owner: owner, Group: group, Author: author, Labels: append([]string(nil), labels...), Expires: expires}
+	actions := make([]Action, len(payloads))
+	for i, payload := range payloads {
+		actions[i] = Action{ID: newID(), Owner: owner, Group: group, Author: author, Payload: payload, Expires: expires, BatchID: b.ID}
+		b.Actions = append(b.Actions, actions[i].ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(now)
+	for _, a := range actions {
+		s.disk.Actions[a.ID] = a
+	}
+	s.disk.Batches[b.ID] = b
+	if err := s.saveLocked(); err != nil {
+		return Batch{}, nil, err
+	}
+	return b, actions, nil
+}
+
+// BindNativePoll records the opaque WhatsApp poll id after delivery.
+func (s *Store) BindNativePoll(batchID, nativeID string) error {
+	if nativeID == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.disk.Batches[batchID]
+	if !ok {
+		return ErrNotFound
+	}
+	b.NativeID = nativeID
+	s.disk.Batches[batchID] = b
+	return s.saveLocked()
+}
+
+// Resolve validates callback scope and returns its stored agent prompt.
+func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	a, ok := s.disk.Actions[id]
+	if !ok {
+		return Action{}, ErrNotFound
+	}
+	if !now.Before(a.Expires) {
+		s.pruneLocked(now)
+		_ = s.saveLocked()
+		return Action{}, ErrExpired
+	}
+	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
+		return Action{}, ErrForbidden
+	}
+	return a, nil
+}
+
+// ResolveNumber maps a clean "1"–"8" reply to the most recent active list
+// for the same scope. It lets text-only channels use the same action data.
+func (s *Store) ResolveNumber(owner, group, author, value string) (Action, error) {
+	value = strings.TrimSpace(value)
+	if len(value) != 1 || value[0] < '1' || value[0] > '8' {
+		return Action{}, ErrNotFound
+	}
+	index := int(value[0] - '1')
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var newest Batch
+	for _, b := range s.disk.Batches {
+		if b.Owner == owner && b.Group == group && (b.Author == "" || b.Author == author) && now.Before(b.Expires) && len(b.Actions) > index && (newest.Expires.IsZero() || b.Expires.After(newest.Expires)) {
+			newest = b
+		}
+	}
+	if newest.ID == "" {
+		return Action{}, ErrNotFound
+	}
+	return s.resolveLocked(newest.Actions[index], owner, group, author, now)
+}
+
+// ResolveNativePoll maps WhatsApp's SHA-256 option hash to its action. The
+// input comes from whatsmeow's decryption, not from normal message text.
+func (s *Store) ResolveNativePoll(nativeID, owner, group, author string, hashes [][]byte) ([]Action, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var b Batch
+	for _, candidate := range s.disk.Batches {
+		if candidate.NativeID == nativeID {
+			b = candidate
+			break
+		}
+	}
+	if b.ID == "" {
+		return nil, ErrNotFound
+	}
+	if !now.Before(b.Expires) {
+		s.pruneLocked(now)
+		_ = s.saveLocked()
+		return nil, ErrExpired
+	}
+	if b.Owner != owner || b.Group != group || (b.Author != "" && b.Author != author) {
+		return nil, ErrForbidden
+	}
+	var out []Action
+	for _, selected := range hashes {
+		for i, label := range b.Labels {
+			h := sha256.Sum256([]byte(label))
+			if string(h[:]) != string(selected) {
+				continue
+			}
+			a, err := s.resolveLocked(b.Actions[i], owner, group, author, now)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a)
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrNotFound
+	}
+	return out, nil
+}
+
+func (s *Store) resolveLocked(id, owner, group, author string, now time.Time) (Action, error) {
+	a, ok := s.disk.Actions[id]
+	if !ok {
+		return Action{}, ErrNotFound
+	}
+	if !now.Before(a.Expires) {
+		return Action{}, ErrExpired
+	}
+	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
+		return Action{}, ErrForbidden
+	}
+	return a, nil
+}
+
+func (s *Store) pruneLocked(now time.Time) {
+	for id, a := range s.disk.Actions {
+		if !now.Before(a.Expires) {
+			delete(s.disk.Actions, id)
+		}
+	}
+	for id, b := range s.disk.Batches {
+		if !now.Before(b.Expires) {
+			delete(s.disk.Batches, id)
+		}
+	}
+}
+
+func (s *Store) saveLocked() error {
+	b, err := json.MarshalIndent(s.disk, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func newID() string {
+	b := make([]byte, 18)
+	if _, err := rand.Read(b); err == nil {
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	return fmt.Sprintf("a%x", time.Now().UnixNano())
+}

@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
@@ -146,6 +147,7 @@ type app struct {
 	connectorOAuth *connector.OAuth
 	githubOAuth    *connector.OAuth
 	tickets        *ticket.Store
+	actions        *action.Store
 	groups         *group.Store
 	groupMu        sync.Mutex
 	groupManager   *groupManager
@@ -185,6 +187,11 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("groups: %w", err)
 	}
 	a.groups = groupStore
+	actionStore, err := action.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("actions: %w", err)
+	}
+	a.actions = actionStore
 
 	if cfg.GoogleClientID != "" { // config.Load already required ZIZ_PUBLIC_URL and ZIZ_SECRET_KEY alongside it
 		gsvc, err := google.Open(cfg.DataDir, google.Config{
@@ -438,6 +445,24 @@ func (h *host) IncomingGroupPollVote(channel, nativeID, author string, optionHas
 	}
 }
 
+func (h *host) IncomingPollVote(handle, nativeID string, optionHashes [][]byte, identities ...string) {
+	h.a.incomingPollVote(h.d, h.r, handle, nativeID, optionHashes, identities...)
+}
+
+// incomingPollVote resolves a vote on a native poll Ziz created for a
+// personal show_options card and feeds the chosen option back to the agent
+// exactly as if the person had typed it (see internal/rich).
+func (a *app) incomingPollVote(d *dispatcher, r router, handle, nativeID string, optionHashes [][]byte, identities ...string) {
+	if a.actions == nil || !a.allowed(d, r, handle, identities) {
+		return
+	}
+	acts, err := a.actions.ResolveNativePoll(nativeID, handle, "", "", optionHashes)
+	if err != nil || len(acts) == 0 {
+		return
+	}
+	a.incoming(d, r, handle, acts[0].Payload, identities...)
+}
+
 func (a *app) agentGroupActions() (*groupManager, bool) {
 	a.groupMu.Lock()
 	defer a.groupMu.Unlock()
@@ -483,6 +508,13 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	if m := linkRe.FindStringSubmatch(strings.TrimSpace(text)); m != nil && a.desktop != nil {
 		a.linkComputer(d, handle, strings.ToLower(m[1]), m[2])
 		return
+	}
+	// A clean "1"–"8" reply to a show_options card (Telegram and iMessage can
+	// use this too, but it matters mainly for WhatsApp, which has no buttons).
+	if a.actions != nil {
+		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
+			text = act.Payload
+		}
 	}
 	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {
 		d.offerLocation.Store(handle, true)
@@ -616,6 +648,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.agent.SetGroupActions(groups)
 		r.groups = groups
 		d.out = r
+	}
+	if a.actions != nil {
+		a.agent.SetRichActions(newRichManager(a, r, groups))
 	}
 
 	sched := &scheduler.Scheduler{
@@ -769,6 +804,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 				}
 				if groups != nil && m.Joined {
 					groups.Joined(group.Message{Channel: "telegram", GroupID: fmt.Sprintf("tgg:%d", m.ChatID)})
+					continue
+				}
+				if id, ok := strings.CutPrefix(m.CallbackData, "opt:"); ok {
+					a.handleTelegramOption(ctx, d, r, m, id)
 					continue
 				}
 				if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {

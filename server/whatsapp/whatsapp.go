@@ -168,6 +168,22 @@ func (c *channel) onMessage(h app.Host, e *events.Message) {
 
 	c.markRead(info)
 
+	// A vote on a native poll Ziz created for a show_options card in this
+	// personal chat (group polls are decrypted in onGroupMessage instead).
+	if vote := e.Message.GetPollUpdateMessage(); vote != nil {
+		decrypted, err := c.currentClient().DecryptPollVote(context.Background(), e)
+		if err != nil {
+			h.Log().Warn("whatsapp: decrypt poll vote", "err", err)
+			return
+		}
+		key := vote.GetPollCreationMessageKey()
+		if key == nil || key.GetID() == "" {
+			return
+		}
+		h.IncomingPollVote(handle, key.GetID(), decrypted.GetSelectedOptions(), ids...)
+		return
+	}
+
 	// A shared location: Ziz keeps only the nearest city.
 	if loc := e.Message.GetLocationMessage(); loc != nil {
 		h.IncomingLocation(handle, loc.GetDegreesLatitude(), loc.GetDegreesLongitude(), ids...)
@@ -358,6 +374,26 @@ func (c *channel) Send(ctx context.Context, to, text string) error {
 	_ = cli.SendChatPresence(ctx, j, types.ChatPresencePaused, types.ChatPresenceMediaText)
 	_, err = cli.SendMessage(ctx, j, &waE2E.Message{Conversation: proto.String(render.WhatsApp(text))})
 	return err
+}
+
+// SendPoll creates a native poll in a personal chat for a show_options card
+// (ordinary WhatsApp buttons and list messages are not reliable for a linked,
+// non-Business-API account). It is discovered by a type assertion from
+// internal/app, mirroring GroupChannel.
+func (c *channel) SendPoll(ctx context.Context, to, question string, options []string) (string, error) {
+	cli, j, err := c.jid(to)
+	if err != nil {
+		return "", err
+	}
+	plainOptions := make([]string, len(options))
+	for i, option := range options {
+		plainOptions[i] = render.Plain(option)
+	}
+	response, err := cli.SendMessage(ctx, j, cli.BuildPollCreation(render.Plain(question), plainOptions, 1))
+	if err != nil {
+		return "", err
+	}
+	return string(response.ID), nil
 }
 
 // GroupChannel exposes WhatsApp's group operations to the channel-neutral

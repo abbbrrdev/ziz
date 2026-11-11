@@ -239,3 +239,86 @@ func TestAPIError(t *testing.T) {
 }
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestSendCardBuildsInlineKeyboard(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	rows := [][]InlineButton{{{Text: "Выбрать 1", Data: "opt:a1"}, {Text: "🎟 Билеты", URL: "https://kino.kz/x"}}}
+	if err := c.SendCard(context.Background(), 1, "**Дюна**", rows); err != nil {
+		t.Fatal(err)
+	}
+	markup, ok := sent["reply_markup"].(map[string]any)
+	if !ok {
+		t.Fatalf("no reply_markup: %#v", sent)
+	}
+	keyboard := markup["inline_keyboard"].([]any)[0].([]any)
+	first := keyboard[0].(map[string]any)
+	if first["callback_data"] != "opt:a1" {
+		t.Fatalf("button 1 = %#v", first)
+	}
+	second := keyboard[1].(map[string]any)
+	if second["url"] != "https://kino.kz/x" {
+		t.Fatalf("button 2 = %#v", second)
+	}
+	if text, _ := sent["text"].(string); !strings.Contains(text, "<b>Дюна</b>") {
+		t.Fatalf("text not rendered as HTML: %v", sent["text"])
+	}
+}
+
+func TestAnswerCallbackAlertSetsShowAlert(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	if err := c.AnswerCallbackAlert(context.Background(), "cb1", "это выбор для Ани"); err != nil {
+		t.Fatal(err)
+	}
+	if sent["show_alert"] != true || sent["text"] != "это выбор для Ани" {
+		t.Fatalf("sent = %#v", sent)
+	}
+}
+
+func TestPollYieldsPrivateCallbackButNotGroupCallbackWithoutIncludeGroups(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		calls++
+		if calls > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"callback_query":{"id":"cb1","data":"opt:a1","message":{"chat":{"id":42,"type":"private"}},"from":{"id":42,"first_name":"Рауан"}}},
+			{"update_id":2,"callback_query":{"id":"cb2","data":"opt:a2","message":{"chat":{"id":-5,"type":"group"}},"from":{"id":7,"first_name":"Бек"}}}
+		]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL // IncludeGroups left false: the group callback must be skipped
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		got = append(got, m)
+		break
+	}
+	if len(got) != 1 || got[0].ChatID != 42 || got[0].CallbackData != "opt:a1" {
+		t.Fatalf("got %+v", got)
+	}
+}

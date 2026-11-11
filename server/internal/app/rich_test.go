@@ -1,0 +1,198 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rauan/ziz/internal/action"
+	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/rates"
+	"github.com/rauan/ziz/internal/render"
+	"github.com/rauan/ziz/internal/rich"
+	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/telegram"
+	"github.com/rauan/ziz/internal/weather"
+)
+
+// fakePollChannel is a WhatsApp-like plugin: an ordinary Channel that also
+// supports starting a personal native poll (pollSender).
+type fakePollChannel struct {
+	fakeChannel
+	polls []string // "to|question|opt1,opt2"
+}
+
+func (f *fakePollChannel) SendPoll(_ context.Context, to, question string, options []string) (string, error) {
+	f.polls = append(f.polls, to+"|"+question+"|"+strings.Join(options, ","))
+	return "native-1", nil
+}
+
+func testOptions() rich.Options {
+	return rich.Options{Title: "Кино на вечер", Items: []rich.Option{
+		{Title: "Дюна", Subtitle: "19:30", Choice: "Дюна в 19:30"},
+		{Title: "Аватар", Subtitle: "21:00", Choice: "Аватар в 21:00", URL: "https://kino.kz/tickets"},
+	}}
+}
+
+// TestShowOptionsWhatsAppSendsCleanTextAndPoll checks the WhatsApp personal
+// rendering: no "**" markdown artifacts, a ticket link kept as text, and a
+// native poll with matching labels bound to the same action batch.
+func TestShowOptionsWhatsAppSendsCleanTextAndPoll(t *testing.T) {
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wa := &fakePollChannel{}
+	r := router{plugins: []Channel{wa}}
+	a := &app{log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, r, nil)
+
+	if err := rm.ShowOptions(context.Background(), "wa:1", nil, testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	if len(wa.sent) != 1 {
+		t.Fatalf("sent = %v", wa.sent)
+	}
+	// The fake plugin stores raw Markdown (the real channel renders it on
+	// Send); what matters here is that render.WhatsApp leaves it clean.
+	text := strings.SplitN(wa.sent[0], "|", 2)[1]
+	if rendered := render.WhatsApp(text); strings.Contains(rendered, "**") {
+		t.Fatalf("whatsapp text keeps markdown asterisks after rendering: %q", rendered)
+	}
+	if !strings.Contains(text, "https://kino.kz/tickets") {
+		t.Fatalf("whatsapp text drops the ticket link: %q", text)
+	}
+	if len(wa.polls) != 1 || wa.polls[0] != "wa:1|Кино на вечер|Дюна,Аватар" {
+		t.Fatalf("polls = %v", wa.polls)
+	}
+}
+
+// TestIncomingResolvesNumberedOptionReply checks that a clean "2" reply to a
+// show_options card feeds the agent the chosen option's exact phrase, not
+// the digit — this is what lets a "да"/"нет" choice satisfy explicitYes.
+func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := actions.CreateBatch("wa:1", "", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	llm := &stubLLM{text: "ок"}
+	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
+	a := &app{cfg: &config.Config{AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	sender := &fakeSender{}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+
+	a.incoming(d, router{}, "wa:1", "2")
+	waitForSent(t, sender, 1)
+	if prompt := llm.lastPrompt(); prompt != "Аватар в 21:00" {
+		t.Fatalf("prompt = %q, want the resolved choice", prompt)
+	}
+}
+
+// TestHandleTelegramOptionAuthorOnly checks the group-card rule: only the
+// person who triggered show_options may press its buttons, and a wrong
+// author gets a blocking alert instead of a toast.
+func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
+	var alerts, toasts []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/answerCallbackQuery") {
+			var body map[string]any
+			_ = jsonDecode(r, &body)
+			if show, _ := body["show_alert"].(bool); show {
+				alerts = append(alerts, body)
+			} else {
+				toasts = append(toasts, body)
+			}
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, acts, err := actions.CreateBatch("tgg:1", "tgg:1", "tg:7", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gs, err := group.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	llm := &stubLLM{text: "Понял, беру Дюну"}
+	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st2(t), loc, 1, log, nil)
+	a := &app{cfg: &config.Config{Groups: "live", GroupMaxDay: 100, Location: loc}, log: log, agent: ag, groups: gs, actions: actions}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d := &dispatcher{ctx: ctx, a: a, queues: map[string]chan string{}, wg: &sync.WaitGroup{}}
+	gm := newGroupManager(a, d)
+	a.groupManager = gm
+	ag.SetGroupActions(gm)
+	ch := &fakeGroupChannel{}
+	gm.AddChannel("telegram", ch)
+
+	r := router{tg: tg}
+	m := telegram.Message{ChatID: 1, ChatType: "group", UserID: 8, CallbackID: "cb-wrong", FirstName: "Бек"}
+	a.handleTelegramOption(ctx, d, r, m, acts[0].ID)
+	time.Sleep(50 * time.Millisecond)
+	if len(alerts) != 1 {
+		t.Fatalf("wrong author must get a show_alert, got alerts=%v toasts=%v", alerts, toasts)
+	}
+	if replies, _ := ch.snapshot(); len(replies) != 0 {
+		t.Fatalf("wrong author must not reach the group conversation: %v", replies)
+	}
+
+	m.UserID, m.CallbackID = 7, "cb-right"
+	a.handleTelegramOption(ctx, d, r, m, acts[0].ID)
+	got, _ := waitForGroupReplies(t, ch, 1)
+	if got[0] != "|Понял, беру Дюну" {
+		t.Fatalf("replies = %v", got)
+	}
+	if prompt := llm.lastPrompt(); !strings.HasSuffix(prompt, "Дюна в 19:30") {
+		t.Fatalf("prompt = %q, want the resolved choice", prompt)
+	}
+	if len(toasts) != 1 {
+		t.Fatalf("correct author should get a plain toast, got %v", toasts)
+	}
+}
+
+func st2(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func jsonDecode(r *http.Request, v *map[string]any) error {
+	defer r.Body.Close()
+	return json.NewDecoder(r.Body).Decode(v)
+}

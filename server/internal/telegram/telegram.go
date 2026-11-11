@@ -96,6 +96,64 @@ func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 	return c.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
 }
 
+// AnswerCallbackAlert shows a blocking popup instead of a toast — used when a
+// button press is rejected (e.g. someone other than the author of a card).
+func (c *Client) AnswerCallbackAlert(ctx context.Context, id, text string) error {
+	return c.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text, "show_alert": true}, nil)
+}
+
+// InlineButton is one button of a card's keyboard. URL is opened by Telegram
+// itself; otherwise Data is delivered back as CallbackData.
+type InlineButton struct {
+	Text string
+	URL  string
+	Data string
+}
+
+func inlineKeyboard(rows [][]InlineButton) map[string]any {
+	keyboard := make([][]map[string]string, len(rows))
+	for i, row := range rows {
+		buttons := make([]map[string]string, len(row))
+		for j, b := range row {
+			if b.URL != "" {
+				buttons[j] = map[string]string{"text": b.Text, "url": b.URL}
+			} else {
+				buttons[j] = map[string]string{"text": b.Text, "callback_data": b.Data}
+			}
+		}
+		keyboard[i] = buttons
+	}
+	return map[string]any{"inline_keyboard": keyboard}
+}
+
+// SendCard delivers Markdown with a multi-row inline keyboard — a card with
+// choices (show_options). Each row is independent so a "Выбрать N" callback
+// button can sit next to an optional "🎟 Билеты" URL button.
+func (c *Client) SendCard(ctx context.Context, chatID int64, markdown string, rows [][]InlineButton) error {
+	return c.sendText(ctx, chatID, markdown, 0, inlineKeyboard(rows))
+}
+
+// SendCardPhoto delivers a card whose one item has a public image: a photo
+// (fetched by Telegram itself from the URL) with a Markdown caption and the
+// same keyboard as SendCard. The caption is capped at Telegram's 1024-byte limit.
+func (c *Client) SendCardPhoto(ctx context.Context, chatID int64, imageURL, markdown string, rows [][]InlineButton) error {
+	caption := markdown
+	if r := []rune(caption); len(r) > 1000 {
+		caption = string(r[:1000]) + "…"
+	}
+	params := map[string]any{"chat_id": chatID, "photo": imageURL, "caption": render.Telegram(caption), "parse_mode": "HTML"}
+	if rows != nil {
+		params["reply_markup"] = inlineKeyboard(rows)
+	}
+	err := c.callWithRetry(ctx, "sendPhoto", params, nil)
+	if isParseError(err) {
+		params["caption"] = render.Plain(caption)
+		delete(params, "parse_mode")
+		err = c.callWithRetry(ctx, "sendPhoto", params, nil)
+	}
+	return err
+}
+
 // Reply sends text as a reply to a concrete group message.
 func (c *Client) Reply(ctx context.Context, chatID, replyTo int64, text string) error {
 	return c.sendText(ctx, chatID, text, replyTo, nil)
@@ -300,7 +358,8 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 					continue
 				}
 				if cb := u.Callback; cb != nil {
-					if !c.IncludeGroups || cb.From.IsBot || (cb.Message.Chat.Type != "group" && cb.Message.Chat.Type != "supergroup") {
+					isGroup := cb.Message.Chat.Type == "group" || cb.Message.Chat.Type == "supergroup"
+					if cb.From.IsBot || (isGroup && !c.IncludeGroups) {
 						continue
 					}
 					if !yield(Message{ChatID: cb.Message.Chat.ID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {

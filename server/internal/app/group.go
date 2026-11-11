@@ -149,6 +149,12 @@ func (m *groupManager) Incoming(msg group.Message) {
 			}
 		}
 	}
+	// A clean "1"–"8" reply to a show_options card this person was shown.
+	if m.a.actions != nil {
+		if act, err := m.a.actions.ResolveNumber(msg.GroupID, msg.GroupID, msg.Author.ID, msg.Text); err == nil {
+			msg.Text, msg.AddressedToZiz = act.Payload, true
+		}
+	}
 	if !msg.AddressedToZiz && !msg.ReplyToZiz {
 		return
 	}
