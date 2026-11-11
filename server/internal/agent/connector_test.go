@@ -102,3 +102,16 @@ func TestConnectorReadOnlyRules(t *testing.T) {
 		t.Fatal("server read-only annotation was ignored")
 	}
 }
+
+func TestAutomationCannotRunConnectorWrite(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetConnectors(testConnectorStore(t), nil)
+	client := &fakeConnectorClient{}
+	a.connectorOpen = func(context.Context, connector.Connector) (connectorClient, []mcp.Tool, error) {
+		return client, []mcp.Tool{{Name: "create_issue"}}, nil
+	}
+	got := a.runTool(context.Background(), toolCtx{handle: "tg:1", automation: true}, connectorCall("create_issue", `{"title":"A"}`))
+	if !got.IsError || len(client.calls) != 0 {
+		t.Fatalf("automation ran connector write: %+v; calls=%+v", got, client.calls)
+	}
+}

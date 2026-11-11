@@ -116,6 +116,9 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		return nil, e
 	}
 	if !connectorToolReadOnly(*selected) {
+		if tc.automation {
+			return nil, errors.New("автоматизация не может выполнять это действие; предложи его человеку")
+		}
 		hash := connectorActionHash(tc.handle, p.Connector, p.Tool, args)
 		if !a.consumeConnectorConfirmation(tc.handle, hash, tc.userText) {
 			a.rememberConnectorConfirmation(tc.handle, hash)

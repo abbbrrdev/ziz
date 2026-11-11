@@ -469,11 +469,15 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 }
 
 func externalAutomationTool(name string) bool {
+	if strings.HasPrefix(name, "kino_") || strings.HasPrefix(name, "list_") {
+		return false
+	}
 	switch name {
-	case "contact_business", "business_reply", "call_business", "call_me", "email_send_draft", "web_task", "web_task_confirm", "calendar_add_event", "calendar_update_event", "calendar_delete_event":
+	case "get_weather", "get_rates", "email_search", "email_read", "calendar_list", "calendar_free_slots", "set_reminder", "track_followup", "task_update", "use_connector":
+		return false
+	default:
 		return true
 	}
-	return false
 }
 
 // historyMessages converts stored turns into alternating user/assistant messages,
