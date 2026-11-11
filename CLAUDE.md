@@ -75,6 +75,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   (клавиатура `InlineButton{Text, URL|Data}`), `AnswerCallback`/`AnswerCallbackAlert` (блокирующий
   алерт — для чужого нажатия чужой карточки). `Poll` отдаёт `callback_query` и из личных чатов
   (раньше — только при `IncludeGroups`, для операторской/групповой переписки).
+  Живые виджеты (Bot API 10.4, задача 14, поля сверены с core.telegram.org/bots/widgets):
+  `SendWidget`/`EditWidgetData`/`AnswerWidgetQuery`, `Poll` отдаёт `widget_query` (`WidgetQueryID`/
+  `WidgetData`/`WidgetMessageID` в `Message`); `shared_widget_query` не обрабатывается — Ziz никогда
+  не шлёт `is_shared`-виджеты.
 - `internal/render` — Markdown (жирный/курсив/ссылки/списки/заголовки), который пишет модель, в
   безопасную разметку канала: `Telegram` → HTML (`<b>`, `<i>`, `<a href>`, экранирование,
   `TelegramChunks` — разбиение на сообщения ≤4096 без разрыва тегов), `WhatsApp` → `*жирный*`/
@@ -88,6 +92,11 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   вариантов WhatsApp-опроса (тот же приём хэширования, что у групповых опросов). Payload — точная
   фраза, которую агент должен получить как будто её напечатал человек (не обёртка), поэтому выбор
   «✅ Да» на карточке подтверждения проходит через тот же `explicitYes`, что и обычное «да».
+  Для задачи 14 `Batch` ещё хранит `WidgetChatID`/`WidgetMessageID`/`WidgetKind`/`WidgetData`:
+  `BindWidget`/`ResolveWidget` (виджет резолвится по owner + ровно тому chat+message, что
+  `BindWidget` запомнил — угаданный/старый id для того же owner не пройдёт), `Batch`/
+  `UpdateWidgetData` — прочитать/перезаписать последний chat_data (editMessageWidgetData заменяет
+  его целиком, поэтому следующий тап должен дособрать его из предыдущего, а не угадывать поля).
 - `internal/rich` — канало-нейтральная модель карточки: `Options{Title, Items, Note}` (валидация —
   2–8 вариантов, https-ссылки) и её текстовый рендер (`Text()`), который `internal/render` потом
   превращает в HTML/WhatsApp-разметку. Инструмент агента `show_options` (internal/agent/rich.go)
@@ -99,6 +108,30 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   `pollSender`, как `GroupChannel()`); WhatsApp-группа — только нумерованный текст (без опроса,
   осознанное упрощение). Нажатие/ответ цифрой/голос в опросе резолвится в `app.incoming` /
   `groupManager.Incoming` / `app.handleTelegramOption` раньше обычного потока сообщений.
+  `ZIZ_TG_WIDGETS=on` (по умолчанию off): в личном Telegram-чате `richManager.showTelegram`
+  сначала пробует живой виджет (internal/widget) и только при любой ошибке (слишком много
+  вариантов, data не влезает, sendWidget вернул ошибку) падает на карточку с кнопками выше; у
+  варианта с `image_url` виджет не пробуется совсем — в виджете нет сети, только `data:`/inline
+  SVG, а карточка с фото уже умеет показать картинку по URL. 2 варианта с choice «да»/«нет» —
+  отдельный шаблон confirm, не options. Тап редактирует то же сообщение (`editMessageWidgetData`)
+  через `app.updateWidgetAfterTap`, а не просто отвечает на запрос.
+- `internal/widget` — 4 самодостаточных HTML-шаблона Telegram-виджета (options/confirm/status/
+  briefing; go:embed, вручную минифицированы, без сети/input/alert, тема через `--tg-theme-*`):
+  виджет не может измениться после отправки, поэтому шаблон ничего не знает о содержимом — он
+  только читает `TelegramWidget.chatData` (короткие JSON-ключи) и перерисовывается по
+  `chatDataChanged`; тап по строке/кнопке — `TelegramWidget.request(<id>)`, где `<id>` — тот же
+  короткий id из `internal/action`. `CheckHTML` проверяет оба лимита Telegram (32768 байт и 4096
+  после zlib(9) — у всех четырёх шаблонов с большим запасом, ≤1.8 КБ / ≤830 Б). `OptionsData`/
+  `ConfirmData`/`StatusData`/`BriefingData.Marshal()` держат chat_data ≤1024 байт и возвращают
+  ошибку, если не влезло (вызывающий код падает на обычную карточку, не обрезает втихую).
+- `internal/task`: `LinkWidget` — «chatID:messageID» живого статус-виджета дела (задача 14), не
+  больше одного на дело; `app.syncTaskStatusWidget` вызывается из `advanceTask` (туда уже сходятся
+  ответы заведений, концы звонков и срабатывания `NextCheck» — единая точка) и либо шлёт виджет и
+  запоминает ссылку, либо правит то же сообщение; работает даже когда у продвижения дела нет
+  текстового ответа (большинство — молчат). Этапы `Task.Plan` превращаются в ✅ (Done)/⏳ (первый
+  не Done)/◻️ (остальные). Утренний брифинг — `Agent.BriefingWidget` (те же факты, что у текстового
+  `Agent.Briefing`, но без вызова модели) → `app.sendBriefingWidget`, вызывается из
+  `scheduler.Scheduler.OnBriefingSent` сразу после текста.
 - `internal/imessage` — macOS: читает ~/Library/Messages/chat.db через sqlite3,
   отправляет через osascript. Работает только на Mac с Full Disk Access.
 - `internal/group` — нейтральные типы групп и атомарный data/groups.json: нативные и
@@ -627,7 +660,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   без звёздочек и голых ссылок, карточки с выбором (`show_options`) показываются кнопками в
   Telegram и нумерованным текстом/нативным опросом в WhatsApp, нажатие/ответ продолжает диалог
   тем же выбором, брифинг/итог брони/статус дела приходят карточками (Mini App — задача 13,
-  шаг 4 — не делали).
+  шаг 4 — не делали); живые Telegram-виджеты (задача 14, `ZIZ_TG_WIDGETS=off` по умолчанию) —
+  те же show_options/брифинг/статус дела в личном чате как живой виджет вместо карточки с
+  кнопками, с автоматическим откатом на карточку при любой ошибке — нужна живая проверка после
+  деплоя (виджеты — новая часть Bot API, вживую с реальным клиентом ещё не проверялись).
 - iMessage: ждёт активации номера на iPhone / отдельного Apple ID. Голосовые
   в iMessage не разбираются (не входили в задачу).
 - Группы: Telegram и WhatsApp готовы в `ZIZ_GROUPS=test|live`; общий слой хранит

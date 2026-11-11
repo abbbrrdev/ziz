@@ -22,6 +22,7 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
 | 8 коннекторы | Notion OAuth проверен вживую; GitHub OAuth и security review-fix готовы, нужна живая проверка после деплоя |
 | 12 групповые чаты | код готов: Telegram и WhatsApp включаются через `ZIZ_GROUPS=test|live`; iMessage style 43 подготовлен, но выключен до задачи 6 |
 | 13 красивые ответы | шаги 1–3 готовы (render, show_options с кнопками/опросом, брифинг/брони/дела карточками); шаг 4 (Mini App) не делали — см. TODO.md; нужна живая проверка после деплоя |
+| 14 Telegram Widgets | код готов (методы Bot API, 4 шаблона, resolve+answer widget_query, options/confirm/status/briefing); выключено по умолчанию (`ZIZ_TG_WIDGETS=off`), живой проверки с реальным Telegram-клиентом ещё не было — см. TODO.md |
 | 11 оплата, 6 iMessage | отложены до возвращения к Claude |
 
 ### Задача 4 — история багов (чтобы не наступать снова)
@@ -44,17 +45,23 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
   панель 8787 требует ZIZ_HTTP_TOKEN; платёжные страницы блокируются, оплату человек открывает у себя.
 
 ## Дальше
-1. Деплоить задачу 13 и пройти проверку из TODO.md («После задачи 13»): карточка кино с
-   кнопками в Telegram, нумерованный текст/опрос в WhatsApp, подтверждение да/нет кнопкой,
-   брифинг/итог брони/статус дела карточками.
-2. Сначала деплоить задачу 12 в `ZIZ_GROUPS=test`, настроить test allow-list и пройти
+1. Деплоить задачу 13 (если ещё не деплоена) и пройти проверку из TODO.md («После задачи 13»):
+   карточка кино с кнопками в Telegram, нумерованный текст/опрос в WhatsApp, подтверждение да/нет
+   кнопкой, брифинг/итог брони/статус дела карточками.
+2. Задеплоить задачу 14, затем ТОЛЬКО СЕБЕ включить `ZIZ_TG_WIDGETS=on` и пройти проверку из
+   TODO.md («После задачи 14») — это первая живая проверка реального Bot API 10.4 Widgets;
+   если что-то не сходится с кодом (поля методов, лимиты), сверяться с
+   core.telegram.org/bots/widgets и core.telegram.org/bots/api, не угадывать. Включать всем
+   только после того как личная проверка пройдёт целиком, откат на карточку задачи 13 всегда
+   доступен через `ZIZ_TG_WIDGETS=off`.
+3. Сначала деплоить задачу 12 в `ZIZ_GROUPS=test`, настроить test allow-list и пройти
    проверку Telegram/WhatsApp из TODO.md («После задачи 12»). Privacy mode Telegram
    оставить включённым; iMessage-группы не включать до задачи 6.
-3. Человек деплоит текущий коммит и проверяет kino.kz по шагам из TODO.md («После задачи 4»):
+4. Человек деплоит текущий коммит и проверяет kino.kz по шагам из TODO.md («После задачи 4»):
    известный Gmail e-mail сам появляется в обычном поле входа, но пароль/CAPTCHA/код остаются в живом виде;
    скриншот показывает сайт → доходит до схемы зала → ссылка «живой вид» → оплата блокируется,
    кнопка «Открыть оплату у себя» → «стоп» останавливает без ошибки.
-4. Задеплоить review-fix коннекторов и проверить GitHub/MCP OAuth по TODO.md, затем настроить и проверить операторскую Telegram-группу (см. задача 9 ниже).
+5. Задеплоить review-fix коннекторов и проверить GitHub/MCP OAuth по TODO.md, затем настроить и проверить операторскую Telegram-группу (см. задача 9 ниже).
 
 ### Задача 13 — красивые ответы
 - Шаг 1 (сделано ранее, dd4317b): `internal/render` — Markdown → Telegram HTML / WhatsApp / Plain,
@@ -86,6 +93,41 @@ docs/tasks/NEXT.md, `git log --oneline -15`, `git status`. Коротко ска
 - Осознанно не сделано (см. TODO.md «После задачи 13» для деталей): кнопка «📍 На карте» в итоге
   брони (нет протянутой ссылки места от find_places до close_business_chat); загрузка картинок в
   WhatsApp (только Telegram показывает image_url из show_options).
+
+### Задача 14 — Telegram Widgets
+- Поля всех методов и update-полей сверены с core.telegram.org/bots/widgets (прямой доступ к
+  core.telegram.org/bots/api обрывался — слишком большая страница для разового fetch; сама
+  страница /bots/widgets дала точные имена полей дважды, независимо). Живой проверки с реальным
+  Telegram-клиентом ещё не было — см. TODO.md «После задачи 14», это первый шаг.
+- Коммит 1 (`internal/telegram`): `SendWidget`/`EditWidgetData`/`AnswerWidgetQuery`, `Poll` отдаёт
+  `widget_query` (`WidgetQueryID`/`WidgetData`/`WidgetMessageID`). `ZIZ_TG_WIDGETS=off|on`
+  (`config.Config.TGWidgets`), по умолчанию off — ничего не меняется без явного включения.
+- Коммит 2 (`internal/widget`): 4 шаблона (options/confirm/status/briefing) — самодостаточный
+  HTML+CSS+JS, go:embed, вручную минифицированы (без тулчейна под JS в проекте), ≤1.8 КБ raw /
+  ≤830 Б после zlib(9) — Telegram разрешает до 32768/4096. Каждый читает `TelegramWidget.chatData`
+  и перерисовывается на `chatDataChanged`; тап — `TelegramWidget.request(<id>)`, где `<id>` —
+  короткий id из `internal/action`, никогда текст человека или URL. Go-типы `OptionsData`/
+  `ConfirmData`/`StatusData`/`BriefingData.Marshal()` держат chat_data ≤1024 байт.
+- Коммит 3 (`internal/action` + `internal/app`): `Batch` хранит `WidgetChatID`/`WidgetMessageID`/
+  `WidgetKind`/`WidgetData`; `ResolveWidget` — owner + ровно то сообщение, `BindWidget`/
+  `UpdateWidgetData` их устанавливают/обновляют. `app.handleTelegramWidgetQuery` всегда отвечает
+  `answerWidgetQuery` (ok/expired/forbidden/error) в пределах 15с и на успехе отдаёт агенту тот же
+  payload, что и кнопка/цифра в задаче 13.
+- Коммит 4 (использование): `richManager.showTelegram` — в личном чате при `ZIZ_TG_WIDGETS=on` и
+  без `image_url` сначала живой виджет, при любой ошибке — фолбэк на карточку задачи 13 (лог
+  `widget: falling back to button card`). 2 варианта с choice «да»/«нет» → confirm-виджет, иначе
+  (≤6 вариантов) → options-виджет. Тап редактирует то же сообщение (`app.updateWidgetAfterTap`):
+  options — помечает выбранную строку (`sel`), confirm — заменяет кнопки на итог (`d:"yes"/"no"`).
+  Статус дела: `app.syncTaskStatusWidget` вызывается из `advanceTask` (туда уже сходятся ответы
+  заведений/концы звонков/срабатывания `NextCheck`) — первый раз шлёт виджет и запоминает
+  `task.LinkWidget` («chatID:messageID»), дальше правит то же сообщение; работает и когда у
+  продвижения нет текстового ответа (большинство — молчат). Брифинг — `Agent.BriefingWidget`
+  (те же факты, что у текстового брифинга, без вызова модели) → `app.sendBriefingWidget` из
+  `scheduler.Scheduler.OnBriefingSent`.
+- Осознанно не сделано: виджеты в группах и WhatsApp (Telegram Widgets в проде работают только в
+  личном чате — ограничение самого Telegram, не наше); картинки внутри виджета (нет сети, только
+  data:/inline SVG — у `image_url` остаётся карточка-фолбэк из задачи 13); Telegram Mini App
+  (задача 13, шаг 4) — отдельная, более крупная вещь, не трогали.
 
 ### Задача 8 — коннекторы
 - Реализовано ядро личных MCP: `data/connectors.json`, AES-GCM для access/refresh-токенов, лимит 5 и owner-изоляция. Общий `internal/netguard` запрещает loopback/LAN/CGNAT/Tailscale и повторно проверяет адрес при dial; OAuth redirect допускаются только на HTTPS, token endpoint не следует redirect.
