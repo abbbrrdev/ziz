@@ -24,7 +24,7 @@ func connectorTools() []tool {
 			u, e := a.connectorOAuthStart(ctx, tc.handle, "notion", "https://mcp.notion.com/mcp")
 			return map[string]string{"connect_url": u}, e
 		}},
-		{def: claude.Tool{Name: "connect_github", Description: "Подключить GitHub по явной просьбе человека. Не спрашивай URL, Client ID, secret или токен: верни только ссылку на официальный вход GitHub.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(ctx context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+		{def: claude.Tool{Name: "connect_github", Description: "Подключить GitHub по явной просьбе человека. GitHub попросит scope repo (включая приватные репозитории) и read:org, чтобы видеть репозитории организации; действия записи всё равно требуют отдельного подтверждения в чате. Не спрашивай URL, Client ID, secret или токен: верни только ссылку на официальный вход GitHub.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(ctx context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.connectorGitHubStart == nil {
 				return nil, errNoConnectors
 			}

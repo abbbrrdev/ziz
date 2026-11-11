@@ -353,7 +353,12 @@ func mustJSON(t *testing.T, v any) []byte {
 func TestMCPToolIsPrefixedAndDispatched(t *testing.T) {
 	srv := fakeMCPServer(t)
 	defer srv.Close()
-	cli, tools, err := mcp.Connect(context.Background(), "search", srv.URL, "")
+	cli := mcp.New("search", srv.URL, "")
+	cli.HTTP = srv.Client() // local httptest is intentionally blocked in production.
+	if err := cli.Initialize(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := cli.ListTools(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

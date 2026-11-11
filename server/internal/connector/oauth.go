@@ -32,32 +32,22 @@ type pendingOAuth struct {
 	Created                                                  time.Time
 }
 
-// StartPreconfigured is for providers such as GitHub Remote MCP that do not
-// support dynamic client registration. Endpoints are still discovered from
-// the MCP authorization challenge; only the registered client credentials
-// come from server configuration.
+const (
+	githubAuthorizeEndpoint = "https://github.com/login/oauth/authorize"
+	githubTokenEndpointURL  = "https://github.com/login/oauth/access_token"
+	// repo is required by GitHub Remote MCP for private repositories. read:org
+	// lets it resolve organization repositories without granting org writes.
+	githubScope = "repo read:org"
+)
+
+// StartPreconfigured starts GitHub's documented OAuth App flow. These
+// endpoints must not be discovered from an MCP server: a discovered token URL
+// could otherwise receive this server's configured client secret.
 func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, clientID, clientSecret string) (string, error) {
 	if clientID == "" || clientSecret == "" {
 		return "", errors.New("GitHub OAuth is not configured on the server")
 	}
 	if err := SafeURL(ctx, resource); err != nil {
-		return "", err
-	}
-	protected, err := o.protectedMeta(ctx, resource)
-	if err != nil {
-		return "", err
-	}
-	if len(protected.AuthorizationServers) == 0 {
-		return "", errors.New("MCP server did not publish an authorization server")
-	}
-	meta, err := o.authorizationMeta(ctx, protected.AuthorizationServers[0])
-	if err != nil {
-		return "", err
-	}
-	if meta.AuthorizationEndpoint == "" || meta.TokenEndpoint == "" {
-		return "", errors.New("authorization server metadata is incomplete")
-	}
-	if err := validateOAuthEndpoints(ctx, meta); err != nil {
 		return "", err
 	}
 	verifier, err := randText(32)
@@ -69,11 +59,11 @@ func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, c
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {resource}}
+	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "scope": {githubScope}}
 	o.mu.Lock()
-	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: meta.TokenEndpoint, Created: time.Now()}
+	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: githubTokenEndpointURL, Created: time.Now()}
 	o.mu.Unlock()
-	return meta.AuthorizationEndpoint + "?" + q.Encode(), nil
+	return githubAuthorizeEndpoint + "?" + q.Encode(), nil
 }
 
 type OAuth struct {
@@ -249,11 +239,18 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 		return Connector{}, e
 	}
 	defer res.Body.Close()
-	var token struct {
-		AccessToken string `json:"access_token"`
+	if res.StatusCode == http.StatusNotFound && p.ClientSecret != "" {
+		return Connector{}, errors.New("GitHub OAuth вернул 404: Client ID, вероятно, от GitHub App; создай OAuth App и проверь Client ID")
 	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return Connector{}, fmt.Errorf("oauth token endpoint: HTTP %d", res.StatusCode)
+	}
+	var token oauthToken
 	if e = json.NewDecoder(res.Body).Decode(&token); e != nil {
 		return Connector{}, e
+	}
+	if token.Error != "" {
+		return Connector{}, oauthTokenError(token.Error, o.PublicURL("/oauth/github/callback"), p.ClientSecret != "")
 	}
 	if token.AccessToken == "" {
 		return Connector{}, errors.New("oauth token response has no access_token")
@@ -333,7 +330,26 @@ func validateOAuthEndpoints(ctx context.Context, meta oauthMeta) error {
 
 func githubTokenEndpoint(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.Path == "/login/oauth/access_token" && u.RawQuery == "" && u.Fragment == ""
+	return err == nil && u.String() == githubTokenEndpointURL
+}
+
+type oauthToken struct {
+	AccessToken string `json:"access_token"`
+	Error       string `json:"error"`
+}
+
+func oauthTokenError(code, redirectURL string, github bool) error {
+	if github {
+		switch code {
+		case "incorrect_client_credentials":
+			return errors.New("GitHub отклонил Client ID или secret: проверь OAuth App")
+		case "redirect_uri_mismatch":
+			return fmt.Errorf("GitHub OAuth callback не совпадает: в OAuth App укажи %s", redirectURL)
+		case "bad_verification_code":
+			return errors.New("GitHub OAuth code уже использован или истёк; начни подключение заново")
+		}
+	}
+	return fmt.Errorf("oauth token error: %s", code)
 }
 func randText(n int) (string, error) {
 	b := make([]byte, n)
