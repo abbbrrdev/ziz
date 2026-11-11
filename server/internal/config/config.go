@@ -121,6 +121,12 @@ type Config struct {
 	GitHubOAuthClientSecret string            // ZIZ_GITHUB_OAUTH_CLIENT_SECRET
 	OperatorChat            string            // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
 	Operators               map[string]string // ZIZ_OPERATORS: tg:<id>=display name pairs allowed to operate
+
+	// Group chats are opt-in. In test mode only the explicit allow-list is
+	// served; all other groups get one short notice and Ziz leaves them.
+	Groups      string          // ZIZ_GROUPS: off | test | live
+	GroupAllow  map[string]bool // ZIZ_GROUP_ALLOW: tgg:/wag:/img: handles
+	GroupMaxDay int             // ZIZ_GROUP_MAX_DAY, replies per group per local day
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -338,6 +344,21 @@ func Load(envFile string) (*Config, error) {
 			c.Operators[handle] = strings.TrimSpace(name)
 		}
 	}
+	c.Groups = strings.ToLower(get("ZIZ_GROUPS", "off"))
+	switch c.Groups {
+	case "off", "test", "live":
+	default:
+		return nil, fmt.Errorf("ZIZ_GROUPS must be off, test or live")
+	}
+	c.GroupAllow = map[string]bool{}
+	for h := range strings.SplitSeq(get("ZIZ_GROUP_ALLOW", ""), ",") {
+		if h = NormalizeHandle(h); h != "" {
+			c.GroupAllow[h] = true
+		}
+	}
+	if c.GroupMaxDay, err = strconv.Atoi(get("ZIZ_GROUP_MAX_DAY", "100")); err != nil || c.GroupMaxDay < 1 {
+		return nil, errors.New("ZIZ_GROUP_MAX_DAY: укажи целое число не меньше 1")
+	}
 
 	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {
 		entry = strings.TrimSpace(entry)
@@ -453,7 +474,7 @@ func (c *Config) Allowed(identities ...string) bool {
 //	"wa:7701…@s.whatsapp.net"            → unchanged   (WhatsApp chat)
 func NormalizeHandle(h string) string {
 	h = strings.TrimSpace(h)
-	if h == "" || strings.HasPrefix(h, "tg:") || strings.HasPrefix(h, "wa:") {
+	if h == "" || strings.HasPrefix(h, "tg:") || strings.HasPrefix(h, "wa:") || strings.HasPrefix(h, "tgg:") || strings.HasPrefix(h, "wag:") || strings.HasPrefix(h, "img:") {
 		return h
 	}
 	if strings.Contains(h, "@") {

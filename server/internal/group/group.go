@@ -1,0 +1,284 @@
+// Package group contains the channel-neutral representation and durable state
+// of a Ziz group conversation.  It deliberately knows nothing about a
+// messenger SDK or the agent, so every channel can use the same privacy and
+// poll rules.
+package group
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Author identifies the individual who wrote a group message. ID is always
+// their private-channel handle (tg:…, wa:…, phone number or email), not a
+// display name.
+type Author struct {
+	ID, Name string
+}
+
+// Message is the normalized form received from any group-capable channel.
+// GroupID is the durable group handle (tgg:, wag: or img:).
+type Message struct {
+	Channel, GroupID string
+	Author           Author
+	Text             string
+	AddressedToZiz   bool
+	ReplyToZiz       bool
+	QuotedText       string
+	// ReplyTo is a channel-native message reference. It is opaque to the core
+	// and is passed back to GroupChannel.Reply unchanged.
+	ReplyTo string
+}
+
+// Capabilities says which optional group functions a messenger offers.
+type Capabilities struct {
+	NativePolls bool
+	Mentions    bool
+	Replies     bool
+}
+
+// Channel is the small adapter every messenger supplies to the group core.
+// Direct messages must be sent to Author.ID, never to a display name.
+type Channel interface {
+	Reply(context.Context, Message, string, string) error
+	DirectMessage(context.Context, Author, string) error
+	CreatePoll(context.Context, Message, string, []string, bool) (string, error)
+	ClosePoll(context.Context, Message, string) error
+	Leave(context.Context, Message) error
+	Capabilities() Capabilities
+}
+
+// Poll is persisted separately from normal chat history. For text polls,
+// Votes keeps only the last selection per author. Native channels may use
+// NativeID to map provider callbacks to this poll.
+type Poll struct {
+	ID       string           `json:"id"`
+	GroupID  string           `json:"group_id"`
+	Channel  string           `json:"channel"`
+	NativeID string           `json:"native_id,omitempty"`
+	Question string           `json:"question"`
+	Options  []string         `json:"options"`
+	Multiple bool             `json:"multiple,omitempty"`
+	Votes    map[string][]int `json:"votes,omitempty"`
+	Closed   bool             `json:"closed,omitempty"`
+	Created  time.Time        `json:"created"`
+	ClosedAt time.Time        `json:"closed_at,omitempty"`
+}
+
+// Result is safe to show in a chat: it contains totals but no voter ids.
+type Result struct {
+	PollID, Question string
+	Options          []string
+	Votes            []int
+	Voters           int
+}
+
+type disk struct {
+	Polls []Poll `json:"polls"`
+}
+
+// Store writes data/groups.json atomically. It intentionally stores neither
+// ordinary group messages nor personal profiles.
+type Store struct {
+	mu   sync.Mutex
+	path string
+	disk disk
+}
+
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{path: filepath.Join(dir, "groups.json")}
+	b, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &s.disk); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	}
+	return s, nil
+}
+
+func (s *Store) saveLocked() error {
+	b, err := json.MarshalIndent(s.disk, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("p%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+// Create adds a poll. NativeID is optional and may be filled after the
+// channel creates its poll; a text poll simply uses its own ID.
+func (s *Store) Create(groupID, channel, nativeID, question string, options []string, multiple bool, now time.Time) (Poll, error) {
+	question = strings.TrimSpace(question)
+	if question == "" || len(options) < 2 || len(options) > 10 {
+		return Poll{}, errors.New("опросу нужны вопрос и от 2 до 10 вариантов")
+	}
+	clean := make([]string, 0, len(options))
+	for _, option := range options {
+		option = strings.TrimSpace(option)
+		if option == "" || slices.Contains(clean, option) {
+			return Poll{}, errors.New("варианты опроса должны быть непустыми и разными")
+		}
+		clean = append(clean, option)
+	}
+	p := Poll{ID: newID(), GroupID: groupID, Channel: channel, NativeID: nativeID, Question: question, Options: clean, Multiple: multiple, Votes: map[string][]int{}, Created: now}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disk.Polls = append(s.disk.Polls, p)
+	return p, s.saveLocked()
+}
+
+func (s *Store) Get(id string) (Poll, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.disk.Polls {
+		if p.ID == id {
+			return clonePoll(p), true
+		}
+	}
+	return Poll{}, false
+}
+
+// FindNative finds an active poll by a provider identifier.
+func (s *Store) FindNative(channel, nativeID string) (Poll, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.disk.Polls {
+		if p.Channel == channel && p.NativeID == nativeID && !p.Closed {
+			return clonePoll(p), true
+		}
+	}
+	return Poll{}, false
+}
+
+func (s *Store) Active(groupID string) (Poll, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.disk.Polls) - 1; i >= 0; i-- {
+		p := s.disk.Polls[i]
+		if p.GroupID == groupID && !p.Closed {
+			return clonePoll(p), true
+		}
+	}
+	return Poll{}, false
+}
+
+// Vote replaces one person's previous selection, which is exactly the text
+// poll rule. indices are zero-based and must refer to known options.
+func (s *Store) Vote(id, author string, indices []int) (Poll, error) {
+	if strings.TrimSpace(author) == "" || len(indices) == 0 {
+		return Poll{}, errors.New("непонятен голос")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.disk.Polls {
+		p := &s.disk.Polls[i]
+		if p.ID != id {
+			continue
+		}
+		if p.Closed {
+			return Poll{}, errors.New("опрос уже закрыт")
+		}
+		if !p.Multiple && len(indices) != 1 {
+			return Poll{}, errors.New("в этом опросе можно выбрать один вариант")
+		}
+		seen := map[int]bool{}
+		for _, n := range indices {
+			if n < 0 || n >= len(p.Options) || seen[n] {
+				return Poll{}, errors.New("такого варианта нет")
+			}
+			seen[n] = true
+		}
+		if p.Votes == nil {
+			p.Votes = map[string][]int{}
+		}
+		p.Votes[author] = slices.Clone(indices)
+		if err := s.saveLocked(); err != nil {
+			return Poll{}, err
+		}
+		return clonePoll(*p), nil
+	}
+	return Poll{}, errors.New("опрос не найден")
+}
+
+func (s *Store) Close(id string, now time.Time) (Poll, Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.disk.Polls {
+		p := &s.disk.Polls[i]
+		if p.ID != id {
+			continue
+		}
+		if !p.Closed {
+			p.Closed, p.ClosedAt = true, now
+			if err := s.saveLocked(); err != nil {
+				return Poll{}, Result{}, err
+			}
+		}
+		return clonePoll(*p), pollResult(*p), nil
+	}
+	return Poll{}, Result{}, errors.New("опрос не найден")
+}
+
+func pollResult(p Poll) Result {
+	r := Result{PollID: p.ID, Question: p.Question, Options: slices.Clone(p.Options), Votes: make([]int, len(p.Options)), Voters: len(p.Votes)}
+	for _, selections := range p.Votes {
+		for _, n := range selections {
+			if n >= 0 && n < len(r.Votes) {
+				r.Votes[n]++
+			}
+		}
+	}
+	return r
+}
+
+func clonePoll(p Poll) Poll {
+	p.Options = slices.Clone(p.Options)
+	p.Votes = make(map[string][]int, len(p.Votes))
+	for k, v := range p.Votes {
+		p.Votes[k] = slices.Clone(v)
+	}
+	return p
+}
+
+// ParseTextVote recognizes either "2" or "Ziz, 2". The returned option is
+// zero based. It deliberately accepts no surrounding prose, so ordinary group
+// messages cannot accidentally become votes.
+func ParseTextVote(text string, optionCount int) (int, bool) {
+	text = strings.TrimSpace(strings.ToLower(text))
+	for _, prefix := range []string{"ziz,", "ziz:", "зиз,", "зиз:"} {
+		text = strings.TrimSpace(strings.TrimPrefix(text, prefix))
+	}
+	if len(text) != 1 || text[0] < '1' || text[0] > '9' {
+		return 0, false
+	}
+	n := int(text[0] - '1')
+	return n, n < optionCount
+}

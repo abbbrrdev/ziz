@@ -60,10 +60,14 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 			return nil, err
 		}
 	}
-	if p.Confirmed && (!explicitYes(tc.userText) || !a.browser.Confirm(tc.handle, linkID)) {
+	owner := tc.handle
+	if tc.group != nil {
+		owner = tc.author.ID
+	}
+	if p.Confirmed && (!explicitYes(tc.userText) || !a.browser.Confirm(owner, linkID)) {
 		return nil, errors.New("не вижу ожидающего действия для подтверждения; спроси человека ещё раз")
 	}
-	id, err := a.browser.StartAt(ctx, tc.handle, linkID, p.Instruction, p.Site, p.Confirmed)
+	id, err := a.browser.StartAt(ctx, owner, linkID, p.Instruction, p.Site, p.Confirmed)
 	if err != nil {
 		var active interface{ ExistingSessionID() string }
 		if errors.As(err, &active) && active.ExistingSessionID() != "" {

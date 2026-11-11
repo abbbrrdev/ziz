@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/rates"
@@ -24,6 +25,52 @@ import (
 type scriptedLLM struct {
 	resps []*claude.Response
 	reqs  []claude.Request
+}
+
+func TestHandleGroupOnlyExposesSafeToolsAndKeepsPrivateHistoryOut(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Смотрю варианты"}}}}}
+	a, st := newTestAgent(t, llm)
+	if err := st.Remember("tg:42", "личный факт"); err != nil {
+		t.Fatal(err)
+	}
+	message := group.Message{Channel: "telegram", GroupID: "tgg:-1001", Author: group.Author{ID: "tg:42", Name: "Аня"}, Text: "куда пойдём?", AddressedToZiz: true}
+	if _, err := a.HandleGroup(context.Background(), message); err != nil {
+		t.Fatal(err)
+	}
+	request := llm.reqs[0]
+	for _, tool := range request.Tools {
+		if tool.Name == "remember" || tool.Name == "email_search" || tool.Name == "computer_task" {
+			t.Fatalf("private tool %q exposed in group", tool.Name)
+		}
+	}
+	if !strings.Contains(request.System[0].Text, "Аня") || strings.Contains(request.System[0].Text, "личный факт") {
+		t.Fatalf("unsafe group prompt: %s", request.System[0].Text)
+	}
+	if got := st.User("tgg:-1001", 0).History; len(got) != 2 {
+		t.Fatalf("group history = %#v", got)
+	}
+	if got := st.User("tg:42", 0).History; len(got) != 0 {
+		t.Fatalf("author history was touched: %#v", got)
+	}
+}
+
+func TestGroupRejectsPersonalToolEvenIfModelCallsIt(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "x", Name: "remember", Input: json.RawMessage(`{"fact":"secret"}`)}}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Напиши мне в личку"}}},
+	}}
+	a, st := newTestAgent(t, llm)
+	_, err := a.HandleGroup(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:1", Name: "Аня"}, Text: "запомни", AddressedToZiz: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := llm.reqs[1].Messages[len(llm.reqs[1].Messages)-1].Content[0]
+	if !result.IsError || !strings.Contains(result.Content, "личный") {
+		t.Fatalf("result = %#v", result)
+	}
+	if facts := st.User("tgg:1", 0).Facts; len(facts) != 0 {
+		t.Fatalf("facts = %#v", facts)
+	}
 }
 
 func (s *scriptedLLM) Create(_ context.Context, r claude.Request) (*claude.Response, error) {

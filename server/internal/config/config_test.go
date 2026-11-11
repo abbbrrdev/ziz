@@ -10,6 +10,9 @@ func TestNormalizeHandle(t *testing.T) {
 		" Ziz.Bot@iCloud.com": "ziz.bot@icloud.com",
 		"@Rauan":              "@rauan",
 		"tg:123456":           "tg:123456",
+		"tgg:-100123":         "tgg:-100123",
+		"wag:123@g.us":        "wag:123@g.us",
+		"img:chat-guid":       "img:chat-guid",
 		"":                    "",
 	} {
 		if got := NormalizeHandle(in); got != want {
@@ -127,5 +130,23 @@ func TestLoadOperatorDisplayNames(t *testing.T) {
 	}
 	if c.Operators["tg:123"] != "Аня" || c.Operators["tg:456"] != "Рауан" || c.Operators["tg:789"] != "" {
 		t.Fatalf("operators = %#v", c.Operators)
+	}
+}
+
+func TestLoadGroupSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_GROUPS", "test")
+	t.Setenv("ZIZ_GROUP_ALLOW", "tgg:-100123,wag:123@g.us")
+	t.Setenv("ZIZ_GROUP_MAX_DAY", "7")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Groups != "test" || !c.GroupAllow["tgg:-100123"] || !c.GroupAllow["wag:123@g.us"] || c.GroupMaxDay != 7 {
+		t.Fatalf("group config = %#v", c)
+	}
+	t.Setenv("ZIZ_GROUPS", "sometimes")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid group mode accepted")
 	}
 }

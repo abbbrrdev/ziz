@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/task"
 )
@@ -24,7 +25,11 @@ const (
 
 // toolCtx is what a tool call knows about the conversation.
 type toolCtx struct {
-	handle     string
+	handle string
+	// author is set only in a group: it owns confirmations and direct
+	// handoffs, while handle remains the durable group conversation id.
+	author     group.Author
+	group      *group.Message
 	city       int
 	now        time.Time
 	userText   string

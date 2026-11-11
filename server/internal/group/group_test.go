@@ -1,0 +1,41 @@
+package group
+
+import (
+	"testing"
+	"time"
+)
+
+func TestTextPollKeepsOnlyLastVote(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Create("img:team", "imessage", "", "Куда?", []string{"Кино", "Ужин"}, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Vote(p.ID, "+7701", []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Vote(p.ID, "+7701", []int{1}); err != nil {
+		t.Fatal(err)
+	}
+	_, result, err := s.Close(p.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Voters != 1 || result.Votes[0] != 0 || result.Votes[1] != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestParseTextVote(t *testing.T) {
+	for _, text := range []string{"2", "Ziz, 2", "Зиз: 2"} {
+		if n, ok := ParseTextVote(text, 3); !ok || n != 1 {
+			t.Fatalf("%q = %d, %v", text, n, ok)
+		}
+	}
+	if _, ok := ParseTextVote("завтра в 2", 3); ok {
+		t.Fatal("ordinary text became vote")
+	}
+}

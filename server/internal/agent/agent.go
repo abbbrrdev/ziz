@@ -17,6 +17,7 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
@@ -90,6 +91,7 @@ type Agent struct {
 	connectorPending     map[string]pendingConnectorAction
 	connectorCacheMu     sync.Mutex
 	connectorCache       map[string]cachedConnectorSession
+	groups               GroupActions
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -169,10 +171,20 @@ func (a *Agent) SetConnectorRefresh(f func(context.Context, connector.Connector,
 	a.connectorRefresh = f
 }
 
+// GroupActions is supplied by app. It keeps messenger-specific polls and
+// direct messages outside the agent while allowing the group tools to remain
+// identical for Telegram, WhatsApp and iMessage.
+type GroupActions interface {
+	CreatePoll(context.Context, group.Message, string, []string, bool) (group.Poll, error)
+	ClosePoll(context.Context, group.Message, string) (group.Result, error)
+}
+
+func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), browserTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), browserTools(), groupTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -181,6 +193,44 @@ func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
 	return a
+}
+
+// HandleGroup processes a message addressed to Ziz in a group. The group
+// handle, never the author's private handle, owns history, tasks and
+// reminders. The author remains in toolCtx only to protect confirmations and
+// payment/live-view handoffs.
+func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]string, error) {
+	if message.GroupID == "" || message.Author.ID == "" {
+		return nil, errors.New("group and author are required")
+	}
+	now := a.now().In(a.loc)
+	ctx = claude.WithTurn(ctx)
+	u := a.store.User(message.GroupID, 0)
+	tc := toolCtx{handle: message.GroupID, author: message.Author, group: &message, city: a.defaultCity, now: now, userText: message.Text}
+	known, cityKnown := kino.CityByID(u.City)
+	if cityKnown {
+		tc.city = known.ID
+	}
+	def, _ := kino.CityByID(a.defaultCity)
+	msgs := historyMessages(u.History)
+	msgs = append(msgs, claude.UserText(message.Author.Name+": "+message.Text))
+	system := []claude.Block{{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}}}
+	reply, err := a.runConversation(ctx, tc, system, msgs)
+	if err != nil {
+		return nil, err
+	}
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		reply = "👍"
+	}
+	if err := a.store.AppendHistory(message.GroupID,
+		store.Turn{Role: "user", Text: message.Author.Name + ": " + message.Text, At: now},
+		store.Turn{Role: "assistant", Text: reply, At: a.now()},
+	); err != nil {
+		a.log.Warn("save group history", "err", err)
+	}
+	a.log.Info("group answered", "group", message.GroupID, "author", message.Author.ID)
+	return SplitBubbles(reply), nil
 }
 
 // Handle processes one message from `handle` and returns the replies to send
@@ -246,7 +296,11 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		if step == maxSteps {
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
 		}
-		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: a.toolDefs})
+		defs := a.toolDefs
+		if tc.group != nil {
+			defs = groupToolDefs(a.toolDefs)
+		}
+		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: defs})
 		if err != nil {
 			return "", err
 		}
@@ -446,6 +500,10 @@ func (a *Agent) JudgeEmail(ctx context.Context, from, subject, snippet string) (
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {
 	res := claude.Block{Type: "tool_result", ToolUseID: call.ID}
+	if tc.group != nil && !groupToolAllowed(call.Name) {
+		res.Content, res.IsError = "этот инструмент личный и недоступен в группе; попроси автора написать Ziz в личку", true
+		return res
+	}
 	if tc.automation && externalAutomationTool(call.Name) {
 		res.Content, res.IsError = "автоматизация не может выполнять внешнее действие без нового явного подтверждения человека; предложи его в ответе", true
 		return res
