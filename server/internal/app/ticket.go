@@ -159,20 +159,23 @@ func (a *app) routeTicketOwner(ctx context.Context, r router, handle, text strin
 	if a.tickets == nil {
 		return false
 	}
-	t, ok := a.tickets.OpenFor(handle)
-	if !ok {
-		return false
-	}
 	if strings.HasPrefix(text, "/rate ") {
 		p := strings.Fields(text)
-		if len(p) == 3 && p[1] == t.ID {
+		if len(p) == 3 {
 			var n int
 			if _, e := fmt.Sscanf(p[2], "%d", &n); e == nil {
-				_, _ = a.tickets.Rate(handle, t.ID, n)
+				if _, e := a.tickets.Rate(handle, p[1], n); e != nil {
+					_ = r.Send(ctx, handle, "Не удалось сохранить оценку: "+e.Error())
+					return true
+				}
 				_ = r.Send(ctx, handle, "Спасибо за оценку!")
 				return true
 			}
 		}
+	}
+	t, ok := a.tickets.OpenFor(handle)
+	if !ok {
+		return false
 	}
 	if t.Operator == "" {
 		return false
