@@ -324,8 +324,15 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 	}
 }
 
+// briefingSection is one card block ("🌤 Погода", "💱 Курсы", …); see Briefing.
+type briefingSection struct {
+	header string
+	facts  []string
+}
+
 // Briefing composes the morning briefing for handle: weather, air quality,
-// exchange rates and today's reminders, written by the model in Ziz's voice.
+// exchange rates and today's reminders, written by the model in Ziz's voice
+// as a card with one labeled section per kind of fact that has data.
 // The scheduler calls this once a day at the person's chosen time.
 func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 	now := a.now().In(a.loc)
@@ -335,50 +342,71 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 		city, _ = kino.CityByID(a.defaultCity)
 	}
 
-	var facts []string
-	fc, fcErr := a.weather.Forecast(ctx, city.Lat, city.Lon)
-	if fcErr == nil {
-		facts = append(facts, fmt.Sprintf("Погода в %s сегодня: от %.0f до %.0f°C, осадки %.1f мм, ветер до %.0f км/ч.",
+	// Grouped by card section (see docs/tasks/13-rich-messages.md step 3) so
+	// the model can head each one with its emoji label and skip empty ones;
+	// render.Telegram/WhatsApp then turn the bold headers into a real card.
+	var sections []briefingSection
+	add := func(header string, facts ...string) {
+		if facts = slices.DeleteFunc(facts, func(s string) bool { return s == "" }); len(facts) > 0 {
+			sections = append(sections, briefingSection{header, facts})
+		}
+	}
+
+	var weather []string
+	if fc, err := a.weather.Forecast(ctx, city.Lat, city.Lon); err == nil {
+		weather = append(weather, fmt.Sprintf("В %s сегодня от %.0f до %.0f°C, осадки %.1f мм, ветер до %.0f км/ч.",
 			city.Name, fc.TempMinC, fc.TempMaxC, fc.PrecipMM, fc.WindMaxKMH))
 	} else {
-		a.log.Warn("briefing: weather", "handle", handle, "err", fcErr)
+		a.log.Warn("briefing: weather", "handle", handle, "err", err)
 	}
-	aq, aqErr := a.weather.AirQuality(ctx, city.Lat, city.Lon)
-	if aqErr == nil {
-		facts = append(facts, fmt.Sprintf("Воздух: PM2.5 %.0f, европейский индекс качества воздуха (EAQI) %d.", aq.PM25, aq.EuropeanAQI))
+	if aq, err := a.weather.AirQuality(ctx, city.Lat, city.Lon); err == nil {
+		weather = append(weather, fmt.Sprintf("Воздух: PM2.5 %.0f, европейский индекс качества воздуха (EAQI) %d.", aq.PM25, aq.EuropeanAQI))
 	} else {
-		a.log.Warn("briefing: air quality", "handle", handle, "err", aqErr)
+		a.log.Warn("briefing: air quality", "handle", handle, "err", err)
 	}
+	add("🌤 Погода", weather...)
+
+	var rates []string
 	if rs, err := a.rates.Rates(ctx); err == nil {
 		for _, code := range []string{"USD", "EUR", "RUB"} {
 			if r, ok := rs[code]; ok {
-				facts = append(facts, fmt.Sprintf("%s: %.2f тенге (изменение за день %+.2f).", code, r.KZT, r.Change))
+				rates = append(rates, fmt.Sprintf("%s: %.2f тенге (изменение за день %+.2f).", code, r.KZT, r.Change))
 			}
 		}
 	} else {
 		a.log.Warn("briefing: rates", "handle", handle, "err", err)
 	}
-	var todays []string
+	add("💱 Курсы", rates...)
+
+	var today []string
 	for _, r := range a.store.PendingReminders(handle) {
 		if at := r.At.In(a.loc); at.Format(time.DateOnly) == now.Format(time.DateOnly) {
-			todays = append(todays, at.Format("15:04")+" — "+r.Text)
+			today = append(today, at.Format("15:04")+" — "+r.Text)
 		}
 	}
-	if len(todays) > 0 {
-		facts = append(facts, "Напоминания на сегодня:\n"+strings.Join(todays, "\n"))
-	}
-	if a.google != nil && a.mail != nil && a.google.Connected(handle) {
-		facts = append(facts, a.mailBriefingFacts(ctx, handle)...)
-	}
 	if a.calendar != nil {
-		facts = append(facts, a.calendarBriefingFacts(ctx, handle, now)...)
+		today = append(today, a.calendarBriefingFacts(ctx, handle, now)...)
 	}
-	if len(facts) == 0 {
+	add("📅 Сегодня", today...)
+
+	var mailFacts []string
+	if a.google != nil && a.mail != nil && a.google.Connected(handle) {
+		mailFacts = a.mailBriefingFacts(ctx, handle)
+	}
+	add("✉️ Почта", mailFacts...)
+
+	if len(sections) == 0 {
 		return "", errors.New("briefing: no data available (weather, rates and reminders all failed)")
 	}
 
-	prompt := "Собери короткий утренний брифинг (2–4 строки, без markdown, в своём стиле, не перечисляй всё подряд как список) " +
-		"из этих фактов. Факты:\n" + strings.Join(facts, "\n")
+	var facts strings.Builder
+	for _, s := range sections {
+		fmt.Fprintf(&facts, "%s:\n%s\n\n", s.header, strings.Join(s.facts, "\n"))
+	}
+	prompt := "Собери утренний брифинг карточкой на " + now.Format("2006-01-02") + ": сначала жирным заголовок с сегодняшней датой " +
+		"(словами, по-русски), потом для каждого раздела ниже, у которого есть факты, — жирным его заголовок ровно как написан " +
+		"(эмодзи и всё), и под ним 1–2 коротких строки своими словами по его фактам. Разделы без фактов не упоминай и не выдумывай. " +
+		"Факты:\n" + facts.String()
 	resp, err := a.llm.Create(ctx, claude.Request{
 		MaxTokens: 300,
 		System:    []claude.Block{{Type: "text", Text: persona}},

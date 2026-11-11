@@ -316,7 +316,7 @@ func TestBriefingComposesFromFactsAndTodaysReminders(t *testing.T) {
 	}
 
 	prompt := llm.reqs[0].Messages[0].Content[0].Text
-	for _, want := range []string{"Астана", "PM2.5", "USD", "EUR", "RUB", "Напоминания на сегодня"} {
+	for _, want := range []string{"Астана", "PM2.5", "USD", "EUR", "RUB", "🌤 Погода", "💱 Курсы", "📅 Сегодня", "в 10 у тебя пара"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
