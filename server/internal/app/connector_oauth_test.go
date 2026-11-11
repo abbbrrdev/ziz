@@ -35,7 +35,7 @@ func TestConnectorOAuthStartBindsBrowserSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := readAll(t, page)
-	if page.StatusCode != http.StatusOK || !strings.Contains(body, "tg:••••") || strings.Contains(body, "tg:123456") || len(page.Cookies()) != 0 {
+	if page.StatusCode != http.StatusOK || !strings.Contains(body, "tg:••••") || !strings.Contains(body, "scope <code>repo</code>") || !strings.Contains(body, "OAuth App") || strings.Contains(body, "tg:123456") || len(page.Cookies()) != 0 {
 		t.Fatalf("start page status=%d body=%q cookies=%v", page.StatusCode, body, page.Cookies())
 	}
 	_ = page.Body.Close()

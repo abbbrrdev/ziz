@@ -101,7 +101,11 @@ func (a *app) handleConnectorOAuthStart(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if r.Method == http.MethodGet {
-		web.WriteHTML(w, http.StatusOK, "Подтвердить подключение", `<p>Подключаем сервис <strong>`+html.EscapeString(name)+`</strong> для аккаунта `+html.EscapeString(maskedOwner(owner))+`.</p><form method="post"><button>Продолжить к входу</button></form><p>Продолжая, ты откроешь официальный вход сервиса.</p>`)
+		note := "<p>Продолжая, ты откроешь официальный вход сервиса.</p>"
+		if provider == "github" {
+			note = "<p>GitHub запросит scope <code>repo</code> для приватных репозиториев и <code>read:org</code> для списка репозиториев организации. Если GitHub покажет 404, проверь Client ID: нужен OAuth App, не GitHub App.</p>"
+		}
+		web.WriteHTML(w, http.StatusOK, "Подтвердить подключение", `<p>Подключаем сервис <strong>`+html.EscapeString(name)+`</strong> для аккаунта `+html.EscapeString(maskedOwner(owner))+`.</p><form method="post"><button>Продолжить к входу</button></form>`+note)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
