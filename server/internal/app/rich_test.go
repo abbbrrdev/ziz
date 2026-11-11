@@ -183,6 +183,72 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 	}
 }
 
+// TestHandleTelegramWidgetQuery checks the task-14 glue: ResolveWidget rejects
+// a widget_query that isn't bound to that exact message (always still
+// answering within the fake 15s window), and a correctly bound one feeds the
+// agent the resolved choice, exactly like a button press would.
+func TestHandleTelegramWidgetQuery(t *testing.T) {
+	var answers []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/answerWidgetQuery") {
+			var body map[string]any
+			_ = jsonDecode(r, &body)
+			answers = append(answers, body)
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, acts, err := actions.CreateBatch("tg:42", "", "", []string{"Да", "Нет"}, []string{"да", "нет"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := actions.BindWidget(batch.ID, 42, 55); err != nil {
+		t.Fatal(err)
+	}
+
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	llm := &stubLLM{text: "ок, бронирую"}
+	st := st2(t)
+	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
+	a := &app{cfg: &config.Config{AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	r := router{tg: tg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+
+	// Wrong message id — the widget_query must be rejected without reaching the agent.
+	wrong := telegram.Message{ChatID: 42, WidgetQueryID: "wq-wrong", WidgetData: acts[0].ID, WidgetMessageID: 999}
+	a.handleTelegramWidgetQuery(ctx, d, r, wrong)
+	if len(llm.reqs) != 0 {
+		t.Fatal("wrong message id must not reach the model")
+	}
+	if len(answers) != 1 || answers[0]["data"] != "forbidden" {
+		t.Fatalf("answers = %v", answers)
+	}
+
+	right := telegram.Message{ChatID: 42, WidgetQueryID: "wq-right", WidgetData: acts[0].ID, WidgetMessageID: 55}
+	a.handleTelegramWidgetQuery(ctx, d, r, right)
+	deadline := time.Now().Add(3 * time.Second)
+	for len(llm.reqs) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(answers) != 2 || answers[1]["data"] != "ok" {
+		t.Fatalf("answers = %v", answers)
+	}
+	if prompt := llm.lastPrompt(); prompt != "да" {
+		t.Fatalf("prompt = %q, want the resolved choice", prompt)
+	}
+}
+
 func st2(t *testing.T) *store.Store {
 	t.Helper()
 	s, err := store.Open(t.TempDir())

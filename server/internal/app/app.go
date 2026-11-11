@@ -810,6 +810,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 					a.handleTelegramOption(ctx, d, r, m, id)
 					continue
 				}
+				if m.WidgetQueryID != "" {
+					a.handleTelegramWidgetQuery(ctx, d, r, m)
+					continue
+				}
 				if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
 					if m.CallbackData != "" {
 						if id, ok := strings.CutPrefix(m.CallbackData, "ticket_take:"); ok {

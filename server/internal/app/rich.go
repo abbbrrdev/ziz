@@ -184,3 +184,27 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 		})
 	}
 }
+
+// handleTelegramWidgetQuery resolves a tap inside a live Telegram Widget
+// (task 14): the widget's own JS already sent the short internal/action id
+// via TelegramWidget.request, so this is ResolveWidget's job, not ours — we
+// only answer within Telegram's 15s window and, on success, feed the agent
+// the same payload a button press or typed reply would have. Widgets are
+// production-ready only in a private chat, so there is no group branch here.
+func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r router, m telegram.Message) {
+	owner := fmt.Sprintf("tg:%d", m.ChatID)
+	act, err := a.actions.ResolveWidget(m.WidgetData, owner, m.ChatID, m.WidgetMessageID)
+	switch {
+	case errors.Is(err, action.ErrExpired):
+		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "expired")
+		return
+	case errors.Is(err, action.ErrForbidden), errors.Is(err, action.ErrNotFound):
+		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "forbidden")
+		return
+	case err != nil:
+		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "error")
+		return
+	}
+	_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "ok")
+	a.incoming(d, r, owner, act.Payload)
+}

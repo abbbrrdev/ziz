@@ -47,6 +47,11 @@ type Batch struct {
 	NativeID string    `json:"native_id,omitempty"`
 	Labels   []string  `json:"labels,omitempty"`
 	Expires  time.Time `json:"expires"`
+	// WidgetChatID/WidgetMessageID identify the Telegram Widget message this
+	// batch belongs to (task 14), so a widget_query can be rejected unless it
+	// really came from that exact message, not just a guessed/stale id.
+	WidgetChatID    int64 `json:"widget_chat_id,omitempty"`
+	WidgetMessageID int64 `json:"widget_message_id,omitempty"`
 }
 
 type disk struct {
@@ -144,6 +149,48 @@ func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
 		return Action{}, ErrExpired
 	}
 	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
+		return Action{}, ErrForbidden
+	}
+	return a, nil
+}
+
+// BindWidget records which exact Telegram message a batch's Widget was sent
+// as, so ResolveWidget can reject a widget_query that doesn't come from that
+// message (a stale or guessed action id for the right owner isn't enough).
+func (s *Store) BindWidget(batchID string, chatID, messageID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.disk.Batches[batchID]
+	if !ok {
+		return ErrNotFound
+	}
+	b.WidgetChatID, b.WidgetMessageID = chatID, messageID
+	s.disk.Batches[b.ID] = b
+	return s.saveLocked()
+}
+
+// ResolveWidget is Resolve for a Telegram Widget tap (task 14): Telegram
+// Widgets are production-ready only in a private chat, so there is no group
+// or author to check — only that id's owner matches, it hasn't expired, and
+// it was issued for exactly this chat+message (BindWidget).
+func (s *Store) ResolveWidget(id, owner string, chatID, messageID int64) (Action, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	a, ok := s.disk.Actions[id]
+	if !ok {
+		return Action{}, ErrNotFound
+	}
+	if !now.Before(a.Expires) {
+		s.pruneLocked(now)
+		_ = s.saveLocked()
+		return Action{}, ErrExpired
+	}
+	if a.Owner != owner {
+		return Action{}, ErrForbidden
+	}
+	b, ok := s.disk.Batches[a.BatchID]
+	if !ok || b.WidgetChatID != chatID || b.WidgetMessageID != messageID {
 		return Action{}, ErrForbidden
 	}
 	return a, nil
