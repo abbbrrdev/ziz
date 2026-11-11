@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:-apple-system,sans-serif;background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000);padding:14px 12px}
+.q{font-weight:600;margin-bottom:12px}
+.btns{display:flex;gap:8px}
+button{flex:1;padding:10px;border:none;border-radius:8px;font-weight:600;font-size:14px}
+.y{background:var(--tg-theme-button-color,#2678b6);color:var(--tg-theme-button-text-color,#fff)}
+.no{background:var(--tg-theme-secondary-bg-color,#eee);color:var(--tg-theme-text-color,#000)}
+.r{font-weight:600;padding-top:4px}
+</style></head><body><div id=q class=q></div><div id=b class=btns></div><div id=r class=r></div>
+<script>
+function render(){
+ var d=JSON.parse(TelegramWidget.chatData||"{}");
+ document.getElementById("q").textContent=d.q||"";
+ var b=document.getElementById("b"),r=document.getElementById("r");
+ b.innerHTML="";r.textContent="";
+ if(d.d){r.textContent=d.d=="yes"?"✅ "+(d.r||"Да"):"✖️ "+(d.r||"Нет")}
+ else{
+  var y=document.createElement("button");y.className="y";y.textContent="✅ Да";y.onclick=function(){TelegramWidget.request(d.y)};
+  var no=document.createElement("button");no.className="no";no.textContent="✖️ Нет";no.onclick=function(){TelegramWidget.request(d.n)};
+  b.appendChild(y);b.appendChild(no)
+ }
+}
+render();TelegramWidget.onEvent("chatDataChanged",render);
+</script></body></html>

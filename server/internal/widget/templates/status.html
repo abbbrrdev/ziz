@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:-apple-system,sans-serif;background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000);padding:12px}
+.h{font-weight:700;margin-bottom:8px}
+.st{display:flex;gap:8px;padding:4px 0;align-items:flex-start}
+.l{flex:1}
+.now{font-weight:600}
+.eta{color:var(--tg-theme-hint-color,#888);font-size:12px;margin-top:8px}
+</style></head><body><div id=h class=h></div><div id=l></div><div id=e class=eta></div>
+<script>
+function ic(s){return s=="done"?"✅":s=="now"?"⏳":"◻️"}
+function render(){
+ var d=JSON.parse(TelegramWidget.chatData||"{}");
+ document.getElementById("h").textContent=d.t||"";
+ var l=document.getElementById("l");l.innerHTML="";
+ (d.st||[]).forEach(function(s){
+  var row=document.createElement("div");row.className="st";
+  var i=document.createElement("div");i.textContent=ic(s.s);row.appendChild(i);
+  var t=document.createElement("div");t.className="l"+(s.s=="now"?" now":"");t.textContent=s.l;row.appendChild(t);
+  l.appendChild(row)
+ });
+ document.getElementById("e").textContent=d.eta||""
+}
+render();TelegramWidget.onEvent("chatDataChanged",render);
+</script></body></html>

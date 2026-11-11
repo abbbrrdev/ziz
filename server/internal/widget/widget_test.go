@@ -1,0 +1,91 @@
+package widget
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEveryTemplateFitsTelegramSizeLimits(t *testing.T) {
+	for _, kind := range []Kind{Options, Confirm, Status, Briefing} {
+		html, err := HTML(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckHTML(html); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		// Belt-and-braces: anything that could leak network access or the
+		// disallowed input primitives is a hard failure, not just a size one.
+		for _, bad := range []string{"fetch(", "XMLHttpRequest", "WebSocket", "<input", "alert(", "http://", "https://"} {
+			if strings.Contains(html, bad) {
+				t.Fatalf("%s: template contains forbidden %q", kind, bad)
+			}
+		}
+	}
+}
+
+func TestHTMLRejectsUnknownKind(t *testing.T) {
+	if _, err := HTML(Kind("nope")); err == nil {
+		t.Fatal("unknown kind must error")
+	}
+}
+
+func TestOptionsDataMarshalsUnderDataLimit(t *testing.T) {
+	d := OptionsData{Title: "Кино на вечер", Items: []OptionsDataItem{
+		{Title: "Дюна", Subtitle: "19:30 · Chaplin", Price: "2 500 ₸", URL: "https://kino.kz/x", ID: "a1"},
+		{Title: "Аватар", Subtitle: "21:00 · Kinopark", Price: "3 000 ₸", ID: "a2"},
+	}, Note: "выбери один"}
+	js, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(js) > MaxDataBytes {
+		t.Fatalf("chat_data is %d bytes, over the limit", len(js))
+	}
+	if !strings.Contains(js, `"i":"a1"`) {
+		t.Fatalf("js = %s", js)
+	}
+}
+
+func TestOptionsDataMarshalRejectsOversizedPayload(t *testing.T) {
+	d := OptionsData{Title: strings.Repeat("т", 2000)}
+	if _, err := d.Marshal(); err == nil {
+		t.Fatal("oversized chat_data must error so the caller falls back to the button card")
+	}
+}
+
+func TestConfirmDataRoundTrip(t *testing.T) {
+	d := ConfirmData{Question: "Забронировать столик на 4, пт 20:00?", YesID: "y1", NoID: "n1"}
+	js, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js, `"y":"y1"`) || !strings.Contains(js, `"n":"n1"`) {
+		t.Fatalf("js = %s", js)
+	}
+}
+
+func TestStatusAndBriefingDataMarshal(t *testing.T) {
+	s := StatusData{Title: "Хинкальная", Steps: []StatusDataStep{{Label: "Написал ресторану", State: "done"}, {Label: "Ждём ответа", State: "now"}}}
+	if _, err := s.Marshal(); err != nil {
+		t.Fatal(err)
+	}
+	b := BriefingData{Date: "2026-11-11", Sections: []BriefingDataSection{{Header: "🌤 Погода", Lines: []string{"В Астане от -5 до 2°C"}}}}
+	if _, err := b.Marshal(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSizeStaysWithinTelegramWidgetRange(t *testing.T) {
+	for _, kind := range []Kind{Options, Confirm, Status, Briefing} {
+		for _, rows := range []int{0, 1, 6} {
+			w, h := Size(kind, rows)
+			if w < 200 || w > 600 {
+				t.Fatalf("%s rows=%d width=%d out of 200-600", kind, rows, w)
+			}
+			if h < 50 || h > 600 {
+				t.Fatalf("%s rows=%d height=%d out of 50-600", kind, rows, h)
+			}
+		}
+	}
+}

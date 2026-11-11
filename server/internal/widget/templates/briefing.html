@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:-apple-system,sans-serif;background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000);padding:12px}
+.d{font-weight:700;margin-bottom:8px}
+.h{font-weight:600;margin-top:10px}
+.l{color:var(--tg-theme-hint-color,#888);font-size:13px;white-space:pre-line}
+</style></head><body><div id=d class=d></div><div id=s></div>
+<script>
+function render(){
+ var d=JSON.parse(TelegramWidget.chatData||"{}");
+ document.getElementById("d").textContent=d.d||"";
+ var s=document.getElementById("s");s.innerHTML="";
+ (d.sec||[]).forEach(function(sec){
+  var h=document.createElement("div");h.className="h";h.textContent=sec.h;s.appendChild(h);
+  var l=document.createElement("div");l.className="l";l.textContent=(sec.l||[]).join("\n");s.appendChild(l)
+ });
+}
+render();TelegramWidget.onEvent("chatDataChanged",render);
+</script></body></html>
