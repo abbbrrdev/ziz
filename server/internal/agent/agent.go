@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rauan/ziz/internal/calendar"
@@ -83,6 +84,9 @@ type Agent struct {
 	connectorStart       func(string) (string, error)
 	connectorOAuthStart  func(context.Context, string, string, string) (string, error)
 	connectorGitHubStart func(context.Context, string) (string, error)
+	connectorOpen        connectorOpener
+	connectorPendingMu   sync.Mutex
+	connectorPending     map[string]pendingConnectorAction
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -160,7 +164,7 @@ func (a *Agent) SetConnectorGitHubStart(f func(context.Context, string) (string,
 }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
-	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now}
+	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}}
 	a.toolIndex = map[string]tool{}
 	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), browserTools()) {
 		a.toolIndex[t.def.Name] = t

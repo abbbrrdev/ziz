@@ -2,11 +2,15 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/mcp"
 	"strings"
+	"time"
 )
 
 var errNoConnectors = errors.New("подключения не настроены на сервере")
@@ -61,9 +65,23 @@ func connectorTools() []tool {
 			}
 			return map[string]string{"disconnected": p.Name}, a.connectors.Remove(tc.handle, p.Name)
 		}},
-		{def: claude.Tool{Name: "use_connector", Description: "Использовать инструмент личного подключённого сервиса. Для действий создания/удаления/отправки сначала покажи человеку, что именно будет сделано, и дождись его явного «да» в этом сообщении.", InputSchema: schema(`{"type":"object","required":["connector","tool"],"properties":{"connector":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object"}}}`)}, run: runUseConnector},
+		{def: claude.Tool{Name: "use_connector", Description: "Использовать инструмент личного подключённого сервиса. Если инструмент не помечен сервером как read-only, сначала покажи человеку название и аргументы действия. В следующем сообщении дождись его явного «да», затем повтори ТОЧНО тот же вызов.", InputSchema: schema(`{"type":"object","required":["connector","tool"],"properties":{"connector":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object"}}}`)}, run: runUseConnector},
 	}
 }
+
+const connectorConfirmationTTL = 15 * time.Minute
+
+type connectorClient interface {
+	CallTool(context.Context, string, json.RawMessage) (string, error)
+}
+
+type connectorOpener func(context.Context, connector.Connector) (connectorClient, []mcp.Tool, error)
+
+type pendingConnectorAction struct {
+	hash      [sha256.Size]byte
+	expiresAt time.Time
+}
+
 func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	var p struct {
 		Connector, Tool string
@@ -75,27 +93,42 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if a.connectors == nil {
 		return nil, errNoConnectors
 	}
-	if suspicious(p.Tool) && !connectorConfirmed(tc.userText) {
-		return nil, errors.New("сначала покажи человеку действие и дождись явного подтверждения")
-	}
 	x, e := a.connectors.Get(tc.handle, p.Connector)
 	if e != nil {
 		return nil, e
 	}
-	c, tools, e := mcp.Connect(ctx, x.Name, x.URL, x.Token)
+	c, tools, e := a.openConnector(ctx, x)
 	if e != nil {
 		return nil, e
 	}
-	found := false
+	var selected *mcp.Tool
 	for _, t := range tools {
 		if t.Name == p.Tool {
-			found = true
+			selected = &t
+			break
 		}
 	}
-	if !found {
+	if selected == nil {
 		return nil, errors.New("connector tool not found")
 	}
-	out, e := c.CallTool(ctx, p.Tool, p.Arguments)
+	args, e := canonicalConnectorArgs(p.Arguments)
+	if e != nil {
+		return nil, e
+	}
+	if !connectorToolReadOnly(*selected) {
+		hash := connectorActionHash(tc.handle, p.Connector, p.Tool, args)
+		if !a.consumeConnectorConfirmation(tc.handle, hash, tc.userText) {
+			a.rememberConnectorConfirmation(tc.handle, hash)
+			return map[string]any{
+				"confirmation_required": true,
+				"connector":             p.Connector,
+				"tool":                  p.Tool,
+				"arguments":             json.RawMessage(args),
+				"note":                  "Покажи человеку это действие и дождись явного «да» в следующем сообщении. Затем повтори без изменений connector, tool и arguments.",
+			}, nil
+		}
+	}
+	out, e := c.CallTool(ctx, p.Tool, args)
 	if e != nil {
 		return nil, e
 	}
@@ -104,16 +137,65 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	}
 	return strings.TrimSpace(out), nil
 }
-func connectorConfirmed(text string) bool {
-	text = strings.ToLower(strings.TrimSpace(text))
-	return strings.Contains(text, "да") || strings.Contains(text, "подтверж") || strings.Contains(text, "создай") || strings.Contains(text, "отправ")
+
+func (a *Agent) openConnector(ctx context.Context, x connector.Connector) (connectorClient, []mcp.Tool, error) {
+	if a.connectorOpen != nil {
+		return a.connectorOpen(ctx, x)
+	}
+	return mcp.Connect(ctx, x.Name, x.URL, x.Token)
 }
-func suspicious(s string) bool {
-	s = strings.ToLower(s)
-	for _, x := range []string{"create", "update", "delete", "send", "merge", "push"} {
-		if strings.Contains(s, x) {
+
+func connectorToolReadOnly(t mcp.Tool) bool {
+	if t.Annotations != nil {
+		return t.Annotations.ReadOnlyHint
+	}
+	name := strings.ToLower(t.Name)
+	for _, prefix := range []string{"get_", "list_", "search_", "read_", "fetch_", "query_"} {
+		if strings.HasPrefix(name, prefix) {
 			return true
 		}
 	}
 	return false
+}
+
+func canonicalConnectorArgs(raw json.RawMessage) (json.RawMessage, error) {
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, fmt.Errorf("connector arguments: %w", err)
+	}
+	if args == nil {
+		return nil, errors.New("connector arguments must be an object")
+	}
+	out, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func connectorActionHash(owner, connectorName, tool string, args json.RawMessage) [sha256.Size]byte {
+	return sha256.Sum256([]byte(owner + "\x00" + connectorName + "\x00" + tool + "\x00" + string(args)))
+}
+
+func (a *Agent) rememberConnectorConfirmation(owner string, hash [sha256.Size]byte) {
+	a.connectorPendingMu.Lock()
+	defer a.connectorPendingMu.Unlock()
+	if a.connectorPending == nil {
+		a.connectorPending = map[string]pendingConnectorAction{}
+	}
+	a.connectorPending[owner] = pendingConnectorAction{hash: hash, expiresAt: a.now().Add(connectorConfirmationTTL)}
+}
+
+func (a *Agent) consumeConnectorConfirmation(owner string, hash [sha256.Size]byte, text string) bool {
+	a.connectorPendingMu.Lock()
+	defer a.connectorPendingMu.Unlock()
+	pending, ok := a.connectorPending[owner]
+	if !ok || !a.now().Before(pending.expiresAt) || pending.hash != hash || !explicitYes(text) {
+		return false
+	}
+	delete(a.connectorPending, owner)
+	return true
 }

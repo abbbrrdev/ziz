@@ -23,9 +23,17 @@ const protocolVersion = "2025-06-18"
 // Tool is one tool a server exposes. InputSchema is a JSON Schema object —
 // the same shape claude.Tool.InputSchema expects, so it can be reused as is.
 type Tool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	InputSchema json.RawMessage  `json:"inputSchema"`
+	Annotations *ToolAnnotations `json:"annotations,omitempty"`
+}
+
+// ToolAnnotations are optional MCP hints supplied by the tool's server.
+// A present false ReadOnlyHint is deliberately different from no annotations:
+// callers must not infer that an unannotated tool is safe to run.
+type ToolAnnotations struct {
+	ReadOnlyHint bool `json:"readOnlyHint,omitempty"`
 }
 
 // Client talks to one MCP server. Create with New, then call Initialize
