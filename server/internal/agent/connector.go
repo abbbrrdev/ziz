@@ -154,6 +154,17 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		}
 	}
 	out, e := c.CallTool(ctx, p.Tool, args)
+	if e != nil && x.Auth == "oauth" && connectorUnauthorized(e) && a.connectorRefresh != nil {
+		a.forgetConnectorSession(cacheKey)
+		x, e = a.connectorRefresh(ctx, x, true)
+		if e == nil {
+			cacheKey = connectorSessionKey(x)
+			c, _, e = a.connectorSession(ctx, x, cacheKey)
+			if e == nil {
+				out, e = c.CallTool(ctx, p.Tool, args)
+			}
+		}
+	}
 	if e != nil {
 		a.forgetConnectorSession(cacheKey)
 		return nil, e

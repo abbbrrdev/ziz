@@ -19,6 +19,7 @@ import (
 
 type fakeConnectorClient struct {
 	calls []connectorToolCall
+	err   error
 }
 
 type connectorToolCall struct {
@@ -28,6 +29,11 @@ type connectorToolCall struct {
 
 func (f *fakeConnectorClient) CallTool(_ context.Context, name string, args json.RawMessage) (string, error) {
 	f.calls = append(f.calls, connectorToolCall{name: name, args: append(json.RawMessage(nil), args...)})
+	if f.err != nil {
+		err := f.err
+		f.err = nil
+		return "", err
+	}
 	return "done", nil
 }
 
@@ -89,6 +95,31 @@ func TestConnectorRefreshesAfterUnauthorizedResponse(t *testing.T) {
 	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, connectorCall("list_issues", `{}`))
 	if got.IsError || len(client.calls) != 1 || fmt.Sprint(opened) != "[old new]" || fmt.Sprint(refreshes) != "[false true]" {
 		t.Fatalf("refresh/retry = %+v; opened=%v refreshes=%v calls=%v", got, opened, refreshes, client.calls)
+	}
+}
+
+func TestConnectorRefreshesAfterUnauthorizedToolCall(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetConnectors(testConnectorStore(t, connector.Connector{
+		Owner: "tg:1", Name: "github", URL: "https://mcp.example.invalid", Auth: "oauth", Token: "old", RefreshToken: "refresh",
+	}), nil)
+	client := &fakeConnectorClient{err: errors.New("tools/call list_issues: HTTP 401")}
+	var opened []string
+	a.connectorOpen = func(_ context.Context, x connector.Connector) (connectorClient, []mcp.Tool, error) {
+		opened = append(opened, x.Token)
+		return client, []mcp.Tool{{Name: "list_issues"}}, nil
+	}
+	var refreshes []bool
+	a.SetConnectorRefresh(func(_ context.Context, x connector.Connector, force bool) (connector.Connector, error) {
+		refreshes = append(refreshes, force)
+		if force {
+			x.Token = "new"
+		}
+		return x, nil
+	})
+	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, connectorCall("list_issues", `{}`))
+	if got.IsError || len(client.calls) != 2 || fmt.Sprint(opened) != "[old new]" || fmt.Sprint(refreshes) != "[false true]" {
+		t.Fatalf("refresh/retry call = %+v; opened=%v refreshes=%v calls=%v", got, opened, refreshes, client.calls)
 	}
 }
 
