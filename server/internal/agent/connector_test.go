@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,21 +30,30 @@ func (f *fakeConnectorClient) CallTool(_ context.Context, name string, args json
 	return "done", nil
 }
 
-func testConnectorStore(t *testing.T) *connector.Store {
+func testConnectorStore(t *testing.T, rows ...connector.Connector) *connector.Store {
 	t.Helper()
 	dir := t.TempDir()
 	key := bytes.Repeat([]byte{1}, 32)
-	token, err := crypt.Encrypt(key, []byte("test-token"))
+	if len(rows) == 0 {
+		rows = []connector.Connector{{Owner: "tg:1", Name: "github", URL: "https://mcp.example.invalid", Auth: "bearer", Token: "test-token"}}
+	}
+	for i := range rows {
+		for _, token := range []*string{&rows[i].Token, &rows[i].RefreshToken} {
+			if *token == "" {
+				continue
+			}
+			encrypted, err := crypt.Encrypt(key, []byte(*token))
+			if err != nil {
+				t.Fatal(err)
+			}
+			*token = encrypted
+		}
+	}
+	b, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := json.Marshal([]connector.Connector{{
-		Owner: "tg:1", Name: "github", URL: "https://mcp.example.invalid", Auth: "bearer", Token: token,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "connectors.json"), rows, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "connectors.json"), b, 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := connector.Open(dir, key)
@@ -50,6 +61,34 @@ func testConnectorStore(t *testing.T) *connector.Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestConnectorRefreshesAfterUnauthorizedResponse(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetConnectors(testConnectorStore(t, connector.Connector{
+		Owner: "tg:1", Name: "github", URL: "https://mcp.example.invalid", Auth: "oauth", Token: "old", RefreshToken: "refresh",
+	}), nil)
+	client := &fakeConnectorClient{}
+	var opened []string
+	a.connectorOpen = func(_ context.Context, x connector.Connector) (connectorClient, []mcp.Tool, error) {
+		opened = append(opened, x.Token)
+		if x.Token == "old" {
+			return nil, nil, errors.New("initialize: HTTP 401")
+		}
+		return client, []mcp.Tool{{Name: "list_issues"}}, nil
+	}
+	var refreshes []bool
+	a.SetConnectorRefresh(func(_ context.Context, x connector.Connector, force bool) (connector.Connector, error) {
+		refreshes = append(refreshes, force)
+		if force {
+			x.Token = "new"
+		}
+		return x, nil
+	})
+	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, connectorCall("list_issues", `{}`))
+	if got.IsError || len(client.calls) != 1 || fmt.Sprint(opened) != "[old new]" || fmt.Sprint(refreshes) != "[false true]" {
+		t.Fatalf("refresh/retry = %+v; opened=%v refreshes=%v calls=%v", got, opened, refreshes, client.calls)
+	}
 }
 
 func connectorCall(tool, args string) claude.Block {

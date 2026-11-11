@@ -72,10 +72,21 @@ type OAuth struct {
 	HTTP      *http.Client
 	mu        sync.Mutex
 	pending   map[string]pendingOAuth
+	now       func() time.Time
+
+	refreshMu          sync.Mutex
+	githubClientID     string
+	githubClientSecret string
 }
 
 func NewOAuth(s *Store, public func(string) string) *OAuth {
-	return &OAuth{Store: s, PublicURL: public, HTTP: netguard.NewHTTPClient(15 * time.Second), pending: map[string]pendingOAuth{}}
+	return &OAuth{Store: s, PublicURL: public, HTTP: netguard.NewHTTPClient(15 * time.Second), pending: map[string]pendingOAuth{}, now: time.Now}
+}
+
+// SetGitHubClient provides the process-local OAuth App credentials required
+// for GitHub refreshes. They are never written to a person's connector file.
+func (o *OAuth) SetGitHubClient(clientID, clientSecret string) {
+	o.githubClientID, o.githubClientSecret = clientID, clientSecret
 }
 func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string, error) {
 	if o.Store == nil || o.PublicURL == nil {
@@ -214,7 +225,7 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 	p, ok := o.pending[state]
 	delete(o.pending, state)
 	o.mu.Unlock()
-	if !ok || time.Since(p.Created) > 10*time.Minute {
+	if !ok || o.currentTime().Sub(p.Created) > 10*time.Minute {
 		return Connector{}, errors.New("oauth link expired")
 	}
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
@@ -260,7 +271,95 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 		return Connector{}, e
 	}
 	_ = cli
-	return o.Store.Add(ctx, Connector{Owner: p.Owner, Name: p.Name, URL: p.Resource, Auth: "oauth", Token: token.AccessToken, Tools: tools})
+	return o.Store.Add(ctx, Connector{
+		Owner: p.Owner, Name: p.Name, URL: p.Resource, Auth: "oauth", Token: token.AccessToken,
+		RefreshToken: token.RefreshToken, ExpiresAt: tokenExpiry(o.currentTime(), token.ExpiresIn),
+		OAuthTokenEndpoint: p.TokenEndpoint, OAuthClientID: p.ClientID, OAuthGitHub: p.ClientSecret != "",
+		Tools: tools,
+	})
+}
+
+const refreshAhead = time.Minute
+
+// Refresh rotates an OAuth token just before it expires, or after a failed
+// request when force is true. Calls are serialized so refresh-token rotation
+// cannot race itself.
+func (o *OAuth) Refresh(ctx context.Context, x Connector, force bool) (Connector, error) {
+	if x.Auth != "oauth" || (!force && !needsRefresh(o.currentTime(), x.ExpiresAt)) {
+		return x, nil
+	}
+	if o.Store == nil {
+		return Connector{}, errors.New("OAuth connector storage is not configured")
+	}
+	o.refreshMu.Lock()
+	defer o.refreshMu.Unlock()
+
+	current, err := o.Store.Get(x.Owner, x.Name)
+	if err != nil {
+		return Connector{}, err
+	}
+	if current.Token != x.Token || (!force && !needsRefresh(o.currentTime(), current.ExpiresAt)) {
+		return current, nil // another request already refreshed it
+	}
+	if current.RefreshToken == "" || current.OAuthTokenEndpoint == "" || current.OAuthClientID == "" {
+		return Connector{}, reconnectError(current.Name)
+	}
+
+	values := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {current.RefreshToken}, "client_id": {current.OAuthClientID}}
+	if current.OAuthGitHub {
+		if o.githubClientID != current.OAuthClientID || o.githubClientSecret == "" {
+			return Connector{}, reconnectError(current.Name)
+		}
+		values.Set("client_secret", o.githubClientSecret)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, current.OAuthTokenEndpoint, strings.NewReader(values.Encode()))
+	if err != nil {
+		return Connector{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	if err = SafeURL(ctx, current.OAuthTokenEndpoint); err != nil {
+		return Connector{}, err
+	}
+	res, err := netguard.NoRedirect(o.httpClient()).Do(req)
+	if err != nil {
+		return Connector{}, reconnectError(current.Name)
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return Connector{}, reconnectError(current.Name)
+	}
+	var token oauthToken
+	if err = json.NewDecoder(res.Body).Decode(&token); err != nil || token.Error != "" || token.AccessToken == "" {
+		return Connector{}, reconnectError(current.Name)
+	}
+	updated, err := o.Store.UpdateOAuthTokens(current.Owner, current.Name, token.AccessToken, token.RefreshToken, tokenExpiry(o.currentTime(), token.ExpiresIn))
+	if err != nil {
+		return Connector{}, err
+	}
+	return updated, nil
+}
+
+func (o *OAuth) currentTime() time.Time {
+	if o.now != nil {
+		return o.now()
+	}
+	return time.Now()
+}
+
+func needsRefresh(now, expiresAt time.Time) bool {
+	return !expiresAt.IsZero() && !now.Before(expiresAt.Add(-refreshAhead))
+}
+
+func tokenExpiry(now time.Time, seconds int64) time.Time {
+	if seconds <= 0 {
+		return time.Time{}
+	}
+	return now.Add(time.Duration(seconds) * time.Second)
+}
+
+func reconnectError(name string) error {
+	return fmt.Errorf("OAuth-доступ к %s истёк или был отозван; предложи человеку подключить сервис заново", name)
 }
 func (o *OAuth) meta(ctx context.Context, base, path string) (oauthMeta, error) {
 	u := strings.TrimRight(base, "/") + path
@@ -334,8 +433,10 @@ func githubTokenEndpoint(raw string) bool {
 }
 
 type oauthToken struct {
-	AccessToken string `json:"access_token"`
-	Error       string `json:"error"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+	Error        string `json:"error"`
 }
 
 func oauthTokenError(code, redirectURL string, github bool) error {

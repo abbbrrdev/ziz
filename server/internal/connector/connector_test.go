@@ -14,13 +14,13 @@ func TestEncryptedAndIsolated(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	s.rows = append(s.rows, Connector{Owner: "a", Name: "x", URL: "https://example.com/mcp", Auth: "bearer", Token: "secret"})
+	s.rows = append(s.rows, Connector{Owner: "a", Name: "x", URL: "https://example.com/mcp", Auth: "bearer", Token: "access-secret", RefreshToken: "refresh-secret"})
 	if e = s.saveLocked(); e != nil {
 		t.Fatal(e)
 	}
 	b, _ := os.ReadFile(d + "/connectors.json")
-	if strings.Contains(string(b), "secret") {
-		t.Fatal("plaintext token")
+	if strings.Contains(string(b), "access-secret") || strings.Contains(string(b), "refresh-secret") {
+		t.Fatal("plaintext OAuth token")
 	}
 	s, e = Open(d, key())
 	if e != nil {

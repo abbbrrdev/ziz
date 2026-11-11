@@ -97,7 +97,19 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if e != nil {
 		return nil, e
 	}
+	if x.Auth == "oauth" && a.connectorRefresh != nil {
+		x, e = a.connectorRefresh(ctx, x, false)
+		if e != nil {
+			return nil, e
+		}
+	}
 	c, tools, e := a.openConnector(ctx, x)
+	if e != nil && x.Auth == "oauth" && connectorUnauthorized(e) && a.connectorRefresh != nil {
+		x, e = a.connectorRefresh(ctx, x, true)
+		if e == nil {
+			c, tools, e = a.openConnector(ctx, x)
+		}
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -139,6 +151,10 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		out = out[:6000] + "…"
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func connectorUnauthorized(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "HTTP 401")
 }
 
 func (a *Agent) openConnector(ctx context.Context, x connector.Connector) (connectorClient, []mcp.Tool, error) {

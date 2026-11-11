@@ -233,6 +233,7 @@ func setup() (*app, error) {
 		a.connectorOAuth = connector.NewOAuth(cs, webSrv.URL)
 		if cfg.GitHubOAuthClientID != "" && cfg.GitHubOAuthClientSecret != "" {
 			a.githubOAuth = connector.NewOAuth(cs, webSrv.URL)
+			a.githubOAuth.SetGitHubClient(cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret)
 			ag.SetConnectorGitHubStart(func(ctx context.Context, owner string) (string, error) {
 				// Use GitHub's stable default toolset. The /insiders route is for
 				// experimental capabilities and may not be available to every account.
@@ -247,6 +248,12 @@ func setup() (*app, error) {
 			return webSrv.URL("/connectors/add/" + token), nil
 		})
 		ag.SetConnectorOAuthStart(a.connectorOAuth.Start)
+		ag.SetConnectorRefresh(func(ctx context.Context, x connector.Connector, force bool) (connector.Connector, error) {
+			if x.OAuthGitHub && a.githubOAuth != nil {
+				return a.githubOAuth.Refresh(ctx, x, force)
+			}
+			return a.connectorOAuth.Refresh(ctx, x, force)
+		})
 	}
 	return a, nil
 }

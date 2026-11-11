@@ -1,10 +1,19 @@
 package connector
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestGitHubAuthorizationUsesFixedEndpointsAndScope(t *testing.T) {
 	o := NewOAuth(nil, func(path string) string { return "https://ziz.example" + path })
@@ -44,5 +53,56 @@ func TestGitHubOAuthTokenErrorsAreActionable(t *testing.T) {
 	}
 	if !githubTokenEndpoint(githubTokenEndpointURL) || githubTokenEndpoint("https://evil.example/token") {
 		t.Fatal("GitHub token endpoint trust check is wrong")
+	}
+}
+
+func TestRefreshRotatesStoredOAuthTokens(t *testing.T) {
+	s, err := Open(t.TempDir(), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	s.rows = append(s.rows, Connector{
+		Owner: "tg:1", Name: "notion", URL: "https://1.1.1.1/mcp", Auth: "oauth", Token: "access-1", RefreshToken: "refresh-1",
+		ExpiresAt: now.Add(30 * time.Second), OAuthTokenEndpoint: "https://1.1.1.1/token", OAuthClientID: "client",
+	})
+	o := NewOAuth(s, func(path string) string { return "https://ziz.example" + path })
+	o.now = func() time.Time { return now }
+	o.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if got := r.URL.String(); got != "https://1.1.1.1/token" {
+			t.Fatalf("token endpoint = %s", got)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(body, []byte("grant_type=refresh_token")) || !bytes.Contains(body, []byte("refresh_token=refresh-1")) {
+			t.Fatalf("refresh request = %s", body)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"access_token":"access-2","refresh_token":"refresh-2","expires_in":3600}`))}, nil
+	})}
+	updated, err := o.Refresh(context.Background(), s.rows[0], false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Token != "access-2" || updated.RefreshToken != "refresh-2" || !updated.ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("updated token = %+v", updated)
+	}
+	stored, err := s.Get("tg:1", "notion")
+	if err != nil || stored.Token != "access-2" || stored.RefreshToken != "refresh-2" {
+		t.Fatalf("stored token = %+v, %v", stored, err)
+	}
+}
+
+func TestRefreshFailureAsksForReconnect(t *testing.T) {
+	s, err := Open(t.TempDir(), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := Connector{Owner: "tg:1", Name: "notion", Auth: "oauth", Token: "access"}
+	s.rows = append(s.rows, x)
+	o := NewOAuth(s, func(path string) string { return "https://ziz.example" + path })
+	if _, err := o.Refresh(context.Background(), x, true); err == nil || !strings.Contains(err.Error(), "подключить сервис заново") {
+		t.Fatalf("refresh failure = %v", err)
 	}
 }

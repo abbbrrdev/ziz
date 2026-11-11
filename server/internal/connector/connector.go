@@ -19,14 +19,19 @@ import (
 const MaxPerOwner = 5
 
 type Connector struct {
-	Owner   string     `json:"owner"`
-	Name    string     `json:"name"`
-	URL     string     `json:"url"`
-	Auth    string     `json:"auth"`
-	Token   string     `json:"token,omitempty"`
-	Tools   []mcp.Tool `json:"tools,omitempty"`
-	Added   time.Time  `json:"added"`
-	Checked time.Time  `json:"checked,omitempty"`
+	Owner              string     `json:"owner"`
+	Name               string     `json:"name"`
+	URL                string     `json:"url"`
+	Auth               string     `json:"auth"`
+	Token              string     `json:"token,omitempty"`
+	RefreshToken       string     `json:"refresh_token,omitempty"`
+	ExpiresAt          time.Time  `json:"expires_at,omitempty"`
+	OAuthTokenEndpoint string     `json:"oauth_token_endpoint,omitempty"`
+	OAuthClientID      string     `json:"oauth_client_id,omitempty"`
+	OAuthGitHub        bool       `json:"oauth_github,omitempty"`
+	Tools              []mcp.Tool `json:"tools,omitempty"`
+	Added              time.Time  `json:"added"`
+	Checked            time.Time  `json:"checked,omitempty"`
 }
 type Store struct {
 	mu   sync.Mutex
@@ -61,6 +66,13 @@ func Open(dir string, key []byte) (*Store, error) {
 			}
 			s.rows[i].Token = string(p)
 		}
+		if s.rows[i].RefreshToken != "" {
+			p, e := crypt.Decrypt(key, s.rows[i].RefreshToken)
+			if e != nil {
+				return nil, e
+			}
+			s.rows[i].RefreshToken = string(p)
+		}
 	}
 	return s, nil
 }
@@ -73,6 +85,13 @@ func (s *Store) saveLocked() error {
 				return e
 			}
 			out[i].Token = x
+		}
+		if out[i].RefreshToken != "" {
+			x, e := crypt.Encrypt(s.key, []byte(out[i].RefreshToken))
+			if e != nil {
+				return e
+			}
+			out[i].RefreshToken = x
 		}
 	}
 	b, e := json.MarshalIndent(out, "", "  ")
@@ -92,6 +111,7 @@ func (s *Store) List(owner string) []Connector {
 	for _, x := range s.rows {
 		if x.Owner == owner {
 			x.Token = ""
+			x.RefreshToken = ""
 			out = append(out, x)
 		}
 	}
@@ -125,7 +145,36 @@ func (s *Store) Add(ctx context.Context, x Connector) (Connector, error) {
 	s.rows = append(s.rows, x)
 	ret := x
 	ret.Token = ""
+	ret.RefreshToken = ""
 	return ret, s.saveLocked()
+}
+
+// UpdateOAuthTokens atomically rotates an OAuth access token and optional
+// refresh token. Empty refresh means the provider left the old one valid.
+func (s *Store) UpdateOAuthTokens(owner, name, access, refresh string, expiresAt time.Time) (Connector, error) {
+	if access == "" {
+		return Connector{}, errors.New("missing OAuth access token")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.rows {
+		if s.rows[i].Owner != owner || s.rows[i].Name != name {
+			continue
+		}
+		if s.rows[i].Auth != "oauth" {
+			return Connector{}, errors.New("connector does not use OAuth")
+		}
+		s.rows[i].Token = access
+		if refresh != "" {
+			s.rows[i].RefreshToken = refresh
+		}
+		s.rows[i].ExpiresAt = expiresAt
+		if err := s.saveLocked(); err != nil {
+			return Connector{}, err
+		}
+		return s.rows[i], nil
+	}
+	return Connector{}, errors.New("connector not found")
 }
 func (s *Store) Remove(owner, name string) error {
 	s.mu.Lock()

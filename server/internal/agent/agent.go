@@ -84,6 +84,7 @@ type Agent struct {
 	connectorStart       func(string) (string, error)
 	connectorOAuthStart  func(context.Context, string, string, string) (string, error)
 	connectorGitHubStart func(context.Context, string) (string, error)
+	connectorRefresh     func(context.Context, connector.Connector, bool) (connector.Connector, error)
 	connectorOpen        connectorOpener
 	connectorPendingMu   sync.Mutex
 	connectorPending     map[string]pendingConnectorAction
@@ -161,6 +162,9 @@ func (a *Agent) SetConnectorOAuthStart(f func(context.Context, string, string, s
 }
 func (a *Agent) SetConnectorGitHubStart(f func(context.Context, string) (string, error)) {
 	a.connectorGitHubStart = f
+}
+func (a *Agent) SetConnectorRefresh(f func(context.Context, connector.Connector, bool) (connector.Connector, error)) {
+	a.connectorRefresh = f
 }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
