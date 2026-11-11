@@ -59,7 +59,18 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла,
   диспетчер (воркер на контакт, склейка сообщений подряд, «печатает…»),
   общий groupManager (лимиты, test-mode, reply/опросы), команды serve | chat |
-  doctor | send | version. Интерфейс плагина — channel.go.
+  doctor | send | version. Интерфейс плагина — channel.go. Разложен по файлам
+  (бывший единый app.go вырос до 2266 строк): main.go (Main, setup, newLLM/
+  cloudLLM, connectMCPServers, enabledPlugins), router.go (router, host),
+  incoming.go (incoming/incomingLocation/incomingVoice/incomingPollVote,
+  allowed), serve.go (serve → startHTTP/registerRoutes/startWatchers/
+  startTelegram/startIMessage), tasks.go (advanceTask, watch/tickTasks,
+  followup*), outreach.go, google.go (ICS, Google OAuth, почта), cloudbrowser.go
+  (startWebBrowser), desktop.go (startDesktop, computers), calls.go,
+  dispatcher.go, cli.go (chat | doctor | send). Новую функциональность — в
+  свой файл, не дописывать в существующий: `internal/lint` проваливает тесты,
+  если не-тестовый .go-файл в server/ вырастет за 500 строк (кроме короткого
+  allowlist для файлов, которые были такими ещё до этого правила).
 - `internal/agent` — мозг: persona.go (характер Ziz), tools.go (инструменты),
   agent.go (цикл tool-use, история, разбивка ответа на пузыри через `---`).
 - `internal/claude`, `internal/openai` — клиенты моделей.
@@ -578,6 +589,11 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - Не перезаписывай бинарники в bin/ на месте копированием — macOS убивает
   такой бинарник (кэш подписи). Только пересборка через go build.
 - `.env` содержит ключи — не печатать его содержимое, не коммитить.
+- Новая функциональность — отдельный файл, не дописывай в существующий большой (особенно
+  `internal/app/app.go`-наследники и `serve()` в internal/app/serve.go — туда тянет дописать
+  ещё одну ветку или `wg.Add(1); go func(){...}()`; вместо этого — своя функция `startX` в своём
+  файле). Не-тестовый .go-файл в `server/` не должен превышать 500 строк — `internal/lint`
+  проваливает тесты, если это случится.
 
 ## Запуск
 - `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz, MCP-серверов.
