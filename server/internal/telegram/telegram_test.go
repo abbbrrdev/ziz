@@ -240,6 +240,115 @@ func TestAPIError(t *testing.T) {
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
+func TestSendWidgetSendsFieldsAndParsesMessageID(t *testing.T) {
+	var method string
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{"message_id":55}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	id, err := c.SendWidget(context.Background(), 1, "<html>x</html>", 320, 240, `{"s":1}`, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != 55 {
+		t.Fatalf("message id = %d, want 55", id)
+	}
+	if !strings.HasSuffix(method, "/sendWidget") {
+		t.Fatalf("method = %s", method)
+	}
+	if sent["html"] != "<html>x</html>" || sent["width"] != 320.0 || sent["height"] != 240.0 ||
+		sent["chat_data"] != `{"s":1}` || sent["allow_queries"] != true {
+		t.Fatalf("sent = %#v", sent)
+	}
+	if _, has := sent["public_data"]; has {
+		t.Fatalf("empty public_data must be omitted: %#v", sent)
+	}
+}
+
+func TestEditWidgetDataSendsChatAndMessageID(t *testing.T) {
+	var method string
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	if err := c.EditWidgetData(context.Background(), 1, 55, `{"s":2}`, `{"p":1}`); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(method, "/editMessageWidgetData") {
+		t.Fatalf("method = %s", method)
+	}
+	if sent["chat_id"] != 1.0 || sent["message_id"] != 55.0 || sent["chat_data"] != `{"s":2}` || sent["public_data"] != `{"p":1}` {
+		t.Fatalf("sent = %#v", sent)
+	}
+}
+
+func TestAnswerWidgetQuerySendsID(t *testing.T) {
+	var method string
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	if err := c.AnswerWidgetQuery(context.Background(), "wq1", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(method, "/answerWidgetQuery") {
+		t.Fatalf("method = %s", method)
+	}
+	if sent["widget_query_id"] != "wq1" || sent["data"] != "ok" {
+		t.Fatalf("sent = %#v", sent)
+	}
+}
+
+func TestPollParsesWidgetQuery(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		calls++
+		if calls > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"widget_query":{"id":"wq1","message_id":55,"data":"opt:a1","chat":{"id":42,"type":"private"},"from":{"id":42,"first_name":"Рауан"}}}
+		]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		got = append(got, m)
+		break
+	}
+	if len(got) != 1 || got[0].ChatID != 42 || got[0].WidgetQueryID != "wq1" || got[0].WidgetData != "opt:a1" || got[0].WidgetMessageID != 55 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestSendCardBuildsInlineKeyboard(t *testing.T) {
 	var sent map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

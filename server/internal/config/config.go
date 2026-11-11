@@ -130,6 +130,10 @@ type Config struct {
 	// IMessageGroups remains off until the task-6 relay is deployed. The
 	// ordinary local chat.db bridge can read style 43 safely once enabled.
 	IMessageGroups bool // ZIZ_IMESSAGE_GROUPS=on, requires task 6
+	// TGWidgets sends live Telegram Widgets (Bot API 10.4) instead of the
+	// task-13 button card, but only in a private Telegram chat — widgets are
+	// production-ready there only (core.telegram.org/bots/widgets).
+	TGWidgets bool // ZIZ_TG_WIDGETS=on
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -369,6 +373,14 @@ func Load(envFile string) (*Config, error) {
 		c.IMessageGroups = true
 	default:
 		return nil, errors.New("ZIZ_IMESSAGE_GROUPS must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_TG_WIDGETS", "off")) {
+	case "", "off", "false", "0":
+		c.TGWidgets = false
+	case "on", "true", "1":
+		c.TGWidgets = true
+	default:
+		return nil, errors.New("ZIZ_TG_WIDGETS must be on or off")
 	}
 
 	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {

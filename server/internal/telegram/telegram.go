@@ -52,7 +52,13 @@ type Message struct {
 	ReplyToBot   bool
 	CallbackID   string
 	CallbackData string
-	Date         time.Time
+	// WidgetQueryID/WidgetData/WidgetMessageID are set for a widget_query
+	// update — a tap inside a live Widget (see SendWidget). WidgetData is the
+	// opaque 1–64 byte payload the widget's own JS sent via TelegramWidget.request.
+	WidgetQueryID   string
+	WidgetData      string
+	WidgetMessageID int64
+	Date            time.Time
 	// Location is set when the person shared a geo point (text is empty then).
 	Location *Location
 	// Voice is set for a voice note or an uploaded audio file (text is empty then).
@@ -152,6 +158,61 @@ func (c *Client) SendCardPhoto(ctx context.Context, chatID int64, imageURL, mark
 		err = c.callWithRetry(ctx, "sendPhoto", params, nil)
 	}
 	return err
+}
+
+// SendWidget delivers a live Telegram Widget (Bot API 10.4): a self-contained
+// HTML document the client renders inline, see core.telegram.org/bots/widgets.
+// html/chatData/publicData must already satisfy Telegram's size limits
+// (internal/widget checks this before ever calling SendWidget) — this method
+// does not re-validate them. allowQueries lets the widget's own JS call
+// TelegramWidget.request, which later arrives here as a widget_query update.
+func (c *Client) SendWidget(ctx context.Context, chatID int64, html string, width, height int, chatData, publicData string, allowQueries bool) (messageID int64, err error) {
+	params := map[string]any{"chat_id": chatID, "html": html}
+	if width > 0 {
+		params["width"] = width
+	}
+	if height > 0 {
+		params["height"] = height
+	}
+	if chatData != "" {
+		params["chat_data"] = chatData
+	}
+	if publicData != "" {
+		params["public_data"] = publicData
+	}
+	if allowQueries {
+		params["allow_queries"] = true
+	}
+	var out struct {
+		MessageID int64 `json:"message_id"`
+	}
+	err = c.call(ctx, "sendWidget", params, &out)
+	return out.MessageID, err
+}
+
+// EditWidgetData updates a live widget's state in place (editMessageWidgetData)
+// without resending its HTML — Telegram forbids changing the HTML after send.
+// The widget's own JS picks up chat_data via the chatDataChanged event.
+func (c *Client) EditWidgetData(ctx context.Context, chatID, messageID int64, chatData, publicData string) error {
+	params := map[string]any{"chat_id": chatID, "message_id": messageID}
+	if chatData != "" {
+		params["chat_data"] = chatData
+	}
+	if publicData != "" {
+		params["public_data"] = publicData
+	}
+	return c.call(ctx, "editMessageWidgetData", params, nil)
+}
+
+// AnswerWidgetQuery must be called within 15s of every widget_query, even on
+// rejection (expired/forbidden) — Telegram shows the widget as stuck otherwise.
+// data is optional feedback the widget's own JS receives back from request().
+func (c *Client) AnswerWidgetQuery(ctx context.Context, widgetQueryID, data string) error {
+	params := map[string]any{"widget_query_id": widgetQueryID}
+	if data != "" {
+		params["data"] = data
+	}
+	return c.call(ctx, "answerWidgetQuery", params, nil)
 }
 
 // Reply sends text as a reply to a concrete group message.
@@ -315,9 +376,27 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 						FirstName string `json:"first_name"`
 					} `json:"from"`
 				} `json:"callback_query"`
+				// WidgetQuery is a tap inside a live Widget (TelegramWidget.request
+				// in the widget's own JS). shared_widget_query is not handled: Ziz
+				// never sends is_shared widgets.
+				WidgetQuery *struct {
+					ID        string `json:"id"`
+					MessageID int64  `json:"message_id"`
+					Data      string `json:"data"`
+					Chat      struct {
+						ID   int64  `json:"id"`
+						Type string `json:"type"`
+					} `json:"chat"`
+					From struct {
+						ID        int64  `json:"id"`
+						IsBot     bool   `json:"is_bot"`
+						Username  string `json:"username"`
+						FirstName string `json:"first_name"`
+					} `json:"from"`
+				} `json:"widget_query"`
 			}
 			err := c.call(ctx, "getUpdates", map[string]any{
-				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query", "my_chat_member", "poll", "poll_answer"},
+				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query", "my_chat_member", "poll", "poll_answer", "widget_query"},
 			}, &updates)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -363,6 +442,15 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 						continue
 					}
 					if !yield(Message{ChatID: cb.Message.Chat.ID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {
+						return
+					}
+					continue
+				}
+				if wq := u.WidgetQuery; wq != nil {
+					if wq.From.IsBot {
+						continue
+					}
+					if !yield(Message{ChatID: wq.Chat.ID, UserID: wq.From.ID, ChatType: wq.Chat.Type, Username: wq.From.Username, FirstName: wq.From.FirstName, Date: time.Now(), WidgetQueryID: wq.ID, WidgetData: wq.Data, WidgetMessageID: wq.MessageID}) {
 						return
 					}
 					continue
