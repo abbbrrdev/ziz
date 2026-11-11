@@ -37,7 +37,9 @@ const (
 	githubTokenEndpointURL  = "https://github.com/login/oauth/access_token"
 	// repo is required by GitHub Remote MCP for private repositories. read:org
 	// lets it resolve organization repositories without granting org writes.
-	githubScope = "repo read:org"
+	githubScope        = "repo read:org"
+	pendingOAuthTTL    = 10 * time.Minute
+	maxPendingPerOwner = 3
 )
 
 // StartPreconfigured starts GitHub's documented OAuth App flow. These
@@ -60,9 +62,9 @@ func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, c
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "scope": {githubScope}}
-	o.mu.Lock()
-	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: githubTokenEndpointURL, Created: time.Now()}
-	o.mu.Unlock()
+	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: githubTokenEndpointURL, Created: o.currentTime()}); err != nil {
+		return "", err
+	}
 	return githubAuthorizeEndpoint + "?" + q.Encode(), nil
 }
 
@@ -130,9 +132,9 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {resource}}
-	o.mu.Lock()
-	o.pending[state] = pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: time.Now()}
-	o.mu.Unlock()
+	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: o.currentTime()}); err != nil {
+		return "", err
+	}
 	return meta.AuthorizationEndpoint + "?" + q.Encode(), nil
 }
 
@@ -222,10 +224,11 @@ func authorizationMetadataURL(issuer string) (string, error) {
 }
 func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, error) {
 	o.mu.Lock()
+	o.purgePendingLocked(o.currentTime())
 	p, ok := o.pending[state]
 	delete(o.pending, state)
 	o.mu.Unlock()
-	if !ok || o.currentTime().Sub(p.Created) > 10*time.Minute {
+	if !ok {
 		return Connector{}, errors.New("oauth link expired")
 	}
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
@@ -277,6 +280,31 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 		OAuthTokenEndpoint: p.TokenEndpoint, OAuthClientID: p.ClientID, OAuthGitHub: p.ClientSecret != "",
 		Tools: tools,
 	})
+}
+
+func (o *OAuth) rememberPending(state string, pending pendingOAuth) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.purgePendingLocked(o.currentTime())
+	count := 0
+	for _, existing := range o.pending {
+		if existing.Owner == pending.Owner {
+			count++
+		}
+	}
+	if count >= maxPendingPerOwner {
+		return errors.New("слишком много незавершённых OAuth-подключений; закончи один из входов или подожди 10 минут")
+	}
+	o.pending[state] = pending
+	return nil
+}
+
+func (o *OAuth) purgePendingLocked(now time.Time) {
+	for state, pending := range o.pending {
+		if !now.Before(pending.Created.Add(pendingOAuthTTL)) {
+			delete(o.pending, state)
+		}
+	}
 }
 
 const refreshAhead = time.Minute

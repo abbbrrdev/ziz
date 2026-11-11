@@ -106,3 +106,27 @@ func TestRefreshFailureAsksForReconnect(t *testing.T) {
 		t.Fatalf("refresh failure = %v", err)
 	}
 }
+
+func TestPendingOAuthPurgesExpiredStatesAndLimitsOwner(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	o := NewOAuth(nil, func(path string) string { return "https://ziz.example" + path })
+	o.now = func() time.Time { return now }
+	o.pending["expired"] = pendingOAuth{Owner: "tg:1", Created: now.Add(-pendingOAuthTTL)}
+	if err := o.rememberPending("fresh", pendingOAuth{Owner: "tg:1", Created: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := o.pending["expired"]; ok {
+		t.Fatal("expired OAuth state was retained")
+	}
+	for _, state := range []string{"state-1", "state-2"} {
+		if err := o.rememberPending(state, pendingOAuth{Owner: "tg:1", Created: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.rememberPending("too-many", pendingOAuth{Owner: "tg:1", Created: now}); err == nil {
+		t.Fatal("OAuth pending owner limit was not enforced")
+	}
+	if err := o.rememberPending("other-owner", pendingOAuth{Owner: "tg:2", Created: now}); err != nil {
+		t.Fatalf("limit should be per owner: %v", err)
+	}
+}
