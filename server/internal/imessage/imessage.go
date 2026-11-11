@@ -24,17 +24,22 @@ import (
 
 // Message is one incoming iMessage/SMS from a 1:1 chat.
 type Message struct {
-	RowID   int64
-	GUID    string
-	Handle  string // phone number or email of the sender
-	Text    string
-	Service string // "iMessage" | "SMS" | "RCS"
-	At      time.Time
+	RowID                int64
+	GUID                 string
+	Handle               string // phone number or email of the sender
+	Text                 string
+	Service              string // "iMessage" | "SMS" | "RCS"
+	At                   time.Time
+	GroupID              string // chat.guid for style 43 only
+	IsGroup, ReplyToZiz  bool
+	ThreadOriginatorGUID string
+	QuotedText           string
 }
 
 type Bridge struct {
-	DBPath string
-	Log    *slog.Logger
+	DBPath        string
+	Log           *slog.Logger
+	IncludeGroups bool // false until the task-6 relay is available
 }
 
 // appleEpoch is 2001-01-01, the zero point of chat.db timestamps.
@@ -75,6 +80,7 @@ func (b *Bridge) Poll(ctx context.Context, cursor int64, interval time.Duration)
 	return func(yield func(Message) bool) {
 		t := time.NewTicker(interval)
 		defer t.Stop()
+		seen := map[string]bool{}
 		for {
 			msgs, err := b.since(ctx, cursor)
 			if err != nil && ctx.Err() == nil {
@@ -82,6 +88,10 @@ func (b *Bridge) Poll(ctx context.Context, cursor int64, interval time.Duration)
 			}
 			for _, m := range msgs {
 				cursor = max(cursor, m.RowID)
+				if m.GUID != "" && seen[m.GUID] {
+					continue
+				}
+				seen[m.GUID] = true
 				if !yield(m) {
 					return
 				}
@@ -96,26 +106,37 @@ func (b *Bridge) Poll(ctx context.Context, cursor int64, interval time.Duration)
 }
 
 func (b *Bridge) since(ctx context.Context, cursor int64) ([]Message, error) {
-	// Only incoming messages from 1:1 chats (style 45); group chats (43) are skipped for now.
+	styles := "COALESCE(c.style, 45) = 45"
+	if b.IncludeGroups {
+		styles = "COALESCE(c.style, 45) IN (43, 45)"
+	}
 	q := fmt.Sprintf(`
-SELECT m.ROWID AS id, m.guid AS guid, h.id AS handle, m.text AS text,
-       hex(m.attributedBody) AS body, m.service AS service, m.date AS date
+SELECT DISTINCT m.ROWID AS id, m.guid AS guid, h.id AS handle, m.text AS text,
+       hex(m.attributedBody) AS body, m.service AS service, m.date AS date,
+       c.guid AS chat_guid, c.style AS chat_style, m.thread_originator_guid AS thread_guid,
+       (SELECT om.text FROM message om WHERE om.guid = m.thread_originator_guid LIMIT 1) AS quoted_text,
+       EXISTS(SELECT 1 FROM message om WHERE om.guid = m.thread_originator_guid AND om.is_from_me = 1) AS reply_to_me
 FROM message m
 JOIN handle h ON h.ROWID = m.handle_id
 LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
 LEFT JOIN chat c ON c.ROWID = cmj.chat_id
 WHERE m.ROWID > %d AND m.is_from_me = 0 AND m.item_type = 0
-  AND m.associated_message_type = 0 AND COALESCE(c.style, 45) = 45
-ORDER BY m.ROWID LIMIT 50;`, cursor)
+  AND m.associated_message_type = 0 AND %s
+ORDER BY m.ROWID LIMIT 50;`, cursor, styles)
 
 	var rows []struct {
-		ID      int64   `json:"id"`
-		GUID    string  `json:"guid"`
-		Handle  string  `json:"handle"`
-		Text    *string `json:"text"`
-		Body    string  `json:"body"`
-		Service string  `json:"service"`
-		Date    int64   `json:"date"`
+		ID         int64   `json:"id"`
+		GUID       string  `json:"guid"`
+		Handle     string  `json:"handle"`
+		Text       *string `json:"text"`
+		Body       string  `json:"body"`
+		Service    string  `json:"service"`
+		Date       int64   `json:"date"`
+		ChatGUID   *string `json:"chat_guid"`
+		ChatStyle  *int64  `json:"chat_style"`
+		ThreadGUID *string `json:"thread_guid"`
+		QuotedText *string `json:"quoted_text"`
+		ReplyToMe  int64   `json:"reply_to_me"`
 	}
 	if err := b.query(ctx, q, &rows); err != nil {
 		return nil, err
@@ -133,10 +154,21 @@ ORDER BY m.ROWID LIMIT 50;`, cursor)
 			}
 		}
 		text = strings.TrimSpace(strings.ReplaceAll(text, "￼", "")) // drop attachment placeholders
-		out = append(out, Message{
+		message := Message{
 			RowID: r.ID, GUID: r.GUID, Handle: r.Handle, Text: text,
 			Service: r.Service, At: appleTime(r.Date),
-		})
+		}
+		if r.ChatStyle != nil && *r.ChatStyle == 43 && r.ChatGUID != nil {
+			message.IsGroup, message.GroupID = true, *r.ChatGUID
+			message.ReplyToZiz = r.ReplyToMe != 0
+		}
+		if r.ThreadGUID != nil {
+			message.ThreadOriginatorGUID = *r.ThreadGUID
+		}
+		if r.QuotedText != nil {
+			message.QuotedText = *r.QuotedText
+		}
+		out = append(out, message)
 	}
 	return out, nil
 }
@@ -175,6 +207,15 @@ const sendScript = `on run argv
 	end tell
 end run`
 
+const sendGroupScript = `on run argv
+	set chatID to item 1 of argv
+	set body to item 2 of argv
+	tell application "Messages"
+		set targetChat to first chat whose id is chatID
+		send body to targetChat
+	end tell
+end run`
+
 const sendFileScript = `on run argv
 	set recipient to item 1 of argv
 	set f to POSIX file (item 2 of argv)
@@ -187,6 +228,11 @@ end run`
 // Send delivers a text message to a phone number or Apple ID email.
 func (b *Bridge) Send(ctx context.Context, to, text string) error {
 	return osascript(ctx, sendScript, to, text)
+}
+
+// SendGroup sends to the durable chat guid (style 43), not to one member.
+func (b *Bridge) SendGroup(ctx context.Context, chatID, text string) error {
+	return osascript(ctx, sendGroupScript, chatID, text)
 }
 
 // SendFile delivers a file (e.g. a ticket .pkpass or QR image) by absolute path.

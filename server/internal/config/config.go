@@ -127,6 +127,9 @@ type Config struct {
 	Groups      string          // ZIZ_GROUPS: off | test | live
 	GroupAllow  map[string]bool // ZIZ_GROUP_ALLOW: tgg:/wag:/img: handles
 	GroupMaxDay int             // ZIZ_GROUP_MAX_DAY, replies per group per local day
+	// IMessageGroups remains off until the task-6 relay is deployed. The
+	// ordinary local chat.db bridge can read style 43 safely once enabled.
+	IMessageGroups bool // ZIZ_IMESSAGE_GROUPS=on, requires task 6
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -358,6 +361,14 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.GroupMaxDay, err = strconv.Atoi(get("ZIZ_GROUP_MAX_DAY", "100")); err != nil || c.GroupMaxDay < 1 {
 		return nil, errors.New("ZIZ_GROUP_MAX_DAY: укажи целое число не меньше 1")
+	}
+	switch strings.ToLower(get("ZIZ_IMESSAGE_GROUPS", "off")) {
+	case "", "off", "false", "0":
+		c.IMessageGroups = false
+	case "on", "true", "1":
+		c.IMessageGroups = true
+	default:
+		return nil, errors.New("ZIZ_IMESSAGE_GROUPS must be on or off")
 	}
 
 	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {

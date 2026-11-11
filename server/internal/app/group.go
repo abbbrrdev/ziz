@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -44,6 +46,28 @@ func (m *groupManager) channel(name string) group.Channel {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.channels[name]
+}
+
+// Send implements the normal sender path for delayed group-owned work
+// (reminders, task advance and business-call outcomes). There is no incoming
+// message to quote in that case, so the channel posts in the same group.
+func (m *groupManager) Send(ctx context.Context, handle, text string) error {
+	channel := ""
+	switch {
+	case strings.HasPrefix(handle, "tgg:"):
+		channel = "telegram"
+	case strings.HasPrefix(handle, "wag:"):
+		channel = "whatsapp"
+	case strings.HasPrefix(handle, "img:"):
+		channel = "imessage"
+	default:
+		return fmt.Errorf("not a group handle %q", handle)
+	}
+	ch := m.channel(channel)
+	if ch == nil {
+		return fmt.Errorf("group channel %q is not enabled", channel)
+	}
+	return m.reply(ctx, ch, group.Message{Channel: channel, GroupID: handle}, text, "")
 }
 
 func (m *groupManager) date() string { return m.a.now().In(m.a.cfg.Location).Format(time.DateOnly) }
@@ -270,23 +294,24 @@ func (m *groupManager) LinkBrowser(msg group.Message, sessionID string) {
 	m.mu.Unlock()
 }
 
-func (m *groupManager) BrowserHandoff(ctx context.Context, sessionID string) {
+func (m *groupManager) BrowserHandoff(ctx context.Context, sessionID string) bool {
 	m.mu.Lock()
 	msg, ok := m.browsers[sessionID]
 	delete(m.browsers, sessionID)
 	m.mu.Unlock()
 	if !ok {
-		return
+		return false
 	}
 	ch := m.channel(msg.Channel)
 	if ch == nil {
-		return
+		return false
 	}
 	name := strings.TrimSpace(msg.Author.Name)
 	if name == "" {
 		name = "автору запроса"
 	}
 	_ = m.reply(ctx, ch, msg, "Отправил живой вид и оплату "+name+" в личку.", "")
+	return true
 }
 
 // telegramGroupChannel adapts the Telegram Bot API without exposing Bot API
@@ -347,4 +372,29 @@ func (c telegramGroupChannel) Leave(ctx context.Context, msg group.Message) erro
 }
 func (c telegramGroupChannel) Capabilities() group.Capabilities {
 	return group.Capabilities{NativePolls: true, Mentions: true, Replies: true}
+}
+
+// iMessage group reading is deliberately separately gated until task 6's
+// relay is deployed. iMessage has no native mentions or polls, so text polls
+// and the start-of-message "Ziz," trigger are used instead.
+type imessageGroupChannel struct{ bridge *imessage.Bridge }
+
+func (c imessageGroupChannel) Reply(ctx context.Context, msg group.Message, text, _ string) error {
+	return c.bridge.SendGroup(ctx, strings.TrimPrefix(msg.GroupID, "img:"), text)
+}
+func (c imessageGroupChannel) DirectMessage(ctx context.Context, author group.Author, text string) error {
+	return c.bridge.Send(ctx, author.ID, text)
+}
+func (imessageGroupChannel) CreatePoll(context.Context, group.Message, string, []string, bool) (string, error) {
+	return "", errors.New("iMessage uses a text poll")
+}
+func (imessageGroupChannel) ClosePoll(context.Context, group.Message, string) error { return nil }
+func (imessageGroupChannel) Leave(context.Context, group.Message) error {
+	return errors.New("iMessage cannot leave a group automatically")
+}
+func (imessageGroupChannel) Capabilities() group.Capabilities { return group.Capabilities{} }
+
+func imessageStartsWithZiz(text string) bool {
+	text = strings.ToLower(strings.TrimSpace(text))
+	return strings.HasPrefix(text, "ziz,") || strings.HasPrefix(text, "ziz:") || strings.HasPrefix(text, "зиз,") || strings.HasPrefix(text, "зиз:")
 }

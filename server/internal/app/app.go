@@ -337,6 +337,7 @@ type router struct {
 	tg      *telegram.Client
 	im      *imessage.Bridge
 	plugins []Channel
+	groups  *groupManager
 }
 
 func (r router) plugin(to string) Channel {
@@ -349,6 +350,9 @@ func (r router) plugin(to string) Channel {
 }
 
 func (r router) Send(ctx context.Context, to, text string) error {
+	if r.groups != nil && isGroupHandle(to) {
+		return r.groups.Send(ctx, to, text)
+	}
 	if p := r.plugin(to); p != nil {
 		return p.Send(ctx, to, text)
 	}
@@ -366,6 +370,10 @@ func (r router) Send(ctx context.Context, to, text string) error {
 		return fmt.Errorf("no channel can deliver to %q", to)
 	}
 	return r.im.Send(ctx, to, text)
+}
+
+func isGroupHandle(handle string) bool {
+	return strings.HasPrefix(handle, "tgg:") || strings.HasPrefix(handle, "wag:") || strings.HasPrefix(handle, "img:")
 }
 
 func (r router) Typing(ctx context.Context, to string) {
@@ -563,7 +571,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.log.Info("telegram connected", "bot", "@"+name)
 	}
 	if a.cfg.Has(config.ChannelIMessage) {
-		r.im = &imessage.Bridge{DBPath: a.cfg.ChatDB, Log: a.log}
+		r.im = &imessage.Bridge{DBPath: a.cfg.ChatDB, Log: a.log, IncludeGroups: a.cfg.IMessageGroups}
 		if err := r.im.Check(ctx); err != nil {
 			return err
 		}
@@ -587,6 +595,29 @@ func serve(ctx context.Context, plugins []Channel) error {
 		_ = srv.Shutdown(shutdownCtx)
 	})
 
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	var groups *groupManager
+	if a.cfg.Groups != "off" {
+		groups = newGroupManager(a, d)
+		if r.tg != nil {
+			groups.AddChannel("telegram", telegramGroupChannel{client: r.tg})
+		}
+		if r.im != nil && a.cfg.IMessageGroups {
+			groups.AddChannel("imessage", imessageGroupChannel{bridge: r.im})
+		}
+		for _, plugin := range r.plugins {
+			if adapter, ok := plugin.(interface{ GroupChannel() group.Channel }); ok {
+				groups.AddChannel(plugin.Name(), adapter.GroupChannel())
+			}
+		}
+		a.groupMu.Lock()
+		a.groupManager = groups
+		a.groupMu.Unlock()
+		a.agent.SetGroupActions(groups)
+		r.groups = groups
+		d.out = r
+	}
+
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, Log: a.log, Interval: 15 * time.Second,
 		Loc: a.cfg.Location, Briefing: a.agent,
@@ -599,24 +630,6 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
-
-	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
-	var groups *groupManager
-	if a.cfg.Groups != "off" {
-		groups = newGroupManager(a, d)
-		if r.tg != nil {
-			groups.AddChannel("telegram", telegramGroupChannel{client: r.tg})
-		}
-		for _, plugin := range r.plugins {
-			if adapter, ok := plugin.(interface{ GroupChannel() group.Channel }); ok {
-				groups.AddChannel(plugin.Name(), adapter.GroupChannel())
-			}
-		}
-		a.groupMu.Lock()
-		a.groupManager = groups
-		a.groupMu.Unlock()
-		a.agent.SetGroupActions(groups)
-	}
 	a.startWebBrowser(ctx, d, r, &wg)
 
 	if a.google != nil {
@@ -844,6 +857,15 @@ func serve(ctx context.Context, plugins []Channel) error {
 		go func() {
 			defer wg.Done()
 			for m := range r.im.Poll(ctx, cursor, a.cfg.PollInterval) {
+				if m.IsGroup {
+					if groups != nil && a.cfg.IMessageGroups {
+						groups.Incoming(group.Message{Channel: "imessage", GroupID: "img:" + m.GroupID, Author: group.Author{ID: config.NormalizeHandle(m.Handle), Name: m.Handle}, Text: m.Text, AddressedToZiz: imessageStartsWithZiz(m.Text), ReplyToZiz: m.ReplyToZiz, QuotedText: m.QuotedText, ReplyTo: m.GUID})
+					}
+					if err := a.store.SetCursor(m.RowID); err != nil {
+						a.log.Error("save cursor", "err", err)
+					}
+					continue
+				}
 				handle := config.NormalizeHandle(m.Handle)
 				switch {
 				case !a.cfg.Allowed(handle):
@@ -1343,9 +1365,10 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 				a.log.Warn("browser live link", "err", issueErr)
 			}
 		}
+		groupHandoff := false
 		if liveLink != "" {
 			if groups, ok := a.agentGroupActions(); ok {
-				groups.BrowserHandoff(ctx, o.ID)
+				groupHandoff = groups.BrowserHandoff(ctx, o.ID)
 			}
 		}
 		linkedTask := o.TaskID
@@ -1355,7 +1378,11 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 			}
 		}
 		if linkedTask != "" {
-			a.advanceTask(ctx, d, linkedTask, "web_task завершена: "+result)
+			taskResult := result
+			if groupHandoff {
+				taskResult = "Нужен живой вид или оплата; безопасная ссылка отправлена только автору запроса в личку."
+			}
+			a.advanceTask(ctx, d, linkedTask, "web_task завершена: "+taskResult)
 			if liveLink != "" {
 				if err := r.Send(ctx, o.Owner, "Живой вид браузера: "+liveLink); err != nil {
 					a.log.Warn("browser live link send", "err", err)

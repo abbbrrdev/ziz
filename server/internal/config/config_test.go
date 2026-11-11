@@ -145,6 +145,10 @@ func TestLoadGroupSettings(t *testing.T) {
 	if c.Groups != "test" || !c.GroupAllow["tgg:-100123"] || !c.GroupAllow["wag:123@g.us"] || c.GroupMaxDay != 7 {
 		t.Fatalf("group config = %#v", c)
 	}
+	t.Setenv("ZIZ_IMESSAGE_GROUPS", "on")
+	if c, err = Load("x"); err != nil || !c.IMessageGroups {
+		t.Fatalf("imessage groups = %#v, %v", c, err)
+	}
 	t.Setenv("ZIZ_GROUPS", "sometimes")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid group mode accepted")

@@ -200,7 +200,9 @@ func businessTools() []tool {
 					return nil, err
 				}
 				res := map[string]any{"closed": t.ID, "status": t.Status}
-				if p.Status == "confirmed" && p.StartsAt != "" && a.calendar != nil {
+				// A reservation made in a group belongs to the group conversation;
+				// never write it into any participant's personal calendar.
+				if p.Status == "confirmed" && p.StartsAt != "" && a.calendar != nil && tc.group == nil {
 					start, err := time.ParseInLocation("2006-01-02 15:04", p.StartsAt, a.loc)
 					if err != nil {
 						res["calendar_warning"] = "не смог разобрать starts_at (" + err.Error() + "), календарь не тронут"

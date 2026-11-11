@@ -128,6 +128,18 @@ func TestGroupTestModeWarnsAndLeavesOnce(t *testing.T) {
 	}
 }
 
+func TestGroupRoutesDelayedReplyBackToGroup(t *testing.T) {
+	m, ch, _, cancel := newGroupTestManager(t, "live")
+	defer cancel()
+	if err := m.Send(context.Background(), "tgg:1", "Напоминание группе"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := ch.snapshot()
+	if len(got) != 1 || got[0] != "|Напоминание группе" {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
 func waitForGroupReplies(t *testing.T, ch *fakeGroupChannel, n int) ([]string, int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
