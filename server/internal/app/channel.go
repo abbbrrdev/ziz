@@ -47,4 +47,7 @@ type Host interface {
 	// IncomingGroup delivers a pre-filtered or potentially addressed group
 	// message. The app applies global group mode, limits and privacy rules.
 	IncomingGroup(group.Message)
+	// IncomingGroupPollVote passes decrypted native-poll option hashes. The app
+	// maps hashes to the poll's stored options without retaining group chatter.
+	IncomingGroupPollVote(channel, nativeID, author string, optionHashes [][]byte)
 }

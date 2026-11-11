@@ -424,6 +424,12 @@ func (h *host) IncomingGroup(message group.Message) {
 	}
 }
 
+func (h *host) IncomingGroupPollVote(channel, nativeID, author string, optionHashes [][]byte) {
+	if manager, ok := h.a.agentGroupActions(); ok {
+		manager.NativeVoteHashes(channel, nativeID, author, optionHashes)
+	}
+}
+
 func (a *app) agentGroupActions() (*groupManager, bool) {
 	a.groupMu.Lock()
 	defer a.groupMu.Unlock()

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
@@ -232,6 +233,31 @@ func (m *groupManager) NativeVote(channel, nativeID, author string, selections [
 	}
 	if _, err := m.store.Vote(poll.ID, author, selections); err != nil {
 		m.a.log.Warn("group: record native vote", "err", err)
+	}
+}
+
+// NativeVoteHashes maps WhatsApp's opaque SHA-256 option hashes to the poll
+// options Ziz created. The original message text never enters this path.
+func (m *groupManager) NativeVoteHashes(channel, nativeID, author string, optionHashes [][]byte) {
+	poll, ok := m.store.FindNative(channel, nativeID)
+	if !ok {
+		return
+	}
+	var selections []int
+	for _, selected := range optionHashes {
+		for i, option := range poll.Options {
+			hash := sha256.Sum256([]byte(option))
+			if string(selected) == string(hash[:]) {
+				selections = append(selections, i)
+				break
+			}
+		}
+	}
+	if len(selections) == 0 {
+		return
+	}
+	if _, err := m.store.Vote(poll.ID, author, selections); err != nil {
+		m.a.log.Warn("group: record native hash vote", "err", err)
 	}
 }
 
