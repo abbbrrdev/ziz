@@ -70,6 +70,7 @@ func connectorTools() []tool {
 }
 
 const connectorConfirmationTTL = 15 * time.Minute
+const connectorCacheTTL = 10 * time.Minute
 
 type connectorClient interface {
 	CallTool(context.Context, string, json.RawMessage) (string, error)
@@ -79,6 +80,12 @@ type connectorOpener func(context.Context, connector.Connector) (connectorClient
 
 type pendingConnectorAction struct {
 	hash      [sha256.Size]byte
+	expiresAt time.Time
+}
+
+type cachedConnectorSession struct {
+	client    connectorClient
+	tools     []mcp.Tool
 	expiresAt time.Time
 }
 
@@ -103,11 +110,14 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 			return nil, e
 		}
 	}
-	c, tools, e := a.openConnector(ctx, x)
+	cacheKey := connectorSessionKey(x)
+	c, tools, e := a.connectorSession(ctx, x, cacheKey)
 	if e != nil && x.Auth == "oauth" && connectorUnauthorized(e) && a.connectorRefresh != nil {
+		a.forgetConnectorSession(cacheKey)
 		x, e = a.connectorRefresh(ctx, x, true)
 		if e == nil {
-			c, tools, e = a.openConnector(ctx, x)
+			cacheKey = connectorSessionKey(x)
+			c, tools, e = a.connectorSession(ctx, x, cacheKey)
 		}
 	}
 	if e != nil {
@@ -145,12 +155,45 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	}
 	out, e := c.CallTool(ctx, p.Tool, args)
 	if e != nil {
+		a.forgetConnectorSession(cacheKey)
 		return nil, e
 	}
 	if len(out) > 6000 {
 		out = out[:6000] + "…"
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func connectorSessionKey(x connector.Connector) string {
+	hash := sha256.Sum256([]byte(x.Owner + "\x00" + x.Name + "\x00" + x.URL + "\x00" + x.Token + "\x00" + x.Added.UTC().Format(time.RFC3339Nano)))
+	return string(hash[:])
+}
+
+func (a *Agent) connectorSession(ctx context.Context, x connector.Connector, key string) (connectorClient, []mcp.Tool, error) {
+	a.connectorCacheMu.Lock()
+	if cached, ok := a.connectorCache[key]; ok && a.now().Before(cached.expiresAt) {
+		a.connectorCacheMu.Unlock()
+		return cached.client, cached.tools, nil
+	}
+	a.connectorCacheMu.Unlock()
+
+	client, tools, err := a.openConnector(ctx, x)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.connectorCacheMu.Lock()
+	if a.connectorCache == nil {
+		a.connectorCache = map[string]cachedConnectorSession{}
+	}
+	a.connectorCache[key] = cachedConnectorSession{client: client, tools: tools, expiresAt: a.now().Add(connectorCacheTTL)}
+	a.connectorCacheMu.Unlock()
+	return client, tools, nil
+}
+
+func (a *Agent) forgetConnectorSession(key string) {
+	a.connectorCacheMu.Lock()
+	delete(a.connectorCache, key)
+	a.connectorCacheMu.Unlock()
 }
 
 func connectorUnauthorized(err error) bool {

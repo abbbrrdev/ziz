@@ -88,6 +88,8 @@ type Agent struct {
 	connectorOpen        connectorOpener
 	connectorPendingMu   sync.Mutex
 	connectorPending     map[string]pendingConnectorAction
+	connectorCacheMu     sync.Mutex
+	connectorCache       map[string]cachedConnectorSession
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -168,7 +170,7 @@ func (a *Agent) SetConnectorRefresh(f func(context.Context, connector.Connector,
 }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
-	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}}
+	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}}
 	a.toolIndex = map[string]tool{}
 	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), browserTools()) {
 		a.toolIndex[t.def.Name] = t

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/connector"
@@ -88,6 +89,36 @@ func TestConnectorRefreshesAfterUnauthorizedResponse(t *testing.T) {
 	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, connectorCall("list_issues", `{}`))
 	if got.IsError || len(client.calls) != 1 || fmt.Sprint(opened) != "[old new]" || fmt.Sprint(refreshes) != "[false true]" {
 		t.Fatalf("refresh/retry = %+v; opened=%v refreshes=%v calls=%v", got, opened, refreshes, client.calls)
+	}
+}
+
+func TestConnectorSessionIsCachedForTenMinutes(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetConnectors(testConnectorStore(t), nil)
+	now := a.now()
+	a.now = func() time.Time { return now }
+	client := &fakeConnectorClient{}
+	opens := 0
+	a.connectorOpen = func(context.Context, connector.Connector) (connectorClient, []mcp.Tool, error) {
+		opens++
+		return client, []mcp.Tool{{Name: "list_issues"}}, nil
+	}
+	call := connectorCall("list_issues", `{}`)
+	if got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, call); got.IsError {
+		t.Fatal(got)
+	}
+	if got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, call); got.IsError {
+		t.Fatal(got)
+	}
+	if opens != 1 || len(client.calls) != 2 {
+		t.Fatalf("within TTL: opens=%d calls=%d", opens, len(client.calls))
+	}
+	now = now.Add(connectorCacheTTL + time.Second)
+	if got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, call); got.IsError {
+		t.Fatal(got)
+	}
+	if opens != 2 || len(client.calls) != 3 {
+		t.Fatalf("after TTL: opens=%d calls=%d", opens, len(client.calls))
 	}
 }
 
