@@ -295,11 +295,10 @@ func (o *OAuth) Callback(ctx context.Context, code, state, binding string) (Conn
 	if token.AccessToken == "" {
 		return Connector{}, errors.New("oauth token response has no access_token")
 	}
-	cli, tools, e := mcp.Connect(ctx, p.Name, p.Resource, token.AccessToken)
+	_, tools, e := mcp.Connect(ctx, p.Name, p.Resource, token.AccessToken)
 	if e != nil {
 		return Connector{}, e
 	}
-	_ = cli
 	return o.Store.Add(ctx, Connector{
 		Owner: p.Owner, Name: p.Name, URL: p.Resource, Auth: "oauth", Token: token.AccessToken,
 		RefreshToken: token.RefreshToken, ExpiresAt: tokenExpiry(o.currentTime(), token.ExpiresIn),

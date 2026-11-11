@@ -43,12 +43,10 @@ func (a *app) handleConnectorForm(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	e = connector.SafeURL(ctx, raw)
-	var cli *mcp.Client
 	var tools []mcp.Tool
 	if e == nil {
-		cli, tools, e = mcp.Connect(ctx, name, raw, token)
+		_, tools, e = mcp.Connect(ctx, name, raw, token)
 	}
-	_ = cli
 	if e == nil {
 		_, e = a.connectors.Add(ctx, connector.Connector{Owner: owner, Name: name, URL: raw, Auth: auth, Token: token, Tools: tools})
 	}
