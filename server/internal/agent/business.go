@@ -257,6 +257,9 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		res["note"] = "данные OpenStreetMap могут быть неполными: если у места нет телефона или нужного заведения нет — " +
 			"найди через веб-поиск (search__web_search) «<название> <город> телефон whatsapp»; рейтингов здесь нет"
 	}
+	if len(found) >= 2 {
+		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+	}
 	return res, nil
 }
 

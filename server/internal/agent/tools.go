@@ -364,7 +364,11 @@ func runKinoMovies(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if p.Query != "" {
 		movies = kino.FindMovie(movies, p.Query)
 	}
-	return map[string]any{"city": city.Name, "movies": movies}, nil
+	res := map[string]any{"city": city.Name, "movies": movies}
+	if len(movies) >= 2 {
+		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+	}
+	return res, nil
 }
 
 func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -399,7 +403,11 @@ func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if len(sessions) > p.Limit {
 		sessions = sessions[:p.Limit]
 	}
-	return map[string]any{"city": city.Name, "total": total, "sessions": sessions}, nil
+	res := map[string]any{"city": city.Name, "total": total, "sessions": sessions}
+	if len(sessions) >= 2 {
+		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+	}
+	return res, nil
 }
 
 // runKinoEvents fetches the given category, or — when none is given — every
