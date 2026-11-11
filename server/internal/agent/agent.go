@@ -29,6 +29,7 @@ import (
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
 	"github.com/rauan/ziz/internal/weather"
+	"github.com/rauan/ziz/internal/widget"
 )
 
 const (
@@ -330,21 +331,17 @@ type briefingSection struct {
 	facts  []string
 }
 
-// Briefing composes the morning briefing for handle: weather, air quality,
-// exchange rates and today's reminders, written by the model in Ziz's voice
-// as a card with one labeled section per kind of fact that has data.
-// The scheduler calls this once a day at the person's chosen time.
-func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
-	now := a.now().In(a.loc)
+// briefingFacts gathers the morning briefing's facts grouped by card section
+// (see docs/tasks/13-rich-messages.md step 3), skipping any section that has
+// nothing to say. Shared by Briefing (which turns it into prose for text
+// channels) and BriefingWidget (task 14, which needs the raw structure).
+func (a *Agent) briefingFacts(ctx context.Context, handle string, now time.Time) []briefingSection {
 	u := a.store.User(handle, a.defaultCity)
 	city, ok := kino.CityByID(u.City)
 	if !ok {
 		city, _ = kino.CityByID(a.defaultCity)
 	}
 
-	// Grouped by card section (see docs/tasks/13-rich-messages.md step 3) so
-	// the model can head each one with its emoji label and skip empty ones;
-	// render.Telegram/WhatsApp then turn the bold headers into a real card.
 	var sections []briefingSection
 	add := func(header string, facts ...string) {
 		if facts = slices.DeleteFunc(facts, func(s string) bool { return s == "" }); len(facts) > 0 {
@@ -395,6 +392,32 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 	}
 	add("✉️ Почта", mailFacts...)
 
+	return sections
+}
+
+// BriefingWidget is briefingFacts shaped for the task-14 Telegram Widget
+// (plain facts, no model call — the widget renders them directly, unlike
+// Briefing's LLM-written prose for text channels).
+func (a *Agent) BriefingWidget(ctx context.Context, handle string) (widget.BriefingData, error) {
+	now := a.now().In(a.loc)
+	sections := a.briefingFacts(ctx, handle, now)
+	if len(sections) == 0 {
+		return widget.BriefingData{}, errors.New("briefing: no data available (weather, rates and reminders all failed)")
+	}
+	data := widget.BriefingData{Date: now.Format("2006-01-02")}
+	for _, s := range sections {
+		data.Sections = append(data.Sections, widget.BriefingDataSection{Header: s.header, Lines: s.facts})
+	}
+	return data, nil
+}
+
+// Briefing composes the morning briefing for handle: weather, air quality,
+// exchange rates and today's reminders, written by the model in Ziz's voice
+// as a card with one labeled section per kind of fact that has data.
+// The scheduler calls this once a day at the person's chosen time.
+func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
+	now := a.now().In(a.loc)
+	sections := a.briefingFacts(ctx, handle, now)
 	if len(sections) == 0 {
 		return "", errors.New("briefing: no data available (weather, rates and reminders all failed)")
 	}

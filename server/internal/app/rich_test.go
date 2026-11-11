@@ -23,6 +23,7 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/weather"
+	"github.com/rauan/ziz/internal/widget"
 )
 
 // fakePollChannel is a WhatsApp-like plugin: an ordinary Channel that also
@@ -42,6 +43,118 @@ func testOptions() rich.Options {
 		{Title: "Дюна", Subtitle: "19:30", Choice: "Дюна в 19:30"},
 		{Title: "Аватар", Subtitle: "21:00", Choice: "Аватар в 21:00", URL: "https://kino.kz/tickets"},
 	}}
+}
+
+// TestShowOptionsTelegramSendsWidgetWhenEnabled checks that with
+// ZIZ_TG_WIDGETS=on and a working sendWidget, a private chat gets a live
+// Widget (not the button card) and the batch is bound to that message.
+func TestShowOptionsTelegramSendsWidgetWhenEnabled(t *testing.T) {
+	var sawWidget, sawCard bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sendWidget"):
+			sawWidget = true
+			w.Write([]byte(`{"ok":true,"result":{"message_id":90}}`))
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			sawCard = true
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+		default:
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+		}
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{TGWidgets: true}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	if !sawWidget || sawCard {
+		t.Fatalf("sawWidget=%v sawCard=%v, want widget only", sawWidget, sawCard)
+	}
+}
+
+// TestShowOptionsTelegramFallsBackToCardOnSendWidgetError checks that a
+// sendWidget failure (any reason) falls back to the task-13 button card
+// instead of losing the message.
+func TestShowOptionsTelegramFallsBackToCardOnSendWidgetError(t *testing.T) {
+	var sawCard bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sendWidget"):
+			w.Write([]byte(`{"ok":false,"error_code":400,"description":"widget rejected"}`))
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			sawCard = true
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+		default:
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+		}
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{TGWidgets: true}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	if !sawCard {
+		t.Fatal("sendWidget error must fall back to the button card, but no sendMessage happened")
+	}
+}
+
+// TestShowOptionsTelegramConfirmShapeUsesConfirmWidget checks that a 2-item
+// Да/Нет show_options card (persona.go's confirmation convention) renders
+// as the dedicated confirm Widget, not the generic options one.
+func TestShowOptionsTelegramConfirmShapeUsesConfirmWidget(t *testing.T) {
+	var sentHTML string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendWidget") {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sentHTML, _ = body["html"].(string)
+			w.Write([]byte(`{"ok":true,"result":{"message_id":91}}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{TGWidgets: true}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	confirm := rich.Options{Title: "Забронировать столик на 4, пт 20:00?", Items: []rich.Option{
+		{Title: "✅ Да", Choice: "да"}, {Title: "✖️ Нет", Choice: "нет"},
+	}}
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, confirm); err != nil {
+		t.Fatal(err)
+	}
+	confirmHTML, err := widget.HTML(widget.Confirm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sentHTML != confirmHTML {
+		t.Fatal("confirm-shaped show_options must use the confirm widget template")
+	}
 }
 
 // TestShowOptionsWhatsAppSendsCleanTextAndPoll checks the WhatsApp personal
@@ -188,12 +301,17 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 // answering within the fake 15s window), and a correctly bound one feeds the
 // agent the resolved choice, exactly like a button press would.
 func TestHandleTelegramWidgetQuery(t *testing.T) {
-	var answers []map[string]any
+	var answers, edits []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/answerWidgetQuery") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/answerWidgetQuery"):
 			var body map[string]any
 			_ = jsonDecode(r, &body)
 			answers = append(answers, body)
+		case strings.HasSuffix(r.URL.Path, "/editMessageWidgetData"):
+			var body map[string]any
+			_ = jsonDecode(r, &body)
+			edits = append(edits, body)
 		}
 		w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
@@ -209,7 +327,11 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := actions.BindWidget(batch.ID, 42, 55); err != nil {
+	confirmData, err := (widget.ConfirmData{Question: "Забронировать?", YesID: acts[0].ID, NoID: acts[1].ID}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := actions.BindWidget(batch.ID, 42, 55, "confirm", confirmData); err != nil {
 		t.Fatal(err)
 	}
 
@@ -246,6 +368,12 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	}
 	if prompt := llm.lastPrompt(); prompt != "да" {
 		t.Fatalf("prompt = %q, want the resolved choice", prompt)
+	}
+	if len(edits) != 1 || edits[0]["chat_data"] == nil || !strings.Contains(edits[0]["chat_data"].(string), `"d":"yes"`) {
+		t.Fatalf("edits = %v, want chat_data with d:yes", edits)
+	}
+	if got, _ := actions.Batch(batch.ID); !strings.Contains(got.WidgetData, `"d":"yes"`) {
+		t.Fatalf("stored WidgetData not updated: %q", got.WidgetData)
 	}
 }
 

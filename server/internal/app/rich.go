@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/telegram"
+	"github.com/rauan/ziz/internal/widget"
 )
 
 // pollSender is implemented by a channel plugin (WhatsApp) that can start a
@@ -62,7 +64,7 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 
 	switch {
 	case strings.HasPrefix(handle, "tg:") || strings.HasPrefix(handle, "tgg:"):
-		return rm.showTelegram(ctx, handle, options, acts, imageURL)
+		return rm.showTelegram(ctx, handle, options, batch, acts, imageURL)
 	case strings.HasPrefix(handle, "wag:"):
 		return rm.showWhatsAppGroup(ctx, *msg, options)
 	case strings.HasPrefix(handle, "wa:"):
@@ -77,13 +79,27 @@ func telegramChatIDFromHandle(handle string) (int64, error) {
 	return strconv.ParseInt(id, 10, 64)
 }
 
-func (rm *richManager) showTelegram(ctx context.Context, handle string, options rich.Options, acts []action.Action, imageURL string) error {
+// showTelegram sends the task-13 button card, unless ZIZ_TG_WIDGETS is on
+// and this is a private chat — then it tries a live Telegram Widget first
+// (task 14) and only falls back to the card if that fails for any reason
+// (too many items, oversized chat_data, sendWidget error, …).
+func (rm *richManager) showTelegram(ctx context.Context, handle string, options rich.Options, batch action.Batch, acts []action.Action, imageURL string) error {
 	if rm.r.tg == nil {
 		return errors.New("telegram не подключён")
 	}
 	chatID, err := telegramChatIDFromHandle(handle)
 	if err != nil {
 		return err
+	}
+	// A photo card has no equivalent inside a widget (no network, only
+	// data:/inline SVG images) — the existing SendCardPhoto below already
+	// handles it well, so only try the widget when there's no image.
+	if rm.a.cfg.TGWidgets && imageURL == "" && strings.HasPrefix(handle, "tg:") {
+		werr := rm.showTelegramWidget(ctx, chatID, batch, options, acts)
+		if werr == nil {
+			return nil
+		}
+		rm.a.log.Warn("widget: falling back to button card", "err", werr)
 	}
 	rows := make([][]telegram.InlineButton, 0, len(options.Items))
 	for i, it := range options.Items {
@@ -98,6 +114,60 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		return rm.r.tg.SendCardPhoto(ctx, chatID, imageURL, text, rows)
 	}
 	return rm.r.tg.SendCard(ctx, chatID, text, rows)
+}
+
+// confirmShape detects the show_options Да/Нет confirmation shape (see
+// persona.go) so it can be shown as the dedicated confirm Widget instead of
+// a generic 2-item options list.
+func confirmShape(items []rich.Option) (yes, no int, ok bool) {
+	if len(items) != 2 {
+		return 0, 0, false
+	}
+	c0 := strings.ToLower(strings.TrimSpace(items[0].Choice))
+	c1 := strings.ToLower(strings.TrimSpace(items[1].Choice))
+	switch {
+	case c0 == "да" && c1 == "нет":
+		return 0, 1, true
+	case c0 == "нет" && c1 == "да":
+		return 1, 0, true
+	default:
+		return 0, 0, false
+	}
+}
+
+func (rm *richManager) showTelegramWidget(ctx context.Context, chatID int64, batch action.Batch, options rich.Options, acts []action.Action) error {
+	if yes, no, ok := confirmShape(options.Items); ok {
+		return rm.sendWidget(ctx, chatID, batch, widget.Confirm,
+			widget.ConfirmData{Question: options.Title, YesID: acts[yes].ID, NoID: acts[no].ID}, 1)
+	}
+	if len(options.Items) > 6 {
+		return fmt.Errorf("widget: %d options is over the widget's 6-row limit", len(options.Items))
+	}
+	items := make([]widget.OptionsDataItem, len(options.Items))
+	for i, it := range options.Items {
+		items[i] = widget.OptionsDataItem{Title: it.Title, Subtitle: it.Subtitle, Price: it.Price, URL: it.URL, ID: acts[i].ID}
+	}
+	return rm.sendWidget(ctx, chatID, batch, widget.Options, widget.OptionsData{Title: options.Title, Items: items, Note: options.Note}, len(items))
+}
+
+// widgetData is satisfied by every internal/widget chat_data type.
+type widgetData interface{ Marshal() (string, error) }
+
+func (rm *richManager) sendWidget(ctx context.Context, chatID int64, batch action.Batch, kind widget.Kind, data widgetData, rows int) error {
+	chatData, err := data.Marshal()
+	if err != nil {
+		return err
+	}
+	html, err := widget.HTML(kind)
+	if err != nil {
+		return err
+	}
+	width, height := widget.Size(kind, rows)
+	messageID, err := rm.r.tg.SendWidget(ctx, chatID, html, width, height, chatData, "", true)
+	if err != nil {
+		return err
+	}
+	return rm.actions.BindWidget(batch.ID, chatID, messageID, string(kind), chatData)
 }
 
 // showWhatsAppPersonal sends a clean numbered text (ordinary WhatsApp
@@ -206,5 +276,61 @@ func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r ro
 		return
 	}
 	_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "ok")
+	a.updateWidgetAfterTap(ctx, r, act)
 	a.incoming(d, r, owner, act.Payload)
+}
+
+// updateWidgetAfterTap makes the widget "come alive" after a tap: the
+// options template highlights the chosen row, the confirm template swaps
+// its buttons for the result — both from the SAME chat_data shape the
+// widget was created with (editMessageWidgetData replaces chat_data
+// wholesale, so this reads the last snapshot back rather than guessing it).
+// Best-effort: a failure here still lets the agent react normally in chat.
+func (a *app) updateWidgetAfterTap(ctx context.Context, r router, act action.Action) {
+	b, ok := a.actions.Batch(act.BatchID)
+	if !ok || b.WidgetMessageID == 0 {
+		return
+	}
+	var next string
+	switch widget.Kind(b.WidgetKind) {
+	case widget.Options:
+		var data widget.OptionsData
+		if err := json.Unmarshal([]byte(b.WidgetData), &data); err != nil {
+			a.log.Warn("widget: decode options chat_data", "err", err)
+			return
+		}
+		data.Sel = act.ID
+		js, err := data.Marshal()
+		if err != nil {
+			a.log.Warn("widget: re-marshal options chat_data", "err", err)
+			return
+		}
+		next = js
+	case widget.Confirm:
+		var data widget.ConfirmData
+		if err := json.Unmarshal([]byte(b.WidgetData), &data); err != nil {
+			a.log.Warn("widget: decode confirm chat_data", "err", err)
+			return
+		}
+		if act.ID == data.YesID {
+			data.Done = "yes"
+		} else {
+			data.Done = "no"
+		}
+		js, err := data.Marshal()
+		if err != nil {
+			a.log.Warn("widget: re-marshal confirm chat_data", "err", err)
+			return
+		}
+		next = js
+	default:
+		return
+	}
+	if err := r.tg.EditWidgetData(ctx, b.WidgetChatID, b.WidgetMessageID, next, ""); err != nil {
+		a.log.Warn("widget: edit after tap", "err", err)
+		return
+	}
+	if err := a.actions.UpdateWidgetData(b.ID, next); err != nil {
+		a.log.Warn("widget: save updated chat_data", "err", err)
+	}
 }

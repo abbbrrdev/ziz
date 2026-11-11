@@ -50,8 +50,13 @@ type Batch struct {
 	// WidgetChatID/WidgetMessageID identify the Telegram Widget message this
 	// batch belongs to (task 14), so a widget_query can be rejected unless it
 	// really came from that exact message, not just a guessed/stale id.
-	WidgetChatID    int64 `json:"widget_chat_id,omitempty"`
-	WidgetMessageID int64 `json:"widget_message_id,omitempty"`
+	WidgetChatID    int64  `json:"widget_chat_id,omitempty"`
+	WidgetMessageID int64  `json:"widget_message_id,omitempty"`
+	WidgetKind      string `json:"widget_kind,omitempty"` // internal/widget.Kind, e.g. "options", "confirm"
+	// WidgetData is the exact chat_data last sent/edited for this widget —
+	// editMessageWidgetData replaces chat_data wholesale, so updating one
+	// field (e.g. marking a choice) needs the full previous payload back.
+	WidgetData string `json:"widget_data,omitempty"`
 }
 
 type disk struct {
@@ -118,6 +123,30 @@ func (s *Store) CreateBatch(owner, group, author string, labels, payloads []stri
 	return b, actions, nil
 }
 
+// Batch returns a copy of a stored batch, mainly so a widget_query handler
+// can read WidgetKind/WidgetData to build the next chat_data (see internal/app).
+func (s *Store) Batch(id string) (Batch, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.disk.Batches[id]
+	return b, ok
+}
+
+// UpdateWidgetData overwrites the batch's remembered chat_data after a
+// successful editMessageWidgetData call, so the next tap still has the full
+// payload to merge its own change into.
+func (s *Store) UpdateWidgetData(batchID, data string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.disk.Batches[batchID]
+	if !ok {
+		return ErrNotFound
+	}
+	b.WidgetData = data
+	s.disk.Batches[batchID] = b
+	return s.saveLocked()
+}
+
 // BindNativePoll records the opaque WhatsApp poll id after delivery.
 func (s *Store) BindNativePoll(batchID, nativeID string) error {
 	if nativeID == "" {
@@ -155,16 +184,18 @@ func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
 }
 
 // BindWidget records which exact Telegram message a batch's Widget was sent
-// as, so ResolveWidget can reject a widget_query that doesn't come from that
-// message (a stale or guessed action id for the right owner isn't enough).
-func (s *Store) BindWidget(batchID string, chatID, messageID int64) error {
+// as, plus its kind and current chat_data, so ResolveWidget can reject a
+// widget_query that doesn't come from that message (a stale or guessed
+// action id for the right owner isn't enough) and a later tap can rebuild
+// the next chat_data from the last one.
+func (s *Store) BindWidget(batchID string, chatID, messageID int64, kind, data string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, ok := s.disk.Batches[batchID]
 	if !ok {
 		return ErrNotFound
 	}
-	b.WidgetChatID, b.WidgetMessageID = chatID, messageID
+	b.WidgetChatID, b.WidgetMessageID, b.WidgetKind, b.WidgetData = chatID, messageID, kind, data
 	s.disk.Batches[b.ID] = b
 	return s.saveLocked()
 }

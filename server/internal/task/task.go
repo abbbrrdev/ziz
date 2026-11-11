@@ -35,6 +35,10 @@ const (
 	LinkBrowser  = "browser" // task 4 (cloud browser), not wired yet
 	LinkReminder = "reminder"
 	LinkTicket   = "ticket" // task 11 (billing), not wired yet
+	// LinkWidget holds "chatID:messageID" for the task's live Telegram status
+	// Widget (task 14), if any — at most one per task, kept current by editing
+	// the same message rather than ever adding a second link.
+	LinkWidget = "widget"
 
 	// KindFollowup marks a lightweight, quietly-tracked intent (docs/tasks/03-proactive.md) —
 	// "on the weekend I want to go to the movies" — as opposed to the zero-value

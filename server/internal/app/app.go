@@ -661,6 +661,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		},
 		OnBriefingSent: func(handle, text string) {
 			_ = a.store.AppendHistory(handle, store.Turn{Role: "assistant", Text: text, At: time.Now()})
+			a.sendBriefingWidget(ctx, r, handle)
 		},
 	}
 	wg.Add(1)
@@ -947,12 +948,16 @@ func (a *app) advanceTask(ctx context.Context, d *dispatcher, taskID, event stri
 		a.log.Error("task advance", "id", taskID, "err", err)
 		return false
 	}
-	if reply == "" {
-		return false
-	}
 	t, err := a.tasks.Get(taskID)
 	if err != nil {
 		a.log.Error("task advance: lookup owner", "id", taskID, "err", err)
+		return false
+	}
+	// Keep the live status Widget current even on a silent advance (most of
+	// them are — see task_update) — the text reply below is only sent when
+	// there's something to say, but the widget always reflects the plan.
+	a.syncTaskStatusWidget(ctx, d.out, t)
+	if reply == "" {
 		return false
 	}
 	if err := d.out.Send(ctx, t.Owner, reply); err != nil {

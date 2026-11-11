@@ -54,7 +54,7 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 	if _, err := s.ResolveWidget(actions[0].ID, "tg:42", 42, 55); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unbound batch err = %v, want forbidden", err)
 	}
-	if err := s.BindWidget(b.ID, 42, 55); err != nil {
+	if err := s.BindWidget(b.ID, 42, 55, "confirm", `{"q":"?"}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ResolveWidget(actions[0].ID, "tg:999", 42, 55); !errors.Is(err, ErrForbidden) {
@@ -65,6 +65,15 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 	}
 	if got, err := s.ResolveWidget(actions[0].ID, "tg:42", 42, 55); err != nil || got.Payload != "да" {
 		t.Fatalf("ResolveWidget = %#v, %v", got, err)
+	}
+	if got, ok := s.Batch(b.ID); !ok || got.WidgetKind != "confirm" || got.WidgetData != `{"q":"?"}` {
+		t.Fatalf("Batch = %#v, %v", got, ok)
+	}
+	if err := s.UpdateWidgetData(b.ID, `{"q":"?","d":"yes"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Batch(b.ID); got.WidgetData != `{"q":"?","d":"yes"}` {
+		t.Fatalf("WidgetData after update = %q", got.WidgetData)
 	}
 	now = now.Add(24*time.Hour + time.Second)
 	if _, err := s.ResolveWidget(actions[0].ID, "tg:42", 42, 55); !errors.Is(err, ErrExpired) {

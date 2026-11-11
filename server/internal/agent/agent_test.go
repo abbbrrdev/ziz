@@ -323,6 +323,38 @@ func TestBriefingComposesFromFactsAndTodaysReminders(t *testing.T) {
 	}
 }
 
+// TestBriefingWidgetSkipsTheModel checks the task-14 widget path returns the
+// same structured facts as the text briefing's prompt, but without ever
+// calling the LLM (no extra request recorded).
+func TestBriefingWidgetSkipsTheModel(t *testing.T) {
+	llm := &scriptedLLM{}
+	a, st := newTestAgentWithData(t, llm)
+	if err := st.SetCity("u1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReminder("u1", a.now(), "в 10 у тебя пара"); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := a.BriefingWidget(context.Background(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(llm.reqs) != 0 {
+		t.Fatal("BriefingWidget must not call the model")
+	}
+	if data.Date == "" {
+		t.Fatal("no date")
+	}
+	headers := map[string]bool{}
+	for _, s := range data.Sections {
+		headers[s.Header] = true
+	}
+	if !headers["🌤 Погода"] || !headers["💱 Курсы"] || !headers["📅 Сегодня"] {
+		t.Fatalf("sections = %+v", data.Sections)
+	}
+}
+
 func TestSystemPromptOffersBriefingOnce(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{
 		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ок"}}},
