@@ -25,6 +25,18 @@ func TestGitHubAuthorizationUsesFixedEndpointsAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if u.Path == "" || !strings.HasPrefix(u.Path, "/oauth/github/start/") {
+		t.Fatalf("GitHub start URL = %s", u)
+	}
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
+	providerURL, binding, _, _, ok := o.StartAuthorization(state)
+	if !ok || binding == "" {
+		t.Fatal("GitHub start state was not available for the binding page")
+	}
+	u, err = url.Parse(providerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if u.Scheme != "https" || u.Host != "github.com" || u.Path != "/login/oauth/authorize" {
 		t.Fatalf("GitHub authorize URL = %s", u)
 	}

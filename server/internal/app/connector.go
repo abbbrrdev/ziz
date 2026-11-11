@@ -64,7 +64,8 @@ func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Reques
 		web.WriteHTML(w, 404, "Подключения недоступны", "<p>Функция не настроена.</p>")
 		return
 	}
-	x, err := a.connectorOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	x, err := a.connectorOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "mcp"))
+	clearOAuthBindingCookie(w, "mcp")
 	if err != nil {
 		web.WriteHTML(w, 400, "Не удалось подключить", "<p>"+html.EscapeString(err.Error())+"</p>")
 		return
@@ -83,7 +84,8 @@ func (a *app) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request, 
 		web.WriteHTML(w, 404, "GitHub недоступен", "<p>OAuth не настроен.</p>")
 		return
 	}
-	x, err := a.githubOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	x, err := a.githubOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "github"))
+	clearOAuthBindingCookie(w, "github")
 	if err != nil {
 		web.WriteHTML(w, 400, "Не удалось подключить GitHub", "<p>"+html.EscapeString(err.Error())+"</p>")
 		return
@@ -92,4 +94,47 @@ func (a *app) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request, 
 	_ = d.out.Send(r.Context(), x.Owner, text)
 	_ = a.store.AppendHistory(x.Owner, store.Turn{Role: "assistant", Text: text, At: a.now()})
 	web.WriteHTML(w, 200, "GitHub подключён", "<p>GitHub подключён. Вернитесь в чат с Ziz.</p>")
+}
+
+func (a *app) handleConnectorOAuthStart(w http.ResponseWriter, r *http.Request, oauth *connector.OAuth, provider string) {
+	authorizationURL, binding, owner, name, ok := oauth.StartAuthorization(r.PathValue("state"))
+	if !ok {
+		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела", "<p>Эта ссылка уже использована или устарела. Вернись в чат к Ziz и попроси новую.</p>")
+		return
+	}
+	if r.Method == http.MethodGet {
+		web.WriteHTML(w, http.StatusOK, "Подтвердить подключение", `<p>Подключаем сервис <strong>`+html.EscapeString(name)+`</strong> для аккаунта `+html.EscapeString(maskedOwner(owner))+`.</p><form method="post"><button>Продолжить к входу</button></form><p>Продолжая, ты откроешь официальный вход сервиса.</p>`)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     oauthBindingCookieName(provider),
+		Value:    binding,
+		Path:     "/oauth/" + provider + "/callback",
+		MaxAge:   int((10 * time.Minute).Seconds()),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, authorizationURL, http.StatusFound)
+}
+
+func oauthBindingCookieName(provider string) string { return "ziz_oauth_" + provider }
+
+func oauthBindingCookie(r *http.Request, provider string) string {
+	cookie, err := r.Cookie(oauthBindingCookieName(provider))
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func clearOAuthBindingCookie(w http.ResponseWriter, provider string) {
+	http.SetCookie(w, &http.Cookie{Name: oauthBindingCookieName(provider), Value: "", Path: "/oauth/" + provider + "/callback", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+func maskedOwner(owner string) string {
+	if i := strings.IndexByte(owner, ':'); i >= 0 {
+		return owner[:i+1] + "••••"
+	}
+	return "••••"
 }

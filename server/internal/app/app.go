@@ -586,9 +586,21 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.web.Handle("POST /connectors/add/{token}", a.handleConnectorForm)
 	}
 	if a.connectorOAuth != nil {
+		a.web.Handle("GET /oauth/mcp/start/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthStart(w, r, a.connectorOAuth, "mcp")
+		})
+		a.web.Handle("POST /oauth/mcp/start/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthStart(w, r, a.connectorOAuth, "mcp")
+		})
 		a.web.Handle("GET /oauth/mcp/callback", func(w http.ResponseWriter, r *http.Request) { a.handleConnectorOAuthCallback(w, r, d) })
 	}
 	if a.githubOAuth != nil {
+		a.web.Handle("GET /oauth/github/start/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthStart(w, r, a.githubOAuth, "github")
+		})
+		a.web.Handle("POST /oauth/github/start/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthStart(w, r, a.githubOAuth, "github")
+		})
 		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)

@@ -30,6 +30,7 @@ type pendingOAuth struct {
 	Owner, Name, Resource, Verifier, ClientID, TokenEndpoint string
 	ClientSecret                                             string
 	Created                                                  time.Time
+	AuthorizationURL, Binding                                string
 }
 
 const (
@@ -60,12 +61,17 @@ func (o *OAuth) StartPreconfigured(ctx context.Context, owner, name, resource, c
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "scope": {githubScope}}
-	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: githubTokenEndpointURL, Created: o.currentTime()}); err != nil {
+	binding, err := randText(24)
+	if err != nil {
 		return "", err
 	}
-	return githubAuthorizeEndpoint + "?" + q.Encode(), nil
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/github/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "scope": {githubScope}}
+	authorizationURL := githubAuthorizeEndpoint + "?" + q.Encode()
+	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, ClientSecret: clientSecret, TokenEndpoint: githubTokenEndpointURL, Created: o.currentTime(), AuthorizationURL: authorizationURL, Binding: binding}); err != nil {
+		return "", err
+	}
+	return o.PublicURL("/oauth/github/start/" + state), nil
 }
 
 type OAuth struct {
@@ -130,12 +136,17 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	if e != nil {
 		return "", e
 	}
+	binding, e := randText(24)
+	if e != nil {
+		return "", e
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {resource}}
-	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: o.currentTime()}); err != nil {
+	authorizationURL := meta.AuthorizationEndpoint + "?" + q.Encode()
+	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: o.currentTime(), AuthorizationURL: authorizationURL, Binding: binding}); err != nil {
 		return "", err
 	}
-	return meta.AuthorizationEndpoint + "?" + q.Encode(), nil
+	return o.PublicURL("/oauth/mcp/start/" + state), nil
 }
 
 // protectedMeta follows the MCP authorization challenge. Servers such as
@@ -222,13 +233,28 @@ func authorizationMetadataURL(issuer string) (string, error) {
 	u.RawPath = ""
 	return u.String(), nil
 }
-func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, error) {
+
+// StartAuthorization returns the provider URL and opaque binding for a short
+// Ziz-hosted start page. The binding is put in an HttpOnly cookie by the web
+// handler and must return with the provider callback.
+func (o *OAuth) StartAuthorization(state string) (authorizationURL, binding, owner, name string, ok bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.purgePendingLocked(o.currentTime())
+	pending, ok := o.pending[state]
+	if !ok || pending.AuthorizationURL == "" || pending.Binding == "" {
+		return "", "", "", "", false
+	}
+	return pending.AuthorizationURL, pending.Binding, pending.Owner, pending.Name, true
+}
+
+func (o *OAuth) Callback(ctx context.Context, code, state, binding string) (Connector, error) {
 	o.mu.Lock()
 	o.purgePendingLocked(o.currentTime())
 	p, ok := o.pending[state]
 	delete(o.pending, state)
 	o.mu.Unlock()
-	if !ok {
+	if !ok || !sameBinding(p.Binding, binding) {
 		return Connector{}, errors.New("oauth link expired")
 	}
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
@@ -280,6 +306,17 @@ func (o *OAuth) Callback(ctx context.Context, code, state string) (Connector, er
 		OAuthTokenEndpoint: p.TokenEndpoint, OAuthClientID: p.ClientID, OAuthGitHub: p.ClientSecret != "",
 		Tools: tools,
 	})
+}
+
+func sameBinding(want, got string) bool {
+	if want == "" || got == "" || len(want) != len(got) {
+		return false
+	}
+	var diff byte
+	for i := range want {
+		diff |= want[i] ^ got[i]
+	}
+	return diff == 0
 }
 
 func (o *OAuth) rememberPending(state string, pending pendingOAuth) error {
