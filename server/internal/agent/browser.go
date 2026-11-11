@@ -84,6 +84,9 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 			a.log.Warn("task: link browser", "task", linkID, "session", id, "err", err)
 		}
 	}
+	if tc.group != nil && a.groups != nil {
+		a.groups.LinkBrowser(*tc.group, id)
+	}
 	return map[string]any{"started": true, "session_id": id, "note": "облачный браузер начал работу; напиши человеку, что займусь этим и пришлю итог"}, nil
 }
 

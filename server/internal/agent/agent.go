@@ -177,6 +177,7 @@ func (a *Agent) SetConnectorRefresh(f func(context.Context, connector.Connector,
 type GroupActions interface {
 	CreatePoll(context.Context, group.Message, string, []string, bool) (group.Poll, error)
 	ClosePoll(context.Context, group.Message, string) (group.Result, error)
+	LinkBrowser(group.Message, string)
 }
 
 func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }

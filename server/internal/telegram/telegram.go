@@ -38,12 +38,15 @@ func New(token string, log *slog.Logger) *Client {
 // Message is one incoming text message from a private chat.
 type Message struct {
 	ChatID       int64
+	MessageID    int64
 	UserID       int64
 	ChatType     string
 	Username     string // without "@", may be empty
 	FirstName    string
 	Text         string
 	ReplyText    string // text of replied-to message, for operator ticket routing
+	ReplyToID    int64
+	ReplyToBot   bool
 	CallbackID   string
 	CallbackData string
 	Date         time.Time
@@ -51,6 +54,16 @@ type Message struct {
 	Location *Location
 	// Voice is set for a voice note or an uploaded audio file (text is empty then).
 	Voice *Voice
+	// Joined is delivered for my_chat_member updates when this bot is added to
+	// a group. It has no ordinary text message.
+	Joined bool
+	// PollAnswer is delivered for a non-anonymous poll created by Ziz.
+	PollAnswer *PollAnswer
+}
+
+type PollAnswer struct {
+	PollID    string
+	OptionIDs []int
 }
 
 type Location struct {
@@ -78,6 +91,36 @@ func (c *Client) SendInline(ctx context.Context, chatID int64, text, label, data
 }
 func (c *Client) AnswerCallback(ctx context.Context, id, text string) error {
 	return c.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id, "text": text}, nil)
+}
+
+// Reply sends text as a reply to a concrete group message.
+func (c *Client) Reply(ctx context.Context, chatID, replyTo int64, text string) error {
+	params := map[string]any{"chat_id": chatID, "text": text}
+	if replyTo != 0 {
+		params["reply_parameters"] = map[string]any{"message_id": replyTo}
+	}
+	return c.call(ctx, "sendMessage", params, nil)
+}
+
+// SendPoll creates a non-anonymous native poll. The returned values are the
+// provider poll id (for poll_answer callbacks) and message id (for stopPoll).
+func (c *Client) SendPoll(ctx context.Context, chatID int64, question string, options []string, multiple bool) (pollID string, messageID int64, err error) {
+	var out struct {
+		MessageID int64 `json:"message_id"`
+		Poll      struct {
+			ID string `json:"id"`
+		} `json:"poll"`
+	}
+	err = c.call(ctx, "sendPoll", map[string]any{"chat_id": chatID, "question": question, "options": options, "is_anonymous": false, "allows_multiple_answers": multiple}, &out)
+	return out.Poll.ID, out.MessageID, err
+}
+
+func (c *Client) StopPoll(ctx context.Context, chatID, messageID int64) error {
+	return c.call(ctx, "stopPoll", map[string]any{"chat_id": chatID, "message_id": messageID}, nil)
+}
+
+func (c *Client) LeaveChat(ctx context.Context, chatID int64) error {
+	return c.call(ctx, "leaveChat", map[string]any{"chat_id": chatID}, nil)
 }
 
 func (e *apiError) Error() string { return fmt.Sprintf("telegram: %d %s", e.Code, e.Desc) }
@@ -141,10 +184,15 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 			var updates []struct {
 				UpdateID int64 `json:"update_id"`
 				Message  *struct {
+					MessageID      int64  `json:"message_id"`
 					Date           int64  `json:"date"`
 					Text           string `json:"text"`
 					ReplyToMessage *struct {
-						Text string `json:"text"`
+						MessageID int64  `json:"message_id"`
+						Text      string `json:"text"`
+						From      struct {
+							IsBot bool `json:"is_bot"`
+						} `json:"from"`
 					} `json:"reply_to_message"`
 					Location *struct {
 						Latitude  float64 `json:"latitude"`
@@ -171,6 +219,25 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 						FirstName string `json:"first_name"`
 					} `json:"from"`
 				} `json:"message"`
+				MyChatMember *struct {
+					Chat struct {
+						ID   int64  `json:"id"`
+						Type string `json:"type"`
+					} `json:"chat"`
+					NewChatMember struct {
+						Status string `json:"status"`
+					} `json:"new_chat_member"`
+				} `json:"my_chat_member"`
+				PollAnswer *struct {
+					PollID string `json:"poll_id"`
+					User   struct {
+						ID        int64  `json:"id"`
+						IsBot     bool   `json:"is_bot"`
+						Username  string `json:"username"`
+						FirstName string `json:"first_name"`
+					} `json:"user"`
+					OptionIDs []int `json:"option_ids"`
+				} `json:"poll_answer"`
 				Callback *struct {
 					ID      string `json:"id"`
 					Data    string `json:"data"`
@@ -189,7 +256,7 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				} `json:"callback_query"`
 			}
 			err := c.call(ctx, "getUpdates", map[string]any{
-				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query"},
+				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query", "my_chat_member", "poll", "poll_answer"},
 			}, &updates)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -213,6 +280,22 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 
 			for _, u := range updates {
 				offset = u.UpdateID + 1 // confirms this update on the next call
+				if joined := u.MyChatMember; joined != nil {
+					if c.IncludeGroups && (joined.Chat.Type == "group" || joined.Chat.Type == "supergroup") && (joined.NewChatMember.Status == "member" || joined.NewChatMember.Status == "administrator") {
+						if !yield(Message{ChatID: joined.Chat.ID, ChatType: joined.Chat.Type, Joined: true, Date: time.Now()}) {
+							return
+						}
+					}
+					continue
+				}
+				if answer := u.PollAnswer; answer != nil {
+					if c.IncludeGroups && !answer.User.IsBot {
+						if !yield(Message{UserID: answer.User.ID, Username: answer.User.Username, FirstName: answer.User.FirstName, Date: time.Now(), PollAnswer: &PollAnswer{PollID: answer.PollID, OptionIDs: answer.OptionIDs}}) {
+							return
+						}
+					}
+					continue
+				}
 				if cb := u.Callback; cb != nil {
 					if !c.IncludeGroups || cb.From.IsBot || (cb.Message.Chat.Type != "group" && cb.Message.Chat.Type != "supergroup") {
 						continue
@@ -232,11 +315,13 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 					continue
 				}
 				msg := Message{
-					ChatID: m.Chat.ID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username,
+					ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username,
 					FirstName: m.From.FirstName, Text: m.Text, Date: date,
 				}
 				if m.ReplyToMessage != nil {
 					msg.ReplyText = m.ReplyToMessage.Text
+					msg.ReplyToID = m.ReplyToMessage.MessageID
+					msg.ReplyToBot = m.ReplyToMessage.From.IsBot
 				}
 				switch {
 				case m.Location != nil:

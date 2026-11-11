@@ -30,6 +30,7 @@ import (
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/httpapi"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/kino"
@@ -145,6 +146,9 @@ type app struct {
 	connectorOAuth *connector.OAuth
 	githubOAuth    *connector.OAuth
 	tickets        *ticket.Store
+	groups         *group.Store
+	groupMu        sync.Mutex
+	groupManager   *groupManager
 	clock          func() time.Time // overridden in tests; nil means time.Now
 	telegramBot    string           // populated after Telegram token validation
 }
@@ -176,6 +180,11 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv}
+	groupStore, err := group.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("groups: %w", err)
+	}
+	a.groups = groupStore
 
 	if cfg.GoogleClientID != "" { // config.Load already required ZIZ_PUBLIC_URL and ZIZ_SECRET_KEY alongside it
 		gsvc, err := google.Open(cfg.DataDir, google.Config{
@@ -409,6 +418,18 @@ func (h *host) IncomingVoice(handle string, audio []byte, mime string, identitie
 	h.a.incomingVoice(h.d, h.r, handle, audio, mime, identities...)
 }
 
+func (h *host) IncomingGroup(message group.Message) {
+	if manager, ok := h.a.agentGroupActions(); ok {
+		manager.Incoming(message)
+	}
+}
+
+func (a *app) agentGroupActions() (*groupManager, bool) {
+	a.groupMu.Lock()
+	defer a.groupMu.Unlock()
+	return a.groupManager, a.groupManager != nil
+}
+
 // allowed checks the allow-list and tells strangers how to get in.
 func (a *app) allowed(d *dispatcher, r router, handle string, identities []string) bool {
 	if a.cfg.Allowed(append([]string{handle}, identities...)...) {
@@ -527,7 +548,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	if a.cfg.Has(config.ChannelTelegram) {
 		r.tg = telegram.New(a.cfg.TelegramToken, a.log)
-		r.tg.IncludeGroups = a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0
+		r.tg.IncludeGroups = (a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0) || a.cfg.Groups != "off"
 		name, err := r.tg.Me(ctx)
 		if err != nil {
 			return fmt.Errorf("telegram token rejected: %w", err)
@@ -574,6 +595,22 @@ func serve(ctx context.Context, plugins []Channel) error {
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	var groups *groupManager
+	if a.cfg.Groups != "off" {
+		groups = newGroupManager(a, d)
+		if r.tg != nil {
+			groups.AddChannel("telegram", telegramGroupChannel{client: r.tg})
+		}
+		for _, plugin := range r.plugins {
+			if adapter, ok := plugin.(interface{ GroupChannel() group.Channel }); ok {
+				groups.AddChannel(plugin.Name(), adapter.GroupChannel())
+			}
+		}
+		a.groupMu.Lock()
+		a.groupManager = groups
+		a.groupMu.Unlock()
+		a.agent.SetGroupActions(groups)
+	}
 	a.startWebBrowser(ctx, d, r, &wg)
 
 	if a.google != nil {
@@ -707,6 +744,14 @@ func serve(ctx context.Context, plugins []Channel) error {
 			defer wg.Done()
 			// Skip what piled up while Ziz was offline for long; answer recent messages.
 			for m := range r.tg.Poll(ctx, time.Now().Add(-10*time.Minute)) {
+				if groups != nil && m.PollAnswer != nil {
+					groups.NativeVote("telegram", m.PollAnswer.PollID, fmt.Sprintf("tg:%d", m.UserID), m.PollAnswer.OptionIDs)
+					continue
+				}
+				if groups != nil && m.Joined {
+					groups.Joined(group.Message{Channel: "telegram", GroupID: fmt.Sprintf("tgg:%d", m.ChatID)})
+					continue
+				}
 				if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
 					if m.CallbackData != "" {
 						if id, ok := strings.CutPrefix(m.CallbackData, "ticket_take:"); ok {
@@ -729,6 +774,18 @@ func serve(ctx context.Context, plugins []Channel) error {
 					continue
 				}
 				if m.ChatType != "private" {
+					if groups != nil && (m.ChatType == "group" || m.ChatType == "supergroup") && m.Text != "" {
+						groupID := fmt.Sprintf("tgg:%d", m.ChatID)
+						text := strings.TrimSpace(m.Text)
+						lower := strings.ToLower(text)
+						mentioned := a.telegramBot != "" && strings.Contains(lower, "@"+strings.ToLower(a.telegramBot))
+						command := strings.HasPrefix(lower, "/ziz")
+						if a.cfg.Groups == "test" && (lower == "/ziz id" || strings.HasPrefix(lower, "/ziz id@")) {
+							_ = groups.reply(ctx, groups.channel("telegram"), group.Message{Channel: "telegram", GroupID: groupID}, "ID этой группы: "+groupID, strconv.FormatInt(m.MessageID, 10))
+							continue
+						}
+						groups.Incoming(group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, AddressedToZiz: mentioned || command, ReplyToZiz: m.ReplyToBot, QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)})
+					}
 					continue
 				}
 				handle := fmt.Sprintf("tg:%d", m.ChatID)
@@ -1278,6 +1335,11 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 				result += "\nЖивой вид браузера: " + liveLink
 			} else {
 				a.log.Warn("browser live link", "err", issueErr)
+			}
+		}
+		if liveLink != "" {
+			if groups, ok := a.agentGroupActions(); ok {
+				groups.BrowserHandoff(ctx, o.ID)
 			}
 		}
 		linkedTask := o.TaskID

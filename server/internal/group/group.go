@@ -84,7 +84,16 @@ type Result struct {
 }
 
 type disk struct {
-	Polls []Poll `json:"polls"`
+	Polls  []Poll                `json:"polls"`
+	Groups map[string]GroupState `json:"groups,omitempty"`
+}
+
+// GroupState contains operational counters only; it never contains message
+// content or member lists.
+type GroupState struct {
+	ReplyDate  string `json:"reply_date,omitempty"`
+	ReplyCount int    `json:"reply_count,omitempty"`
+	TestWarned bool   `json:"test_warned,omitempty"`
 }
 
 // Store writes data/groups.json atomically. It intentionally stores neither
@@ -110,7 +119,50 @@ func Open(dir string) (*Store, error) {
 	if err := json.Unmarshal(b, &s.disk); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", s.path, err)
 	}
+	if s.disk.Groups == nil {
+		s.disk.Groups = map[string]GroupState{}
+	}
 	return s, nil
+}
+
+// AllowReply checks the per-group daily cap without incrementing it.
+func (s *Store) AllowReply(groupID, date string, limit int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.disk.Groups[groupID]
+	return state.ReplyDate != date || state.ReplyCount < limit
+}
+
+func (s *Store) MarkReply(groupID, date string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.disk.Groups == nil {
+		s.disk.Groups = map[string]GroupState{}
+	}
+	state := s.disk.Groups[groupID]
+	if state.ReplyDate != date {
+		state.ReplyDate, state.ReplyCount = date, 0
+	}
+	state.ReplyCount++
+	s.disk.Groups[groupID] = state
+	return s.saveLocked()
+}
+
+// MarkTestWarned makes the one allowed test-mode notice survive a restart.
+// It returns false if the group was already warned.
+func (s *Store) MarkTestWarned(groupID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.disk.Groups == nil {
+		s.disk.Groups = map[string]GroupState{}
+	}
+	state := s.disk.Groups[groupID]
+	if state.TestWarned {
+		return false, nil
+	}
+	state.TestWarned = true
+	s.disk.Groups[groupID] = state
+	return true, s.saveLocked()
 }
 
 func (s *Store) saveLocked() error {
@@ -171,7 +223,8 @@ func (s *Store) FindNative(channel, nativeID string) (Poll, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.disk.Polls {
-		if p.Channel == channel && p.NativeID == nativeID && !p.Closed {
+		providerID, _, _ := strings.Cut(p.NativeID, "|")
+		if p.Channel == channel && (p.NativeID == nativeID || providerID == nativeID) && !p.Closed {
 			return clonePoll(p), true
 		}
 	}

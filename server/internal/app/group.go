@@ -1,0 +1,324 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/telegram"
+)
+
+// groupManager is the single channel-neutral entry point for group traffic.
+// It receives only messages that a channel has already normalized; ordinary
+// chatter is discarded before it reaches the agent or persistent history.
+type groupManager struct {
+	a        *app
+	d        *dispatcher
+	store    *group.Store
+	mu       sync.Mutex
+	channels map[string]group.Channel
+	queues   map[string]chan group.Message
+	last     map[string]time.Time // group + author, 5-second anti-flood gate
+	browsers map[string]group.Message
+}
+
+func newGroupManager(a *app, d *dispatcher) *groupManager {
+	return &groupManager{a: a, d: d, store: a.groups, channels: map[string]group.Channel{}, queues: map[string]chan group.Message{}, last: map[string]time.Time{}, browsers: map[string]group.Message{}}
+}
+
+func (m *groupManager) AddChannel(name string, channel group.Channel) {
+	if channel == nil {
+		return
+	}
+	m.mu.Lock()
+	m.channels[name] = channel
+	m.mu.Unlock()
+}
+
+func (m *groupManager) channel(name string) group.Channel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.channels[name]
+}
+
+func (m *groupManager) date() string { return m.a.now().In(m.a.cfg.Location).Format(time.DateOnly) }
+
+func (m *groupManager) canReply(msg group.Message) bool {
+	return m.store.AllowReply(msg.GroupID, m.date(), m.a.cfg.GroupMaxDay)
+}
+
+func (m *groupManager) reply(ctx context.Context, ch group.Channel, msg group.Message, text, replyTo string) error {
+	if !m.canReply(msg) {
+		return nil
+	}
+	if err := ch.Reply(ctx, msg, text, replyTo); err != nil {
+		return err
+	}
+	if err := m.store.MarkReply(msg.GroupID, m.date()); err != nil {
+		m.a.log.Warn("group: save reply cap", "err", err)
+	}
+	return nil
+}
+
+// Joined greets a group only when group mode is enabled. In test mode an
+// unapproved group gets exactly one notice and Ziz immediately leaves.
+func (m *groupManager) Joined(msg group.Message) {
+	go m.handleJoined(msg)
+}
+
+func (m *groupManager) handleJoined(msg group.Message) {
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return
+	}
+	m.a.log.Info("group joined", "channel", msg.Channel, "group", msg.GroupID)
+	if m.a.cfg.Groups == "test" && !m.a.cfg.GroupAllow[msg.GroupID] {
+		m.warnAndLeave(ch, msg)
+		return
+	}
+	if m.a.cfg.Groups != "off" {
+		_ = m.reply(m.d.ctx, ch, msg, "Привет! Я Ziz. Отмечайте меня или пишите «Ziz, …» — помогу договориться.", "")
+	}
+}
+
+func (m *groupManager) warnAndLeave(ch group.Channel, msg group.Message) {
+	first, err := m.store.MarkTestWarned(msg.GroupID)
+	if err != nil {
+		m.a.log.Warn("group: save test notice", "err", err)
+	}
+	if !first {
+		return
+	}
+	_ = ch.Reply(m.d.ctx, msg, "Я пока в тестовом режиме.", "")
+	if err := ch.Leave(m.d.ctx, msg); err != nil {
+		m.a.log.Warn("group: leave test group", "group", msg.GroupID, "err", err)
+	}
+}
+
+// Incoming keeps all unaddressed content out of storage and model context.
+// The sole exception is an active text-poll vote, which persists only the
+// choice and author id needed to enforce "one latest vote per person".
+func (m *groupManager) Incoming(msg group.Message) {
+	if m.a.cfg.Groups == "off" || msg.GroupID == "" || msg.Author.ID == "" {
+		return
+	}
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return
+	}
+	if m.a.cfg.Groups == "test" && !m.a.cfg.GroupAllow[msg.GroupID] {
+		go m.warnAndLeave(ch, msg)
+		return
+	}
+	if !ch.Capabilities().NativePolls {
+		if poll, ok := m.store.Active(msg.GroupID); ok {
+			if option, ok := group.ParseTextVote(msg.Text, len(poll.Options)); ok {
+				if _, err := m.store.Vote(poll.ID, msg.Author.ID, []int{option}); err != nil {
+					m.a.log.Warn("group: record text vote", "err", err)
+				}
+				return
+			}
+		}
+	}
+	if !msg.AddressedToZiz && !msg.ReplyToZiz {
+		return
+	}
+	key := msg.GroupID + "\x00" + msg.Author.ID
+	now := m.a.now()
+	m.mu.Lock()
+	if previous := m.last[key]; !previous.IsZero() && now.Sub(previous) < 5*time.Second {
+		m.mu.Unlock()
+		return
+	}
+	m.last[key] = now
+	q := m.queues[msg.GroupID]
+	if q == nil {
+		q = make(chan group.Message, 16)
+		m.queues[msg.GroupID] = q
+		go m.worker(q)
+	}
+	m.mu.Unlock()
+	select {
+	case q <- msg:
+	default:
+		m.a.log.Warn("group queue full", "group", msg.GroupID)
+	}
+}
+
+func (m *groupManager) worker(q <-chan group.Message) {
+	for {
+		select {
+		case <-m.d.ctx.Done():
+			return
+		case msg := <-q:
+			ch := m.channel(msg.Channel)
+			if ch == nil || !m.canReply(msg) {
+				continue
+			}
+			replies, err := m.a.agent.HandleGroup(m.d.ctx, msg)
+			if err != nil {
+				m.a.log.Error("group agent", "group", msg.GroupID, "err", err)
+				replies = []string{"Секунду, у меня что-то подвисло 🙈 Напиши ещё раз чуть позже"}
+			}
+			for i, text := range replies {
+				if i > 0 {
+					time.Sleep(700 * time.Millisecond)
+				}
+				if err := m.reply(m.d.ctx, ch, msg, text, msg.ReplyTo); err != nil {
+					m.a.log.Warn("group reply", "group", msg.GroupID, "err", err)
+					break
+				}
+			}
+		}
+	}
+}
+
+func (m *groupManager) CreatePoll(ctx context.Context, msg group.Message, question string, options []string, multiple bool) (group.Poll, error) {
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return group.Poll{}, fmt.Errorf("канал группы %q не подключён", msg.Channel)
+	}
+	nativeID := ""
+	if ch.Capabilities().NativePolls {
+		id, err := ch.CreatePoll(ctx, msg, question, options, multiple)
+		if err != nil {
+			return group.Poll{}, err
+		}
+		nativeID = id
+	}
+	poll, err := m.store.Create(msg.GroupID, msg.Channel, nativeID, question, options, multiple, m.a.now())
+	if err != nil {
+		return group.Poll{}, err
+	}
+	if !ch.Capabilities().NativePolls {
+		lines := []string{question}
+		for i, option := range options {
+			lines = append(lines, fmt.Sprintf("%d) %s", i+1, option))
+		}
+		lines = append(lines, "Ответьте цифрой или «Ziz, 2».")
+		if err := m.reply(ctx, ch, msg, strings.Join(lines, "\n"), msg.ReplyTo); err != nil {
+			return group.Poll{}, err
+		}
+	}
+	return poll, nil
+}
+
+func (m *groupManager) ClosePoll(ctx context.Context, msg group.Message, id string) (group.Result, error) {
+	poll, ok := m.store.Get(id)
+	if !ok || poll.GroupID != msg.GroupID {
+		return group.Result{}, fmt.Errorf("опрос не найден")
+	}
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return group.Result{}, fmt.Errorf("канал группы не подключён")
+	}
+	if poll.NativeID != "" {
+		if err := ch.ClosePoll(ctx, msg, poll.NativeID); err != nil {
+			return group.Result{}, err
+		}
+	}
+	_, result, err := m.store.Close(id, m.a.now())
+	return result, err
+}
+
+func (m *groupManager) NativeVote(channel, nativeID, author string, selections []int) {
+	poll, ok := m.store.FindNative(channel, nativeID)
+	if !ok {
+		return
+	}
+	if _, err := m.store.Vote(poll.ID, author, selections); err != nil {
+		m.a.log.Warn("group: record native vote", "err", err)
+	}
+}
+
+// LinkBrowser remembers that a session was started by a group request. The
+// browser itself belongs to the author (never the group), so a live link and
+// payment stop are sent privately; the group only gets a short status note.
+func (m *groupManager) LinkBrowser(msg group.Message, sessionID string) {
+	m.mu.Lock()
+	m.browsers[sessionID] = msg
+	m.mu.Unlock()
+}
+
+func (m *groupManager) BrowserHandoff(ctx context.Context, sessionID string) {
+	m.mu.Lock()
+	msg, ok := m.browsers[sessionID]
+	delete(m.browsers, sessionID)
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return
+	}
+	name := strings.TrimSpace(msg.Author.Name)
+	if name == "" {
+		name = "автору запроса"
+	}
+	_ = m.reply(ctx, ch, msg, "Отправил живой вид и оплату "+name+" в личку.", "")
+}
+
+// telegramGroupChannel adapts the Telegram Bot API without exposing Bot API
+// details to groupManager.
+type telegramGroupChannel struct{ client *telegram.Client }
+
+func telegramChatID(msg group.Message) (int64, error) {
+	return strconv.ParseInt(strings.TrimPrefix(msg.GroupID, "tgg:"), 10, 64)
+}
+
+func (c telegramGroupChannel) Reply(ctx context.Context, msg group.Message, text, replyTo string) error {
+	id, err := telegramChatID(msg)
+	if err != nil {
+		return err
+	}
+	replyID, _ := strconv.ParseInt(replyTo, 10, 64)
+	return c.client.Reply(ctx, id, replyID, text)
+}
+func (c telegramGroupChannel) DirectMessage(ctx context.Context, author group.Author, text string) error {
+	id, err := strconv.ParseInt(strings.TrimPrefix(author.ID, "tg:"), 10, 64)
+	if err != nil {
+		return err
+	}
+	return c.client.Send(ctx, id, text)
+}
+func (c telegramGroupChannel) CreatePoll(ctx context.Context, msg group.Message, question string, options []string, multiple bool) (string, error) {
+	id, err := telegramChatID(msg)
+	if err != nil {
+		return "", err
+	}
+	pollID, messageID, err := c.client.SendPoll(ctx, id, question, options, multiple)
+	if err != nil {
+		return "", err
+	}
+	return pollID + "|" + strconv.FormatInt(messageID, 10), nil
+}
+func (c telegramGroupChannel) ClosePoll(ctx context.Context, msg group.Message, nativeID string) error {
+	id, err := telegramChatID(msg)
+	if err != nil {
+		return err
+	}
+	_, messageID, ok := strings.Cut(nativeID, "|")
+	if !ok {
+		return fmt.Errorf("telegram poll has no message id")
+	}
+	mid, err := strconv.ParseInt(messageID, 10, 64)
+	if err != nil {
+		return err
+	}
+	return c.client.StopPoll(ctx, id, mid)
+}
+func (c telegramGroupChannel) Leave(ctx context.Context, msg group.Message) error {
+	id, err := telegramChatID(msg)
+	if err != nil {
+		return err
+	}
+	return c.client.LeaveChat(ctx, id)
+}
+func (c telegramGroupChannel) Capabilities() group.Capabilities {
+	return group.Capabilities{NativePolls: true, Mentions: true, Replies: true}
+}

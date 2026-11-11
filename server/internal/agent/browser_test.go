@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/task"
 )
 
@@ -15,6 +16,7 @@ type fakeBrowser struct {
 	site                       string
 	stopped                    bool
 	confirmOK, confirmed       bool
+	confirmOwner               string
 }
 
 func (f *fakeBrowser) Start(_ context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
@@ -26,8 +28,10 @@ func (f *fakeBrowser) StartAt(ctx context.Context, owner, taskID, instruction, s
 	f.site = site
 	return f.Start(ctx, owner, taskID, instruction, confirmed)
 }
-func (f *fakeBrowser) Stop(owner string) bool            { f.stopped = owner == f.owner; return f.stopped }
-func (f *fakeBrowser) Confirm(owner, taskID string) bool { return f.confirmOK }
+func (f *fakeBrowser) Stop(owner string) bool { f.stopped = owner == f.owner; return f.stopped }
+func (f *fakeBrowser) Confirm(owner, taskID string) bool {
+	return f.confirmOK && (f.confirmOwner == "" || f.confirmOwner == owner)
+}
 
 type activeBrowserError struct{ id string }
 
@@ -81,6 +85,17 @@ func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
 	approved := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да подтверждаю"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: input})
 	if approved.IsError || !f.confirmed {
 		t.Fatalf("explicit approval not forwarded: %+v", approved)
+	}
+}
+
+func TestGroupWebTaskConfirmationBelongsToRequestAuthor(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	f := &fakeBrowser{confirmOK: true, confirmOwner: "tg:author"}
+	a.SetBrowser(f)
+	message := &group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:other", Name: "Бек"}}
+	got := a.runTool(context.Background(), toolCtx{handle: "tgg:1", group: message, author: message.Author, userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)})
+	if !got.IsError || f.owner != "" {
+		t.Fatalf("another participant confirmed action: %+v browser=%+v", got, f)
 	}
 }
 

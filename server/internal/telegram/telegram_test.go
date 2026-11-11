@@ -120,6 +120,41 @@ func TestPollParsesVoiceAndAudio(t *testing.T) {
 	}
 }
 
+func TestPollParsesGroupReplyAndPollAnswer(t *testing.T) {
+	now := time.Now().Unix()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		calls++
+		if calls > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"message":{"message_id":11,"date":` + itoa(now) + `,"text":"@ziz привет","reply_to_message":{"message_id":9,"text":"прошлый ответ","from":{"is_bot":true}},"chat":{"id":-5,"type":"supergroup"},"from":{"id":42,"first_name":"Рауан"}}},
+			{"update_id":2,"poll_answer":{"poll_id":"poll-1","user":{"id":42,"first_name":"Рауан"},"option_ids":[1]}}
+		]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL, c.IncludeGroups = srv.URL, true
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		got = append(got, m)
+		if len(got) == 2 {
+			break
+		}
+	}
+	if len(got) != 2 || !got[0].ReplyToBot || got[0].MessageID != 11 || got[1].PollAnswer == nil || got[1].PollAnswer.PollID != "poll-1" || got[1].PollAnswer.OptionIDs[0] != 1 {
+		t.Fatalf("messages = %#v", got)
+	}
+}
+
 func TestDownloadFile(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

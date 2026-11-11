@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/group"
 )
 
 // MaxVoiceDuration is the longest voice note or audio file Ziz will
@@ -43,4 +44,7 @@ type Host interface {
 	// avoid downloading anything longer). Ziz transcribes it and feeds the
 	// agent the text, tagged as voice.
 	IncomingVoice(handle string, audio []byte, mime string, identities ...string)
+	// IncomingGroup delivers a pre-filtered or potentially addressed group
+	// message. The app applies global group mode, limits and privacy rules.
+	IncomingGroup(group.Message)
 }
