@@ -45,177 +45,6 @@
 - Безопасность: браузер ходит только через browser/proxy.go (запрет loopback/LAN/Tailscale);
   панель 8787 требует ZIZ_HTTP_TOKEN; платёжные страницы блокируются, оплату человек открывает у себя.
 
-## Дальше
-1. Деплоить задачу 13 (если ещё не деплоена) и пройти проверку из TODO.md («После задачи 13»):
-   карточка кино с кнопками в Telegram, нумерованный текст/опрос в WhatsApp, подтверждение да/нет
-   кнопкой, брифинг/итог брони/статус дела карточками.
-2. Задеплоить задачу 14, затем ТОЛЬКО СЕБЕ включить `ZIZ_TG_WIDGETS=on` и пройти проверку из
-   TODO.md («После задачи 14») — это первая живая проверка реального Bot API 10.4 Widgets;
-   если что-то не сходится с кодом (поля методов, лимиты), сверяться с
-   core.telegram.org/bots/widgets и core.telegram.org/bots/api, не угадывать. Включать всем
-   только после того как личная проверка пройдёт целиком, откат на карточку задачи 13 всегда
-   доступен через `ZIZ_TG_WIDGETS=off`.
-3. Сначала деплоить задачу 12 в `ZIZ_GROUPS=test`, настроить test allow-list и пройти
-   проверку Telegram/WhatsApp из TODO.md («После задачи 12»). Privacy mode Telegram
-   оставить включённым; iMessage-группы не включать до задачи 6.
-4. Человек деплоит текущий коммит и проверяет kino.kz по шагам из TODO.md («После задачи 4»):
-   известный Gmail e-mail сам появляется в обычном поле входа, но пароль/CAPTCHA/код остаются в живом виде;
-   скриншот показывает сайт → доходит до схемы зала → ссылка «живой вид» → оплата блокируется,
-   кнопка «Открыть оплату у себя» → «стоп» останавливает без ошибки.
-5. Задеплоить review-fix коннекторов и проверить GitHub/MCP OAuth по TODO.md, затем настроить и проверить операторскую Telegram-группу (см. задача 9 ниже).
-
-### Задача 13 — красивые ответы
-- Шаг 1 (сделано ранее, dd4317b): `internal/render` — Markdown → Telegram HTML / WhatsApp / Plain,
-  разбиение на сообщения, фолбэк на plain text при ошибке парсинга Telegram.
-- Шаг 2: `internal/action` — хранилище коротких opaque action-id (`data/actions.json`, TTL 24ч,
-  owner/group/author, батч для опроса/нумерованного списка). `internal/rich` — канало-нейтральная
-  модель карточки (`Options`/`Option`, валидация, текстовый рендер). Инструмент агента `show_options`
-  (`internal/agent/rich.go`) — модель вызывает его вместо длинного списка или вопроса да/нет
-  (choice: «да»/«нет» — проходит через тот же `explicitYes`, что и остальные подтверждения, потому
-  что выбранный вариант отдаётся агенту как сырой текст, без обёртки).
-  Доставка (`internal/app/rich.go`, `richManager`): Telegram — inline-кнопки «Выбрать N» (callback,
-  маршрутизируется в `app.handleTelegramOption` по префиксу `opt:`) + «🎟 Билеты» (url), фото по URL
-  через `telegram.SendCardPhoto`, если у одного варианта есть image_url; в группе выбрать может
-  только автор запроса (`action.ErrForbidden` → `answerCallbackQuery` с `show_alert`). WhatsApp —
-  чистый нумерованный текст (ссылка добавляется отдельной строкой, рендер не теряет её) + нативный
-  опрос в личных чатах (`channel.SendPoll`, новый метод в `whatsapp/whatsapp.go`, обнаруживается
-  интерфейсом `pollSender`; голос в опросе декодируется в `onMessage` и уходит через новый
-  `Host.IncomingPollVote`); в WhatsApp-группе — только нумерованный текст (без нативного опроса,
-  осознанное упрощение). Ответ цифрой "1"–"8" в личке и в группе резолвится через
-  `action.Store.ResolveNumber` до того, как сообщение попадёт в обычный поток (`app.incoming`,
-  `groupManager.Incoming`). `telegram.go`: callback_query теперь доходит и из личных чатов (раньше
-  шёл только при `IncludeGroups`), добавлены `AnswerCallbackAlert`, `SendCard`, `SendCardPhoto`.
-- Шаг 3: `Agent.Briefing` группирует факты по секциям (🌤 Погода/💱 Курсы/📅 Сегодня/✉️ Почта) и просит
-  модель оформить карточкой с жирными заголовками вместо сплошного текста (рендерится тем же
-  render-пайплайном, что и обычные сообщения). persona.go: итог подтверждённой брони — карточкой
-  (место/время/адрес жирным) с опциональной отменой через show_options; `task_get` — карточкой с
-  шагами (✅/⏳/◻️).
-- Шаг 4 (Telegram Mini App) не делали — не блокирует остальное, см. TODO.md.
-- Осознанно не сделано (см. TODO.md «После задачи 13» для деталей): кнопка «📍 На карте» в итоге
-  брони (нет протянутой ссылки места от find_places до close_business_chat); загрузка картинок в
-  WhatsApp (только Telegram показывает image_url из show_options).
-
-### Задача 14 — Telegram Widgets
-- Поля всех методов и update-полей сверены с core.telegram.org/bots/widgets (прямой доступ к
-  core.telegram.org/bots/api обрывался — слишком большая страница для разового fetch; сама
-  страница /bots/widgets дала точные имена полей дважды, независимо). Живой проверки с реальным
-  Telegram-клиентом ещё не было — см. TODO.md «После задачи 14», это первый шаг.
-- Коммит 1 (`internal/telegram`): `SendWidget`/`EditWidgetData`/`AnswerWidgetQuery`, `Poll` отдаёт
-  `widget_query` (`WidgetQueryID`/`WidgetData`/`WidgetMessageID`). `ZIZ_TG_WIDGETS=off|on`
-  (`config.Config.TGWidgets`), по умолчанию off — ничего не меняется без явного включения.
-- Коммит 2 (`internal/widget`): 4 шаблона (options/confirm/status/briefing) — самодостаточный
-  HTML+CSS+JS, go:embed, вручную минифицированы (без тулчейна под JS в проекте), ≤1.8 КБ raw /
-  ≤830 Б после zlib(9) — Telegram разрешает до 32768/4096. Каждый читает `TelegramWidget.chatData`
-  и перерисовывается на `chatDataChanged`; тап — `TelegramWidget.request(<id>)`, где `<id>` —
-  короткий id из `internal/action`, никогда текст человека или URL. Go-типы `OptionsData`/
-  `ConfirmData`/`StatusData`/`BriefingData.Marshal()` держат chat_data ≤1024 байт.
-- Коммит 3 (`internal/action` + `internal/app`): `Batch` хранит `WidgetChatID`/`WidgetMessageID`/
-  `WidgetKind`/`WidgetData`; `ResolveWidget` — owner + ровно то сообщение, `BindWidget`/
-  `UpdateWidgetData` их устанавливают/обновляют. `app.handleTelegramWidgetQuery` всегда отвечает
-  `answerWidgetQuery` (ok/expired/forbidden/error) в пределах 15с и на успехе отдаёт агенту тот же
-  payload, что и кнопка/цифра в задаче 13.
-- Коммит 4 (использование): `richManager.showTelegram` — в личном чате при `ZIZ_TG_WIDGETS=on` и
-  без `image_url` сначала живой виджет, при любой ошибке — фолбэк на карточку задачи 13 (лог
-  `widget: falling back to button card`). 2 варианта с choice «да»/«нет» → confirm-виджет, иначе
-  (≤6 вариантов) → options-виджет. Тап редактирует то же сообщение (`app.updateWidgetAfterTap`):
-  options — помечает выбранную строку (`sel`), confirm — заменяет кнопки на итог (`d:"yes"/"no"`).
-  Статус дела: `app.syncTaskStatusWidget` вызывается из `advanceTask` (туда уже сходятся ответы
-  заведений/концы звонков/срабатывания `NextCheck`) — первый раз шлёт виджет и запоминает
-  `task.LinkWidget` («chatID:messageID»), дальше правит то же сообщение; работает и когда у
-  продвижения нет текстового ответа (большинство — молчат). Брифинг — `Agent.BriefingWidget`
-  (те же факты, что у текстового брифинга, без вызова модели) → `app.sendBriefingWidget` из
-  `scheduler.Scheduler.OnBriefingSent`.
-- Осознанно не сделано: виджеты в группах и WhatsApp (Telegram Widgets в проде работают только в
-  личном чате — ограничение самого Telegram, не наше); картинки внутри виджета (нет сети, только
-  data:/inline SVG — у `image_url` остаётся карточка-фолбэк из задачи 13); Telegram Mini App
-  (задача 13, шаг 4) — отдельная, более крупная вещь, не трогали.
-
-### Задача 8 — коннекторы
-- Реализовано ядро личных MCP: `data/connectors.json`, AES-GCM для access/refresh-токенов, лимит 5 и owner-изоляция. Общий `internal/netguard` запрещает loopback/LAN/CGNAT/Tailscale и повторно проверяет адрес при dial; OAuth redirect допускаются только на HTTPS, token endpoint не следует redirect.
-- `connect_mcp` отдаёт одноразовую форму `/connectors/add/<token>`; токен не проходит через чат. `use_connector` исполняет без подтверждения только read-only tool (MCP `readOnlyHint` либо безопасный префикс); запись требует точно сохранённый вызов и следующее явное «да». Сессия личного MCP кэшируется 10 минут.
-- Реализованы MCP Authorization discovery, DCR и PKCE. OAuth start всегда проходит через страницу Ziz с маской владельца и HttpOnly/Secure/SameSite cookie; callback без неё отклоняется. Pending-state живут 10 минут, максимум три на человека.
-- GitHub использует стабильный endpoint `https://api.githubcopilot.com/mcp/`, фиксированные GitHub OAuth endpoints и scope `repo read:org`; на странице start объясняется доступ к приватным/организационным репозиториям. Refresh заранее выполняется перед истечением и один раз после HTTP 401; при неудаче человеку предлагают переподключить сервис.
-
-### Задача 7 — рецепты
-- `internal/recipe` хранит `data/recipes.json`, умеет базовые расписания «каждый день 08:00», «пт 18:00», «каждые 2 часа», лимит `ZIZ_RECIPES_MAX` (10), коды шаринга и импорт без автора/истории.
-- Agent получил create/list/update/toggle/delete/share/import. Создание и импорт выключены по умолчанию; включение — только отдельным явным «да».
-- `app.watchRecipes` вызывает `Agent.Wake`: пустой ответ молчит; после трёх ошибок рецепт отключается. Для запуска рецепта кодом заблокированы внешние/необратимые инструменты (письма, звонки, брони, web-task, календарные изменения).
-- Публичная страница: `GET /r/{code}`; при включённом Telegram кнопка ведёт на `?start=recipe_<code>` реального bot username.
-
-### Задача 9 — живые операторы
-- `internal/ticket` хранит приватные заявки в `data/tickets.json`; операторская группа получает только согласованные summary/context, а не память и историю.
-- Настройка: `ZIZ_OPERATOR_CHAT=tg:-100…`, `ZIZ_OPERATORS=tg:<личный-id>=Аня,tg:<id-коллеги>=Рауан`. Handle остаётся whitelist-ключом, но человеку показывается только имя. В группе новая заявка получает кнопку «Взять» и команды `/take #id`, `/done #id итог`, `/cancel #id`, `/note #id текст`, `/ask #id`; обычный ответ реплаем на сообщение заявки передаётся человеку.
-- Невзятая заявка напоминает группе через 10 минут. Человек пишет оператору через «оператору: …»; после закрытия бот просит `/rate <id> 1..5`.
-
-## Как работаем (важно)
-- Одна задача/баг за сессию. Коммиты маленькие, по шагам. `cd server && go vet ./... && go test ./...` зелёные.
-- Деплой делает человек: на Mac `make server && make deploy`; на сервере (`ssh botest@100.95.143.21`)
-  `sudo systemctl restart ziz`. systemctl и sudo-пароль — только на сервере, не на Mac.
-- Логи для отладки (на сервере):
-  `sudo journalctl -u ziz --since '10 min ago' --no-pager | grep -iE '<что ищем>' | tail -40`
-- Баг от человека приходит как: что написал в Telegram → что ответил бот → логи. Сначала найди причину
-  в коде (grep), объясни её одной-двумя фразами, потом чини с тестом.
-- `make server` каждый раз обновляет server/whatsapp/go.mod/go.sum — это нормально, коммить отдельно
-  «whatsapp: bump deps».
-- Никогда: печатать/коммитить .env и токены; вводить данные карт; обходить капчу; --no-sandbox;
-  писать заведениям/звонить не в тестовом режиме (ZIZ_OUTREACH=test → всё на номер человека).
-- Модель Ziz не должна перепечатывать длинные URL — только короткие ссылки (/oauth/google/start, /s/…).
-
-
-### Фикс дублей карточек/виджетов (живой тест задач 13–14, 2026-11-12)
-Живой тест с `ZIZ_TG_WIDGETS=on` в Telegram нашёл 6 багов; каждый исправлен в своём коммите, с
-тестами (`git log --oneline` — сообщения «(пункт N)»), `go vet`/`go test` зелёные в `server` и
-`server/whatsapp`:
-1. Брифинг уходил дважды (текстовая карточка от модели + widget). `scheduler.Scheduler.BriefingSender`
-   (по умолчанию = обычный `Sender`) — теперь ровно одно сообщение; выбор widget/текст внутри одного
-   `briefingSender.Send` (`internal/app/widgetstatus.go`), а не в двух местах.
-2. «пришли брифинг» без времени слало на то же расписание, что и «присылай в 8:00». Новый инструмент
-   `send_briefing_now` (`internal/agent/briefing.go`) шлёт сразу через тот же `briefingSender`, что и
-   расписание — не может задублировать его. `set_briefing` теперь только про расписание (persona.go).
-3. Модель, повторяя вопрос с вариантами, каждый раз слала новую карточку. `action.Signature` (title+
-   labels) + `action.Store.RecentUnanswered` (30 мин, по owner/group/author) — `ShowOptions` возвращает
-   `rich.ErrAlreadyShown`, инструмент отдаёт модели «карточка уже показана, жди выбора» вместо ошибки.
-4. Тап «Да»/«Нет» не всегда вёл к немедленному действию — модель иногда переспрашивала. Сервер сам
-   решает confirm-карточку по нормализованным Title (не по тексту модели) и прописывает канонический
-   payload «да»/«нет» в `CreateBatch` (`Batch.Kind`/`Batch.Title`); тап оборачивается в
-   `app.resolvedMessage` → «[Нажал «Да» в карточке «...»] да» — `explicitYes` (internal/agent/browser.go)
-   снимает обёртку перед проверкой префикса, так что модель обязана выполнить ожидающее действие сразу.
-5. В options-widget выбранная строка могла получить «✅ ✅ Да», если сам вариант уже начинался с
-   галочки. `options.html` теперь не приписывает отметку, если title уже начинается с ✅/✔️.
-6. Место без улицы (типично для OpenStreetMap) заставляло модель печатать координаты текстом. Новый
-   `internal/shortlink` (data/shortlinks.json, allowlist хостов) + `GET /l/{id}` редиректит на длинный
-   URL; `find_places` больше не отдаёт модели lat/lon вообще, вместо них у такого места — короткая
-   ссылка `map_url` (`places.MapURL` строит 2gis.kz/geo/<lon>,<lat>). `show_options` принимает `map_url`
-   и рисует «📍 На карте» в карточке Telegram, тексте WhatsApp и widget'е. persona.go прямо запрещает
-   модели печатать координаты самой.
-
-Отдельно (не в рамках этого фикса, не забыть): TODO.md «После задачи 13» всё ещё просит кнопку
-«📍 На карте» в итоге подтверждённой брони (`close_business_chat`) — туда короткая ссылка места пока
-не протянута; `internal/shortlink` из пункта 6 можно переиспользовать, когда дойдут руки.
-
-### Задача 15 — «повиси на линии» (сделана 2026-11-12, нужен живой тест)
-Код готов, 5 коммитов + docs, все тесты зелёные:
-1. `internal/voice/dtmf.go`+`g711.go` — DTMF: RFC 4733 telephone-event (из SDP-ответа) или
-   inband-двухтональник; кодеры µ-law/A-law и транскод (сверены тестами с декодерами wav.go).
-   `rtpSession.SendDigits`, event-пакеты вместо аудио-кадров в такте Run.
-2. `internal/voice/detect.go` — holdGate: музыка/объявления (непрерывный звук 8с после
-   30с грейса на меню) отключают Realtime-модель; будится на тишине 600мс, скачке
-   громкости и раз в 25с — час ожидания не жжёт токены.
-3. `internal/voice/bridge.go` — RTP-мост двух ног на сервере (SetSink + Play, транскод
-   PCMA↔PCMU); REFER Zadarma сознательно не используется. После моста модель выключена,
-   Ziz разговор не слушает и не пишет.
-4. `internal/voice/hold.go` — StartHold: модель слушает меню (press/human_answered/give_up),
-   ИИН/карту/кодовое слово НЕ вводит; оператор → «Секунду, соединяю» → вторая нога к
-   человеку (30с) → мост; не взял трубку → извинение и give_up (person_no_answer).
-   ZIZ_HOLD_MAX (60м), баланс раз в 10 мин, тест-режим: только ZIZ_OUTREACH_TEST_TO и
-   ZIZ_HOLD_ALLOW. Сокеты ног переживают отмену ctx, чтобы BYE уходил.
-5. hold_for_me (internal/agent/hold.go) + обвязка (internal/app/hold.go): Task kind="hold"
-   с планом-этапами (= статус-виджет), события двигают план без модели, «оператор ответил»
-   пингуется сразу, итог через Advance; ZIZ_HOLD_PER_DAY (3, store.AllowHoldToday);
-   data/callcenters.json — ручной список номеров (deploy/callcenters.example.json).
-Перед живым тестом: заполнить data/callcenters.json на сервере и пройти чеклист
-TODO.md «После задачи 15» (сценарий с одним телефоном и полный, с мостом).
-
 ## Дальше (обновлено 2026-11-12)
 Задачи 0–5, 7–10, 12–16 выполнены (15 и 16 — код готов, живой тест по TODO.md). Файлы выполненных
 задач удалены (есть в git). Следующие задачи 17–22 — в docs/tasks/ (таблица и порядок — README.md).
@@ -224,3 +53,17 @@ TODO.md «После задачи 15» (сценарий с одним теле�
 TODO.md («После фикса дублей карточек/виджетов») перед тем, как включать `ZIZ_TG_WIDGETS=on` всем.
 Перед живым тестом задачи 16 на сервере включить `ZIZ_RFQ=on` при `ZIZ_OUTREACH=test` и пройти
 раздел TODO.md «После задачи 16» с тремя префиксами `N:`.
+
+## Как работаем (кратко; подробно — docs/workflow.md)
+- Одна задача за сессию, коммиты маленькие по шагам. Тесты — только изменённых пакетов, весь
+  `go test ./...` (server и server/whatsapp) — один раз перед финальным коммитом.
+- Деплой делает человек: на Mac `make server && make deploy`, на сервере (`ssh botest@100.95.143.21`)
+  `sudo systemctl restart ziz`. systemctl/sudo — только на сервере.
+- Отладка: `sudo journalctl -u ziz --since '10 min ago' --no-pager | grep -iE '<что ищем>' | tail -40`.
+- Баг: сначала найти причину в коде и объяснить её в 1–2 фразах, потом чинить с тестом.
+- `make server` обновляет server/whatsapp/go.mod/go.sum — коммитить отдельно «whatsapp: bump deps».
+- Никогда: печатать/коммитить .env и токены; вводить данные карт; обходить капчу; --no-sandbox;
+  писать заведениям/звонить не в тестовом режиме (ZIZ_OUTREACH=test).
+- Модель Ziz не перепечатывает длинные URL — только короткие ссылки (/oauth/google/start, /s/…, /l/…).
+- Документация: CLAUDE.md ≤15 КБ (индекс), подробности — docs/architecture/, история — docs/history.md,
+  проверки руками — docs/tasks/todo/.
