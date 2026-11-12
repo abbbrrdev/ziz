@@ -60,6 +60,10 @@ type Thread struct {
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Nudged   bool      `json:"nudged,omitempty"` // the person was told the business is silent
+	// TestLabel is a visible 1–8 venue number for one parallel RFQ. In test
+	// mode the same human receives every message, so their reply "2: ..."
+	// must route to thread 2 instead of merely the most recent open thread.
+	TestLabel int `json:"test_label,omitempty"`
 }
 
 // Waiting reports whether Ziz wrote last and is waiting for the business.
@@ -122,6 +126,19 @@ func (s *Service) enabled() error {
 // person already has an open thread with the same number, the message is
 // added to it instead.
 func (s *Service) Start(ctx context.Context, owner, business, phone, purpose, text string) (Thread, error) {
+	return s.start(ctx, owner, business, phone, purpose, text, 0)
+}
+
+// StartRFQ opens a numbered child thread of a parallel request. Number is
+// only used in test mode; live WhatsApp recipients never see test metadata.
+func (s *Service) StartRFQ(ctx context.Context, owner, business, phone, purpose, text string, number int) (Thread, error) {
+	if number < 1 || number > 8 {
+		return Thread{}, errors.New("номер места должен быть от 1 до 8")
+	}
+	return s.start(ctx, owner, business, phone, purpose, text, number)
+}
+
+func (s *Service) start(ctx context.Context, owner, business, phone, purpose, text string, testLabel int) (Thread, error) {
 	if err := s.enabled(); err != nil {
 		return Thread{}, err
 	}
@@ -146,13 +163,18 @@ func (s *Service) Start(ctx context.Context, owner, business, phone, purpose, te
 			target = NormalizePhone(s.TestTo)
 		}
 		t = &Thread{ID: newID(), Owner: owner, Business: strings.TrimSpace(business), Phone: phone, Target: target,
-			Purpose: strings.TrimSpace(purpose), Status: StatusOpen, Created: now}
+			Purpose: strings.TrimSpace(purpose), Status: StatusOpen, Created: now, TestLabel: testLabel}
 	}
 
 	out := text
 	if s.Mode == ModeTest && isNew {
-		out = fmt.Sprintf("🧪 ТЕСТ Ziz · переписка %s\nНа самом деле это сообщение для «%s» (%s). Ответь как их администратор.\n\n%s",
-			t.ID, t.Business, t.Phone, text)
+		if t.TestLabel > 0 {
+			out = fmt.Sprintf("[Место %d: %s]\nТред %s. Ответь как администратор. Чтобы ответ попал сюда, начни сообщение с «%d:».\n\n%s",
+				t.TestLabel, t.Business, t.ID, t.TestLabel, text)
+		} else {
+			out = fmt.Sprintf("🧪 ТЕСТ Ziz · переписка %s\nНа самом деле это сообщение для «%s» (%s). Ответь как их администратор.\n\n%s",
+				t.ID, t.Business, t.Phone, text)
+		}
 	}
 	if err := s.send.Send(ctx, s.address(t), out); err != nil {
 		return Thread{}, fmt.Errorf("не удалось отправить в WhatsApp: %w", err)
@@ -244,11 +266,15 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 	defer s.mu.Unlock()
 	s.expire()
 	var best *Thread
+	label, body := testReplyLabel(text)
 	for _, t := range s.threads {
 		if t.Status != StatusOpen || t.Owner == handle {
 			continue
 		}
 		if phones[t.Target] || (t.ReplyTo != "" && t.ReplyTo == handle) {
+			if label > 0 && t.TestLabel != label {
+				continue
+			}
 			if best == nil || t.Updated.After(best.Updated) {
 				best = t
 			}
@@ -258,10 +284,27 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 		return Thread{}, false
 	}
 	now := s.now()
+	if label > 0 {
+		text = body
+	}
 	best.Messages = append(best.Messages, Message{From: FromBusiness, Text: strings.TrimSpace(text), At: now})
 	best.ReplyTo, best.Updated, best.Nudged = handle, now, false
 	_ = s.save()
 	return *best, true
+}
+
+// testReplyLabel accepts the compact "N: ответ" form printed in StartRFQ's
+// test header. Non-RFQ conversations deliberately keep their old routing.
+func testReplyLabel(text string) (label int, body string) {
+	text = strings.TrimSpace(text)
+	if len(text) < 3 || text[1] != ':' || text[0] < '1' || text[0] > '8' {
+		return 0, text
+	}
+	body = strings.TrimSpace(text[2:])
+	if body == "" {
+		return 0, text
+	}
+	return int(text[0] - '0'), body
 }
 
 // Stale returns threads where the business hasn't answered within Timeout,

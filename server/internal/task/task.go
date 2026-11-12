@@ -61,6 +61,11 @@ const (
 	// (the person is actively waiting on it) and its plan steps double as the
 	// live status widget's stages; hold events drive it through Advance.
 	KindHold = "hold"
+
+	// KindRFQ is a parallel request for proposals (task 16). It is a normal
+	// visible long-running deal, while internal/rfq owns its detailed venue
+	// quotes and transport correlation.
+	KindRFQ = "rfq"
 )
 
 // Terminal reports whether a status means the task no longer moves on its own.
@@ -198,6 +203,21 @@ func (s *Store) CreateHold(owner, goal string, plan []Step) (Task, error) {
 	return *t, s.save()
 }
 
+// CreateRFQ starts the parent task for a request for proposals. The RFQ data
+// itself is kept separately in data/rfq.json because it contains many venue
+// replies rather than a generic task note.
+func (s *Store) CreateRFQ(owner, goal string, plan []Step) (Task, error) {
+	if owner == "" || goal == "" {
+		return Task{}, errors.New("owner and goal are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t := &Task{ID: newID(), Owner: owner, Goal: goal, Status: StatusActive, Kind: KindRFQ, Plan: plan, Created: now, Updated: now}
+	s.tasks = append(s.tasks, t)
+	return *t, s.save()
+}
+
 // CreateCallMe schedules Ziz to phone the person themselves at at, instead
 // of writing — "call me at 7am", "call me once you hear back". No plan, just
 // a goal (what to say on the call) and a single check time.
@@ -229,7 +249,7 @@ func (s *Store) Get(id string) (Task, error) {
 // List returns owner's deals — plain deals and live hold calls, the kinds a
 // person actively waits on (not followups/call_me — see ListFollowups),
 // most recently updated first.
-func (s *Store) List(owner string) []Task { return s.listByKind(owner, "", KindHold) }
+func (s *Store) List(owner string) []Task { return s.listByKind(owner, "", KindHold, KindRFQ) }
 
 // ListFollowups returns owner's tracked intents (any status), most recently
 // updated first — Ziz's own introspection, not really a person-facing list.

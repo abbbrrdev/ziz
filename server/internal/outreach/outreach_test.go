@@ -84,6 +84,27 @@ func TestTestModeRedirectsAndRoutesReplies(t *testing.T) {
 	}
 }
 
+func TestTestModeRoutesNumberedRFQReplies(t *testing.T) {
+	s, _, _ := open(t, ModeTest)
+	ctx := context.Background()
+	first, err := s.StartRFQ(ctx, "tg:1", "Первое место", "+77011112233", "банкет", "Здравствуйте", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.StartRFQ(ctx, "tg:1", "Второе место", "+77022223344", "банкет", "Здравствуйте", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := s.Incoming("wa:77713061616@s.whatsapp.net", []string{"+77713061616"}, "1: Есть, депозит 50 тыс")
+	if !ok || got.ID != first.ID || got.ID == second.ID {
+		t.Fatalf("numbered reply routed to %+v, want %s", got, first.ID)
+	}
+	last := got.Messages[len(got.Messages)-1]
+	if last.Text != "Есть, депозит 50 тыс" {
+		t.Fatalf("prefix was not removed: %+v", last)
+	}
+}
+
 func TestPersistence(t *testing.T) {
 	dir := t.TempDir()
 	f := &fakeSender{}
