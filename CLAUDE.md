@@ -62,6 +62,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 
 - `entrypoints.md` — `cmd/ziz` (бинарник без WhatsApp) и `whatsapp/` (отдельный модуль с whatsmeow)
 - `app.md` — `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла
+- `photo.md` — `internal/photo` и фото-действия: одноразовая классификация, приватность, подтверждённые действия
 - `agent.md` — `internal/agent` — мозг: persona.go (характер Ziz), tools.go (инструменты)
 - `models.md` — `internal/claude`, `internal/openai` — клиенты моделей
 - `kino.md` — `internal/kino` — внутренний tRPC kino.kz: sessions.findMovies
