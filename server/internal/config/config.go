@@ -145,6 +145,10 @@ type Config struct {
 	// task-13 button card, but only in a private Telegram chat — widgets are
 	// production-ready there only (core.telegram.org/bots/widgets).
 	TGWidgets bool // ZIZ_TG_WIDGETS=on
+	// Photos enables one cloud vision classification for incoming images. It
+	// remains opt-in because a photo is sent to the configured model provider.
+	Photos     bool   // ZIZ_PHOTOS=on
+	PhotoModel string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -288,6 +292,15 @@ func Load(envFile string) (*Config, error) {
 	if c.RFQTimeout, err = time.ParseDuration(get("ZIZ_RFQ_TIMEOUT", "3h")); err != nil || c.RFQTimeout <= 0 {
 		return nil, errors.New("ZIZ_RFQ_TIMEOUT: укажи положительную длительность, например 3h")
 	}
+	switch strings.ToLower(get("ZIZ_PHOTOS", "off")) {
+	case "", "off", "false", "0":
+		c.Photos = false
+	case "on", "true", "1":
+		c.Photos = true
+	default:
+		return nil, errors.New("ZIZ_PHOTOS must be on or off")
+	}
+	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 
 	c.Calls = strings.ToLower(get("ZIZ_CALLS", "test"))
 	switch c.Calls {

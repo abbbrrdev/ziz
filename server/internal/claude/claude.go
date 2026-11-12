@@ -5,6 +5,7 @@ package claude
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,7 +29,7 @@ func New(apiKey, model string) *Client {
 
 // Block is one content block of a message.
 type Block struct {
-	Type string `json:"type"` // text | tool_use | tool_result
+	Type string `json:"type"` // text | image | tool_use | tool_result
 
 	Text string `json:"text,omitempty"`
 
@@ -43,6 +44,15 @@ type Block struct {
 	IsError   bool   `json:"is_error,omitempty"`
 
 	CacheControl *CacheControl `json:"cache_control,omitempty"`
+	Source       *ImageSource  `json:"source,omitempty"`
+}
+
+// ImageSource is an in-memory image attached to one current model request.
+// It deliberately has no filename or URL: callers must not persist images.
+type ImageSource struct {
+	Type      string `json:"type"`       // always "base64"
+	MediaType string `json:"media_type"` // image/jpeg
+	Data      string `json:"data"`       // base64, without a data: prefix
 }
 
 type CacheControl struct {
@@ -56,6 +66,15 @@ type Message struct {
 
 func UserText(s string) Message {
 	return Message{Role: "user", Content: []Block{{Type: "text", Text: s}}}
+}
+
+// UserImage attaches a normalized image to a user message. The bytes remain
+// in memory and are never suitable for history or durable tool payloads.
+func UserImage(text, mime string, image []byte) Message {
+	return Message{Role: "user", Content: []Block{
+		{Type: "text", Text: text},
+		{Type: "image", Source: &ImageSource{Type: "base64", MediaType: mime, Data: base64.StdEncoding.EncodeToString(image)}},
+	}}
 }
 func AssistantText(s string) Message {
 	return Message{Role: "assistant", Content: []Block{{Type: "text", Text: s}}}

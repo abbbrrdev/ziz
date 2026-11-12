@@ -39,12 +39,18 @@ func New(apiKey, model, reasoning string) *Client {
 type item struct {
 	Type    string `json:"type,omitempty"`
 	Role    string `json:"role,omitempty"`
-	Content string `json:"content,omitempty"`
+	Content any    `json:"content,omitempty"`
 	// function_call / function_call_output
 	CallID    string `json:"call_id,omitempty"`
 	Name      string `json:"name,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
 	Output    string `json:"output,omitempty"`
+}
+
+type inputContent struct {
+	Type     string `json:"type"` // input_text | input_image
+	Text     string `json:"text,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
 }
 
 type function struct {
@@ -179,6 +185,8 @@ func toItems(msgs []claude.Message) []item {
 	var out []item
 	for _, m := range msgs {
 		var text []string
+		var content []inputContent
+		hasImage := false
 		flush := func() {
 			if len(text) > 0 {
 				out = append(out, item{Role: m.Role, Content: strings.Join(text, "\n")})
@@ -189,6 +197,13 @@ func toItems(msgs []claude.Message) []item {
 			switch b.Type {
 			case "text":
 				text = append(text, b.Text)
+				content = append(content, inputContent{Type: "input_text", Text: b.Text})
+			case "image":
+				if b.Source == nil || b.Source.Data == "" || b.Source.MediaType == "" {
+					continue
+				}
+				hasImage = true
+				content = append(content, inputContent{Type: "input_image", ImageURL: "data:" + b.Source.MediaType + ";base64," + b.Source.Data})
 			case "tool_use":
 				flush()
 				args := string(b.Input)
@@ -201,7 +216,11 @@ func toItems(msgs []claude.Message) []item {
 				out = append(out, item{Type: "function_call_output", CallID: b.ToolUseID, Output: b.Content})
 			}
 		}
-		flush()
+		if hasImage {
+			out = append(out, item{Role: m.Role, Content: content})
+		} else {
+			flush()
+		}
 	}
 	return out
 }

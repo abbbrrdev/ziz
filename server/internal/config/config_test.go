@@ -171,3 +171,17 @@ func TestLoadRFQSettings(t *testing.T) {
 		t.Fatal("zero RFQ timeout accepted")
 	}
 }
+
+func TestLoadPhotoSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_PHOTOS", "on")
+	t.Setenv("ZIZ_PHOTO_MODEL", "gpt-vision-test")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Photos || c.PhotoModel != "gpt-vision-test" {
+		t.Fatalf("photo config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_PHOTOS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid photo mode accepted")
+	}
+}
