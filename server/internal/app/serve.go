@@ -86,6 +86,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.agent.SetRichActions(rm)
 		a.agent.SetBriefingSender(rm)
 	}
+	if a.cfg.Photos && rm != nil {
+		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg)))
+	}
 	if a.cfg.RFQ {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
 		a.agent.SetRFQActions(a.rfqManager)

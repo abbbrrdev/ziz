@@ -83,6 +83,9 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 			text = a.resolvedMessage(act)
 		}
 	}
+	if a.photos != nil && a.photos.HandlePersonal(d.ctx, handle, text) {
+		return
+	}
 	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {
 		d.offerLocation.Store(handle, true)
 	}

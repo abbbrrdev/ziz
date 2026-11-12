@@ -194,6 +194,9 @@ func (m *groupManager) worker(q <-chan group.Message) {
 				m.a.photos.IncomingGroup(m.d.ctx, msg)
 				continue
 			}
+			if m.a.photos != nil && m.a.photos.HandleGroup(m.d.ctx, msg) {
+				continue
+			}
 			replies, err := m.a.agent.HandleGroup(m.d.ctx, msg)
 			if err != nil {
 				m.a.log.Error("group agent", "group", msg.GroupID, "err", err)

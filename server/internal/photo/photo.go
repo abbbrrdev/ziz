@@ -179,5 +179,17 @@ func compact(s string, limit int) string {
 }
 
 func containsSensitive(e Extracted) bool {
-	return sensitiveNumber.MatchString(e.Summary) || sensitiveNumber.MatchString(e.ReplyDraft) || sensitiveNumber.MatchString(e.Phone)
+	values := []string{e.Summary, e.Currency, e.DueAt, e.Title, e.StartsAt, e.Address, e.OfficialURL, e.Phone, e.ReplyDraft}
+	for _, item := range e.Items {
+		values = append(values, item.Name)
+	}
+	for _, reminder := range e.Reminders {
+		values = append(values, reminder.At, reminder.Text)
+	}
+	for _, value := range values {
+		if sensitiveNumber.MatchString(value) {
+			return true
+		}
+	}
+	return false
 }

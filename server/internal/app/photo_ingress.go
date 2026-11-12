@@ -12,6 +12,8 @@ import (
 type photoReceiver interface {
 	Incoming(context.Context, string, []byte, string, string)
 	IncomingGroup(context.Context, group.Message)
+	HandlePersonal(context.Context, string, string) bool
+	HandleGroup(context.Context, group.Message) bool
 }
 
 func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte, mime, caption string, identities ...string) {

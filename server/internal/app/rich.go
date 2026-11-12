@@ -133,7 +133,7 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 	// A photo card has no equivalent inside a widget (no network, only
 	// data:/inline SVG images) — the existing SendCardPhoto below already
 	// handles it well, so only try the widget when there's no image.
-	if rm.a.cfg.TGWidgets && imageURL == "" && strings.HasPrefix(handle, "tg:") {
+	if rm.a.cfg.TGWidgets && !options.Ephemeral && imageURL == "" && strings.HasPrefix(handle, "tg:") {
 		werr := rm.showTelegramWidget(ctx, chatID, batch, options, acts)
 		if werr == nil {
 			return nil

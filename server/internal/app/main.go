@@ -321,6 +321,15 @@ func cloudLLM(cfg *config.Config) agent.LLM {
 	return claude.New(cfg.APIKey, cfg.Model)
 }
 
+// cloudPhotoLLM deliberately bypasses the local-model router: photos need a
+// vision-capable cloud model and must not be flattened into local text.
+func cloudPhotoLLM(cfg *config.Config) agent.LLM {
+	if cfg.Provider == config.ProviderOpenAI {
+		return openai.New(cfg.APIKey, cfg.PhotoModel, cfg.Reasoning)
+	}
+	return claude.New(cfg.APIKey, cfg.PhotoModel)
+}
+
 // enabledPlugins returns the plugins switched on in ZIZ_CHANNEL and fails on
 // channels this binary was built without.
 func enabledPlugins(cfg *config.Config, plugins []Channel) ([]Channel, error) {

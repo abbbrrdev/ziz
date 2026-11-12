@@ -89,6 +89,7 @@ type Result struct {
 
 type disk struct {
 	Polls  []Poll                `json:"polls"`
+	Bills  []Bill                `json:"bills,omitempty"`
 	Groups map[string]GroupState `json:"groups,omitempty"`
 }
 

@@ -1,0 +1,298 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/photo"
+)
+
+const photoTTL = 20 * time.Minute
+
+// photoManager is intentionally ephemeral. action.Store receives only a
+// random token such as "photo:ab12:receipt_items"; extraction stays in this
+// map and is lost on restart unless the person first selects an action.
+type photoManager struct {
+	a          *app
+	r          router
+	groups     *groupManager
+	rich       *richManager
+	classifier photoClassifier
+	now        func() time.Time
+	mu         sync.Mutex
+	pending    map[string]pendingPhoto
+}
+
+type photoClassifier interface {
+	Classify(context.Context, photo.Input) (photo.Classification, error)
+}
+
+type pendingPhoto struct {
+	owner   string
+	groupID string
+	author  string
+	result  photo.Classification
+	expires time.Time
+	await   string // personal receipt headcount after explicit selection
+}
+
+func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, classifier photoClassifier) *photoManager {
+	return &photoManager{a: a, r: r, groups: groups, rich: rich, classifier: classifier, now: a.now, pending: map[string]pendingPhoto{}}
+}
+
+func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte, mime, caption string) {
+	result, ok := m.classify(ctx, owner, image, mime, caption)
+	if !ok {
+		return
+	}
+	if result.Extracted.HasSensitive {
+		_ = m.r.Send(ctx, owner, "На фото есть чувствительные данные. Я их не храню — лучше пришли только нужный фрагмент без номера карты или ИИН.")
+		return
+	}
+	id := m.remember(owner, "", "", result)
+	options, ok := privatePhotoOptions(id, result)
+	if !ok {
+		m.forget(id)
+		_ = m.r.Send(ctx, owner, summaryFor(result))
+		return
+	}
+	if err := m.rich.ShowOptions(ctx, owner, nil, options); err != nil {
+		m.forget(id)
+		_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото. Пришли его ещё раз, пожалуйста.")
+	}
+}
+
+func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
+	result, ok := m.classify(ctx, msg.GroupID, msg.Image, msg.ImageMIME, msg.Text)
+	if !ok {
+		return
+	}
+	if result.Kind != photo.Receipt && result.Kind != photo.Poster {
+		m.replyGroup(ctx, msg, "В группе разбираю только чеки и афиши. Документы, лекарства и переписки лучше пришли мне в личку.")
+		return
+	}
+	if result.Extracted.HasSensitive {
+		m.replyGroup(ctx, msg, "На этом фото есть чувствительные данные — я их не сохраняю. Пришли, пожалуйста, безопасный фрагмент в личку.")
+		return
+	}
+	id := m.remember(msg.GroupID, msg.GroupID, msg.Author.ID, result)
+	options, ok := groupPhotoOptions(id, result)
+	if !ok {
+		m.forget(id)
+		m.replyGroup(ctx, msg, summaryFor(result))
+		return
+	}
+	if err := m.rich.ShowOptions(ctx, msg.GroupID, &msg, options); err != nil {
+		m.forget(id)
+		m.replyGroup(ctx, msg, "Не получилось показать действия для фото. Пришли его ещё раз, пожалуйста.")
+	}
+}
+
+func (m *photoManager) classify(ctx context.Context, owner string, image []byte, mime, caption string) (photo.Classification, bool) {
+	normalized, err := photo.Normalize(photo.Input{Bytes: image, MIME: mime, Caption: caption})
+	if err != nil {
+		_ = m.r.Send(ctx, owner, "Не смог разобрать это изображение: "+err.Error()+". Пришли JPEG или PNG поменьше.")
+		return photo.Classification{}, false
+	}
+	stop := showTyping(ctx, m.r, owner)
+	result, err := m.classifier.Classify(ctx, normalized)
+	stop()
+	if err != nil {
+		m.a.log.Warn("photo: classify", "owner", owner, "err", err)
+		_ = m.r.Send(ctx, owner, "Фото вижу, но сейчас не смог его разобрать. Попробуй прислать чётче или с подписью.")
+		return photo.Classification{}, false
+	}
+	if result.Kind == photo.Unknown || result.Confidence < .5 {
+		_ = m.r.Send(ctx, owner, "Не уверен, что на фото. Напиши одним словом, что с ним сделать — помогу.")
+		return photo.Classification{}, false
+	}
+	return result, true
+}
+
+func (m *photoManager) remember(owner, groupID, author string, result photo.Classification) string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		b = []byte(fmt.Sprintf("%x", m.now().UnixNano()))
+	}
+	id := hex.EncodeToString(b)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, item := range m.pending {
+		if !m.now().Before(item.expires) {
+			delete(m.pending, key)
+		}
+	}
+	m.pending[id] = pendingPhoto{owner: owner, groupID: groupID, author: author, result: result, expires: m.now().Add(photoTTL)}
+	return id
+}
+
+func (m *photoManager) take(id, owner, groupID, author string, keep bool) (pendingPhoto, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.pending[id]
+	if !ok || !m.now().Before(p.expires) || p.owner != owner || p.groupID != groupID || (p.author != "" && p.author != author) {
+		delete(m.pending, id)
+		return pendingPhoto{}, false
+	}
+	if !keep {
+		delete(m.pending, id)
+	}
+	return p, true
+}
+
+func (m *photoManager) forget(id string) {
+	m.mu.Lock()
+	delete(m.pending, id)
+	m.mu.Unlock()
+}
+
+func photoAction(text string) (id, verb string, ok bool) {
+	parts := strings.Split(strings.TrimSpace(text), ":")
+	returnValue := len(parts) == 3 && parts[0] == "photo" && parts[1] != "" && parts[2] != ""
+	if !returnValue {
+		return "", "", false
+	}
+	return parts[1], parts[2], true
+}
+
+func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) bool {
+	if people, ok := parsePeople(text); ok {
+		if id, pending, found := m.awaiting(owner); found {
+			m.forget(id)
+			_ = m.r.Send(ctx, owner, fmt.Sprintf("Итого %.0f ₸ — по %.0f ₸ на человека.", pending.result.Extracted.Total, roundPhotoMoney(pending.result.Extracted.Total/float64(people))))
+			return true
+		}
+	}
+	id, verb, ok := photoAction(text)
+	if !ok {
+		return false
+	}
+	p, found := m.take(id, owner, "", "", verb == "receipt_equal")
+	if !found {
+		_ = m.r.Send(ctx, owner, "Эта карточка уже устарела. Пришли фото ещё раз, пожалуйста.")
+		return true
+	}
+	switch verb {
+	case "dismiss":
+		return true
+	case "receipt_equal":
+		m.mu.Lock()
+		p.await = "people"
+		m.pending[id] = p
+		m.mu.Unlock()
+		_ = m.r.Send(ctx, owner, "На сколько человек делим? Напиши число от 2 до 100.")
+	case "medicine_reminders":
+		m.addReminders(ctx, owner, p.result.Extracted.Reminders, true)
+	case "utility_reminder", "poster_reminder":
+		m.addReminder(ctx, owner, p.result.Extracted.DueAt, reminderText(p.result))
+	case "poster_calendar":
+		m.addCalendar(ctx, owner, p.result)
+	case "poster_phone":
+		m.savePosterPhone(ctx, owner, p.result)
+	case "document_summary":
+		_ = m.r.Send(ctx, owner, summaryFor(p.result))
+	case "chat_draft":
+		draft := strings.TrimSpace(p.result.Extracted.ReplyDraft)
+		if draft == "" {
+			draft = "Не вижу достаточно текста для черновика ответа."
+		}
+		_ = m.r.Send(ctx, owner, "Черновик ответа:\n"+draft)
+	default:
+		return false
+	}
+	return true
+}
+
+func (m *photoManager) awaiting(owner string) (string, pendingPhoto, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, p := range m.pending {
+		if p.owner == owner && p.groupID == "" && p.await == "people" && m.now().Before(p.expires) {
+			return id, p, true
+		}
+	}
+	return "", pendingPhoto{}, false
+}
+
+func (m *photoManager) HandleGroup(ctx context.Context, msg group.Message) bool {
+	if bill, ok := m.groups.store.ActiveBill(msg.GroupID); ok {
+		if bill.Mode == "equal" {
+			if people, ok := group.ParseBillPeople(msg.Text); ok {
+				if _, err := m.groups.store.SetBillPeople(bill.ID, people); err == nil {
+					result, _ := m.groups.store.CloseBill(bill.ID)
+					m.replyGroup(ctx, msg, group.FormatBillResult(result))
+				} else {
+					m.replyGroup(ctx, msg, "Не получилось разделить счёт. Напиши число от 2 до 100.")
+				}
+				return true
+			}
+		}
+		if bill.Mode == "items" {
+			if indices, ok := group.ParseBillClaim(msg.Text, len(bill.Items)); ok {
+				if _, err := m.groups.store.ClaimBill(bill.ID, msg.Author.ID, msg.Author.Name, indices); err != nil {
+					m.replyGroup(ctx, msg, "Не понял позиции — попробуй ещё раз: «я 1,3».")
+				} else {
+					m.replyGroup(ctx, msg, "Записал. Когда все отметятся, напиши «Ziz, итог».")
+				}
+				return true
+			}
+		}
+		if group.IsBillSummary(msg.Text) {
+			result, err := m.groups.store.CloseBill(bill.ID)
+			if err != nil {
+				m.replyGroup(ctx, msg, "Не смог посчитать этот счёт.")
+			} else {
+				m.replyGroup(ctx, msg, group.FormatBillResult(result))
+			}
+			return true
+		}
+	}
+	id, verb, ok := photoAction(msg.Text)
+	if !ok {
+		return false
+	}
+	p, found := m.take(id, msg.GroupID, msg.GroupID, msg.Author.ID, false)
+	if !found {
+		m.replyGroup(ctx, msg, "Эта карточка уже устарела. Пришлите фото ещё раз.")
+		return true
+	}
+	switch verb {
+	case "dismiss":
+		return true
+	case "receipt_equal", "receipt_items":
+		mode := "equal"
+		if verb == "receipt_items" {
+			mode = "items"
+		}
+		items := make([]group.BillItem, len(p.result.Extracted.Items))
+		for i, item := range p.result.Extracted.Items {
+			items[i] = group.BillItem{Name: item.Name, Price: item.Price}
+		}
+		bill, err := m.groups.store.CreateBill(msg.GroupID, mode, p.result.Extracted.Total, items, m.now())
+		if err != nil {
+			m.replyGroup(ctx, msg, "Не хватает понятной суммы или позиций чека. Пришлите фото чётче.")
+			return true
+		}
+		if mode == "equal" {
+			m.replyGroup(ctx, msg, "На сколько человек делим? Напишите «нас 3».")
+			return true
+		}
+		lines := []string{"Отметьте, кто что ел: напишите «я 1,3»."}
+		for i, item := range bill.Items {
+			lines = append(lines, fmt.Sprintf("%d) %s — %.0f ₸", i+1, item.Name, item.Price))
+		}
+		lines = append(lines, "Когда все отметятся — «Ziz, итог».")
+		m.replyGroup(ctx, msg, strings.Join(lines, "\n"))
+	case "poster_reminder":
+		m.addReminderGroup(ctx, msg, p.result.Extracted.StartsAt, reminderText(p.result))
+	default:
+		return false
+	}
+	return true
+}

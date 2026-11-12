@@ -43,3 +43,13 @@ func TestClassificationRedactsSensitiveDocument(t *testing.T) {
 		t.Fatalf("classification=%+v", c)
 	}
 }
+
+func TestClassificationRedactsSensitiveValueOutsideSummary(t *testing.T) {
+	c := Classification{Kind: Poster, Confidence: .9, Extracted: Extracted{Title: "код 900101123456", Summary: "афиша"}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Extracted.HasSensitive || c.Extracted.Title != "" {
+		t.Fatalf("classification=%+v", c)
+	}
+}

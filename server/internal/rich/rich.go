@@ -59,9 +59,10 @@ type Delivery struct {
 
 // Options is the model-facing shape accepted by show_options.
 type Options struct {
-	Title string   `json:"title"`
-	Items []Option `json:"items"`
-	Note  string   `json:"note,omitempty"`
+	Title     string   `json:"title"`
+	Items     []Option `json:"items"`
+	Note      string   `json:"note,omitempty"`
+	Ephemeral bool     `json:"-"` // never serialize extracted one-time data into a widget
 }
 
 type Option struct {
