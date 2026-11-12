@@ -35,6 +35,7 @@ import (
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
 	llmrouter "github.com/rauan/ziz/internal/router"
+	"github.com/rauan/ziz/internal/shortlink"
 	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
@@ -136,6 +137,7 @@ type app struct {
 	connectorOAuth *connector.OAuth
 	githubOAuth    *connector.OAuth
 	tickets        *ticket.Store
+	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
 	groupMu        sync.Mutex
@@ -225,6 +227,12 @@ func setup() (*app, error) {
 	}
 	a.tickets = ticketStore
 	ag.SetTickets(ticketStore)
+	shortlinks, err := shortlink.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("shortlinks: %w", err)
+	}
+	a.shortlinks = shortlinks
+	ag.SetShortLinker(a)
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
 		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/task"
 )
 
@@ -227,6 +228,43 @@ func businessTools() []tool {
 
 var errNoOutreach = errors.New("переписка с заведениями здесь недоступна (нужен WhatsApp-канал на сервере)")
 
+// placeForModel mirrors places.Place for the model's eyes, minus Lat/Lon:
+// the model must never see raw coordinates (persona.go) or print them —
+// a place with no street address gets a short map link instead (MapURL,
+// built by placesForModel via a.shortLinks).
+type placeForModel struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind,omitempty"`
+	Address  string   `json:"address,omitempty"`
+	Rating   float64  `json:"rating,omitempty"`
+	Reviews  int      `json:"reviews,omitempty"`
+	Phones   []string `json:"phones,omitempty"`
+	WhatsApp string   `json:"whatsapp,omitempty"`
+	Website  string   `json:"website,omitempty"`
+	Hours    string   `json:"hours,omitempty"`
+	URL      string   `json:"url,omitempty"`
+	MapURL   string   `json:"map_url,omitempty"`
+}
+
+func (a *Agent) placesForModel(found []places.Place) []placeForModel {
+	out := make([]placeForModel, len(found))
+	for i, p := range found {
+		out[i] = placeForModel{
+			ID: p.ID, Name: p.Name, Kind: p.Kind, Address: p.Address, Rating: p.Rating,
+			Reviews: p.Reviews, Phones: p.Phones, WhatsApp: p.WhatsApp, Website: p.Website,
+			Hours: p.Hours, URL: p.URL,
+		}
+		if p.Address != "" || (p.Lat == 0 && p.Lon == 0) || a.shortLinks == nil {
+			continue
+		}
+		if short, err := a.shortLinks.Shorten(places.MapURL(p.Lat, p.Lon)); err == nil {
+			out[i].MapURL = short
+		}
+	}
+	return out
+}
+
 func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	var p struct {
 		Query, City string
@@ -249,7 +287,7 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": found}
+	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": a.placesForModel(found)}
 	switch {
 	case len(found) == 0:
 		res["note"] = "ничего не нашлось — попробуй запрос проще (просто «ресторан», «барбершоп») или веб-поиск"

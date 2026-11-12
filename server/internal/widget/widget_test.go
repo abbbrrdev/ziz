@@ -42,6 +42,30 @@ func TestOptionsTemplateDoesNotDoubleMarkAlreadySelectedEmoji(t *testing.T) {
 	}
 }
 
+// TestOptionsDataItemCarriesMapURL checks the bug-6 wiring: an options item
+// with no coordinates-derived URL (o.u, opened only after a choice) still
+// has a dedicated map_url field (o.m) the template can render as a
+// "📍 На карте" link regardless of selection — see internal/app/rich.go.
+func TestOptionsDataItemCarriesMapURL(t *testing.T) {
+	d := OptionsData{Title: "Кафе", Items: []OptionsDataItem{
+		{Title: "Кафе без улицы", MapURL: "https://2gis.kz/geo/71.44,51.18", ID: "a1"},
+	}}
+	js, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js, `"m":"https://2gis.kz/geo/71.44,51.18"`) {
+		t.Fatalf("js = %s, want the map_url under key \"m\"", js)
+	}
+	html, err := HTML(Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html, "o.m") || !strings.Contains(html, "На карте") {
+		t.Fatalf("options template does not render the map_url field: %s", html)
+	}
+}
+
 func TestHTMLRejectsUnknownKind(t *testing.T) {
 	if _, err := HTML(Kind("nope")); err == nil {
 		t.Fatal("unknown kind must error")

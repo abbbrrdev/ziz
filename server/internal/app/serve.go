@@ -176,6 +176,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, wg *sync.WaitGr
 		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
+	a.web.Handle("GET /l/{id}", a.handleShortlink)
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
 	}

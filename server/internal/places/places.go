@@ -5,6 +5,7 @@ package places
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -22,6 +23,13 @@ type Place struct {
 	Lat      float64  `json:"lat,omitempty"`
 	Lon      float64  `json:"lon,omitempty"`
 	URL      string   `json:"url,omitempty"` // a card the person can open
+}
+
+// MapURL builds a 2GIS link centred on a point — used instead of printing
+// raw coordinates when a place has no street address (see
+// internal/agent/business.go, internal/shortlink).
+func MapURL(lat, lon float64) string {
+	return fmt.Sprintf("https://2gis.kz/geo/%g,%g", lon, lat)
 }
 
 // Finder searches places around a point (radius in metres).

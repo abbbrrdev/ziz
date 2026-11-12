@@ -9,6 +9,7 @@ body{margin:0;font-family:-apple-system,sans-serif;background:var(--tg-theme-bg-
 .ok{opacity:.5}
 .sel{background:var(--tg-theme-secondary-bg-color,#f0f4f8)}
 .n{padding:6px 12px;color:var(--tg-theme-hint-color,#888);font-size:12px}
+.m{color:var(--tg-theme-link-color,#2678b6);font-size:13px;margin-top:2px}
 </style></head><body><div id=h class=h></div><div id=l></div><div id=n class=n></div>
 <script>
 function render(){
@@ -21,6 +22,7 @@ function render(){
   var mark=(sel==o.i&&!/^(✅|✔️?)/.test(o.t))?"✅ ":"";
   var t=document.createElement("div");t.className="t";t.textContent=mark+o.t;left.appendChild(t);
   if(o.s){var s=document.createElement("div");s.className="s";s.textContent=o.s;left.appendChild(s)}
+  if(o.m){var mp=document.createElement("div");mp.className="m";mp.textContent="📍 На карте";mp.onclick=function(e){e.stopPropagation();TelegramWidget.openLink(o.m)};left.appendChild(mp)}
   r.appendChild(left);
   if(o.p){var p=document.createElement("div");p.className="p";p.textContent=o.p;r.appendChild(p)}
   if(!sel)r.onclick=function(){TelegramWidget.request(o.i)};

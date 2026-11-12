@@ -146,6 +146,7 @@ type OptionsDataItem struct {
 	Subtitle string `json:"s,omitempty"`
 	Price    string `json:"p,omitempty"`
 	URL      string `json:"u,omitempty"`
+	MapURL   string `json:"m,omitempty"` // "📍 На карте" — a short /l/<id> map link, never raw coordinates
 	ID       string `json:"i"`
 }
 

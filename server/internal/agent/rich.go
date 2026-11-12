@@ -35,12 +35,13 @@ func richTools() []tool {
 			Name: "show_options",
 			Description: "ОБЯЗАТЕЛЬНО вызывать, когда предлагаешь человеку выбрать из 2–8 вариантов: сеансы, кинотеатры, места, рестораны, барберы, время, подтверждение да/нет. " +
 				"Показывает красивую карточку с кнопками/опросом вместо текстового списка — никогда не перечисляй варианты текстом и не спрашивай «какой удобнее?», если можно вызвать этот инструмент. " +
-				"choice — точная фраза, которую ты должен получить после выбора; url — ссылка «Билеты», если она есть; image_url — необязательная публичная HTTPS-картинка одного варианта.",
+				"choice — точная фраза, которую ты должен получить после выбора; url — ссылка «Билеты», если она есть; image_url — необязательная публичная HTTPS-картинка одного варианта; " +
+				"map_url — если у find_places для места не было адреса с улицей, оно вернёт готовую короткую ссылку на карту в этом поле места — передай её сюда как есть, НЕ печатай и не придумывай координаты сам.",
 			InputSchema: schema(`{"type":"object","required":["title","items"],"properties":{
 				"title":{"type":"string"},
 				"note":{"type":"string"},
 				"items":{"type":"array","minItems":2,"maxItems":8,"items":{"type":"object","required":["title"],"properties":{
-					"title":{"type":"string"},"subtitle":{"type":"string"},"price":{"type":"string"},"image_url":{"type":"string"},"url":{"type":"string"},"choice":{"type":"string"}
+					"title":{"type":"string"},"subtitle":{"type":"string"},"price":{"type":"string"},"image_url":{"type":"string"},"url":{"type":"string"},"map_url":{"type":"string"},"choice":{"type":"string"}
 				}}}
 			}}`),
 		},

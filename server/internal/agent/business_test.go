@@ -9,7 +9,61 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/places"
 )
+
+// fakeFinder is a places.Finder stub: Search always returns the same list,
+// regardless of the query, so tests can focus on what runFindPlaces does
+// with the result.
+type fakeFinder struct {
+	found  []places.Place
+	source string
+}
+
+func (f *fakeFinder) Search(context.Context, string, float64, float64, int, int, time.Time) ([]places.Place, error) {
+	return f.found, nil
+}
+func (f *fakeFinder) Source() string { return f.source }
+
+// fakeShortLinker records every URL it was asked to shorten and returns a
+// deterministic fake short link.
+type fakeShortLinker struct{ shortened []string }
+
+func (f *fakeShortLinker) Shorten(longURL string) (string, error) {
+	f.shortened = append(f.shortened, longURL)
+	return "https://ziz.example/l/abc", nil
+}
+
+// TestFindPlacesNeverLeaksRawCoordinates is the regression test for bug 6:
+// a place with no street address (common for OpenStreetMap results) must
+// not expose its raw lat/lon to the model — it gets a short map_url instead
+// (via ShortLinker), built from places.MapURL. A place that does have a
+// street address keeps neither lat/lon nor a map_url — there's no need.
+func TestFindPlacesNeverLeaksRawCoordinates(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	finder := &fakeFinder{source: "OpenStreetMap", found: []places.Place{
+		{ID: "1", Name: "Кафе без улицы", Lat: 51.1801, Lon: 71.446},
+		{ID: "2", Name: "Кафе с адресом", Address: "Кунаева 10", Lat: 51.2, Lon: 71.5},
+	}}
+	a.SetPlaces(finder)
+	linker := &fakeShortLinker{}
+	a.SetShortLinker(linker)
+
+	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+		claude.Block{Type: "tool_use", ID: "x", Name: "find_places", Input: json.RawMessage(`{"query":"кафе"}`)})
+	if res.IsError {
+		t.Fatalf("find_places failed: %+v", res)
+	}
+	if strings.Contains(res.Content, `"lat"`) || strings.Contains(res.Content, `"lon"`) {
+		t.Fatalf("raw coordinates leaked to the model: %s", res.Content)
+	}
+	if !strings.Contains(res.Content, `"map_url":"https://ziz.example/l/abc"`) {
+		t.Fatalf("addressless place must carry a short map_url: %s", res.Content)
+	}
+	if len(linker.shortened) != 1 || !strings.Contains(linker.shortened[0], "2gis.kz/geo/71.446,51.1801") {
+		t.Fatalf("shortened the wrong (or no) URL: %v", linker.shortened)
+	}
+}
 
 type waSender struct{ to, text []string }
 

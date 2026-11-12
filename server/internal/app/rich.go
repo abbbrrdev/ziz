@@ -146,6 +146,9 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		if it.URL != "" {
 			row = append(row, telegram.InlineButton{Text: "🎟 Билеты", URL: it.URL})
 		}
+		if it.MapURL != "" {
+			row = append(row, telegram.InlineButton{Text: "📍 На карте", URL: it.MapURL})
+		}
 		rows = append(rows, row)
 	}
 	text := options.Text()
@@ -200,7 +203,7 @@ func (rm *richManager) showTelegramWidget(ctx context.Context, chatID int64, bat
 	}
 	items := make([]widget.OptionsDataItem, len(options.Items))
 	for i, it := range options.Items {
-		items[i] = widget.OptionsDataItem{Title: it.Title, Subtitle: it.Subtitle, Price: it.Price, URL: it.URL, ID: acts[i].ID}
+		items[i] = widget.OptionsDataItem{Title: it.Title, Subtitle: it.Subtitle, Price: it.Price, URL: it.URL, MapURL: it.MapURL, ID: acts[i].ID}
 	}
 	return rm.sendWidget(ctx, chatID, batch, widget.Options, widget.OptionsData{Title: options.Title, Items: items, Note: options.Note}, len(items))
 }
@@ -264,10 +267,12 @@ func optionsWithLinks(options rich.Options) string {
 	var b strings.Builder
 	b.WriteString(options.Text())
 	for i, it := range options.Items {
-		if it.URL == "" {
-			continue
+		if it.URL != "" {
+			fmt.Fprintf(&b, "\n%d) [🎟 Билеты](%s)", i+1, it.URL)
 		}
-		fmt.Fprintf(&b, "\n%d) [🎟 Билеты](%s)", i+1, it.URL)
+		if it.MapURL != "" {
+			fmt.Fprintf(&b, "\n%d) [📍 На карте](%s)", i+1, it.MapURL)
+		}
 	}
 	b.WriteString("\n\nОтветь цифрой.")
 	return b.String()

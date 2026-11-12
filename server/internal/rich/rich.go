@@ -70,6 +70,7 @@ type Option struct {
 	Price    string `json:"price,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
 	URL      string `json:"url,omitempty"`
+	MapURL   string `json:"map_url,omitempty"` // "📍 На карте" — a short map link instead of raw coordinates
 	Choice   string `json:"choice,omitempty"`
 }
 
@@ -89,6 +90,9 @@ func (o Options) Validate() error {
 		}
 		if item.URL != "" && !httpsURL(item.URL) {
 			return errors.New("option url must be an absolute http(s) URL")
+		}
+		if item.MapURL != "" && !httpsURL(item.MapURL) {
+			return errors.New("option map_url must be an absolute http(s) URL")
 		}
 		if item.ImageURL != "" && !httpsURL(item.ImageURL) {
 			return errors.New("image_url must be an absolute https URL")

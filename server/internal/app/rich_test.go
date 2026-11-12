@@ -227,6 +227,60 @@ func TestShowOptionsTelegramConfirmShapeUsesConfirmWidget(t *testing.T) {
 // TestShowOptionsWhatsAppSendsCleanTextAndPoll checks the WhatsApp personal
 // rendering: no "**" markdown artifacts, a ticket link kept as text, and a
 // native poll with matching labels bound to the same action batch.
+// TestShowOptionsTelegramButtonRowIncludesMapURL is the regression test for
+// bug 6: a place with no street address gets a "📍 На карте" button next to
+// the "Выбрать N" one, instead of the model having to print coordinates.
+func TestOptionsWithLinksAppendsMapURLLine(t *testing.T) {
+	opts := rich.Options{Title: "Кафе", Items: []rich.Option{
+		{Title: "Кафе без улицы", MapURL: "https://2gis.kz/geo/71.44,51.18"},
+	}}
+	text := optionsWithLinks(opts)
+	if !strings.Contains(text, "1) [📍 На карте](https://2gis.kz/geo/71.44,51.18)") {
+		t.Fatalf("text = %q, missing the map link line", text)
+	}
+}
+
+func TestShowOptionsTelegramButtonRowIncludesMapURL(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			_ = jsonDecode(r, &body)
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	opts := rich.Options{Title: "Кафе", Items: []rich.Option{
+		{Title: "Кафе без улицы", MapURL: "https://2gis.kz/geo/71.44,51.18"},
+		{Title: "Кафе с адресом", Subtitle: "Кунаева 10"},
+	}}
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, opts); err != nil {
+		t.Fatal(err)
+	}
+	markup, ok := body["reply_markup"].(map[string]any)
+	if !ok {
+		t.Fatalf("no reply_markup: %#v", body)
+	}
+	rows := markup["inline_keyboard"].([]any)
+	row0 := rows[0].([]any)
+	if len(row0) != 2 || row0[1].(map[string]any)["text"] != "📍 На карте" || row0[1].(map[string]any)["url"] != "https://2gis.kz/geo/71.44,51.18" {
+		t.Fatalf("row 0 (addressless place) = %v, want a 📍 На карте button", row0)
+	}
+	row1 := rows[1].([]any)
+	if len(row1) != 1 {
+		t.Fatalf("row 1 (addressed place) = %v, want no map button", row1)
+	}
+}
+
 func TestShowOptionsWhatsAppSendsCleanTextAndPoll(t *testing.T) {
 	actions, err := action.Open(t.TempDir())
 	if err != nil {

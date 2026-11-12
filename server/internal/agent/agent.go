@@ -65,11 +65,12 @@ type Agent struct {
 	toolIndex   map[string]tool
 	toolDefs    []claude.Tool
 
-	places   places.Finder     // nil: no place search
-	outreach *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
-	caller   Caller            // nil: Ziz can't phone businesses
-	computer Computers         // nil: no Ziz Desktop
-	browser  BrowserTasks      // nil: cloud browser disabled
+	places     places.Finder     // nil: no place search
+	outreach   *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
+	caller     Caller            // nil: Ziz can't phone businesses
+	computer   Computers         // nil: no Ziz Desktop
+	browser    BrowserTasks      // nil: cloud browser disabled
+	shortLinks ShortLinker       // nil: find_places falls back to no map link at all (never raw coordinates)
 
 	google     *google.Service // nil: mail not configured (ZIZ_GOOGLE_CLIENT_ID etc.)
 	mail       *mail.Client
@@ -137,6 +138,18 @@ func (a *Agent) SetCaller(c Caller) { a.caller = c }
 
 // SetPlaces enables find_places (2GIS or OpenStreetMap).
 func (a *Agent) SetPlaces(f places.Finder) { a.places = f }
+
+// ShortLinker turns a server-built https map URL (2GIS, Google Maps,
+// OpenStreetMap) into a short /l/<id> link — implemented by *app via
+// internal/shortlink. find_places uses it instead of ever printing a
+// place's raw latitude/longitude when it has no street address.
+type ShortLinker interface {
+	Shorten(longURL string) (string, error)
+}
+
+// SetShortLinker lets find_places turn a place's coordinates into a short
+// "📍 На карте" link instead of printing them.
+func (a *Agent) SetShortLinker(s ShortLinker) { a.shortLinks = s }
 
 // SetOutreach lets Ziz write to businesses in WhatsApp on the person's behalf.
 func (a *Agent) SetOutreach(s *outreach.Service) { a.outreach = s }
