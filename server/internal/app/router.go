@@ -109,7 +109,18 @@ func (h *host) IncomingVoice(handle string, audio []byte, mime string, identitie
 	h.a.incomingVoice(h.d, h.r, handle, audio, mime, identities...)
 }
 
+func (h *host) IncomingPhoto(handle string, image []byte, mime, caption string, identities ...string) {
+	h.a.incomingPhoto(h.d, h.r, handle, image, mime, caption, identities...)
+}
+
 func (h *host) IncomingGroup(message group.Message) {
+	if manager, ok := h.a.agentGroupActions(); ok {
+		manager.Incoming(message)
+	}
+}
+
+func (h *host) IncomingGroupPhoto(message group.Message, image []byte, mime string) {
+	message.Image, message.ImageMIME = image, mime
 	if manager, ok := h.a.agentGroupActions(); ok {
 		manager.Incoming(message)
 	}

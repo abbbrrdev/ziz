@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -24,6 +25,8 @@ CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, style INTEGER);
 CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER,
   service TEXT, date INTEGER, is_from_me INTEGER, item_type INTEGER, associated_message_type INTEGER, thread_originator_guid TEXT);
 CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT);
+CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
 INSERT INTO handle VALUES (1,'+77713061616');
 INSERT INTO chat VALUES (1,'chat-one',45),(2,'chat-group',43);
 INSERT INTO message VALUES
@@ -67,6 +70,8 @@ CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
 CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, style INTEGER);
 CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER, service TEXT, date INTEGER, is_from_me INTEGER, item_type INTEGER, associated_message_type INTEGER, thread_originator_guid TEXT);
 CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT);
+CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
 INSERT INTO handle VALUES (1,'+77713061616');
 INSERT INTO chat VALUES (1,'iMessage;+;chat42',43);
 INSERT INTO message VALUES (1,'mine','Ziz ответил',NULL,1,'iMessage',784000000000000000,1,0,0,NULL),(2,'reply','Ziz, ещё',NULL,1,'iMessage',784000000000000000,0,0,0,'mine');
@@ -84,4 +89,37 @@ INSERT INTO chat_message_join VALUES (1,2);`
 		return
 	}
 	t.Fatal("no group message")
+}
+
+func TestSinceReadsImageAttachmentInMemory(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	dir := t.TempDir()
+	imagePath := filepath.Join(dir, "receipt.jpg")
+	if err := os.WriteFile(imagePath, []byte("image-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "chat.db")
+	schema := `
+CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
+CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, style INTEGER);
+CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER, service TEXT, date INTEGER, is_from_me INTEGER, item_type INTEGER, associated_message_type INTEGER, thread_originator_guid TEXT);
+CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT);
+CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
+INSERT INTO handle VALUES (1,'+77713061616');
+INSERT INTO chat VALUES (1,'chat-one',45);
+INSERT INTO message VALUES (1,'g1','мой чек',NULL,1,'iMessage',784000000000000000,0,0,0,NULL);
+INSERT INTO chat_message_join VALUES (1,1);
+INSERT INTO attachment VALUES (1,'file://` + imagePath + `','image/jpeg');
+INSERT INTO message_attachment_join VALUES (1,1);`
+	if out, err := exec.Command("sqlite3", db, schema).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	b := &Bridge{DBPath: db, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got, err := b.since(context.Background(), 0)
+	if err != nil || len(got) != 1 || string(got[0].Image) != "image-bytes" || got[0].ImageMIME != "image/jpeg" {
+		t.Fatalf("messages=%+v err=%v", got, err)
+	}
 }

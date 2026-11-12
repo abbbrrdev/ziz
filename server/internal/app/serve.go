@@ -340,7 +340,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				continue
 			}
 			if m.ChatType != "private" {
-				if groups != nil && (m.ChatType == "group" || m.ChatType == "supergroup") && m.Text != "" {
+				if groups != nil && (m.ChatType == "group" || m.ChatType == "supergroup") && (m.Text != "" || m.Photo != nil) {
 					groupID := fmt.Sprintf("tgg:%d", m.ChatID)
 					text := strings.TrimSpace(m.Text)
 					lower := strings.ToLower(text)
@@ -350,7 +350,15 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 						_ = groups.reply(ctx, groups.channel("telegram"), group.Message{Channel: "telegram", GroupID: groupID}, "ID этой группы: "+groupID, strconv.FormatInt(m.MessageID, 10))
 						continue
 					}
-					groups.Incoming(group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, AddressedToZiz: mentioned || command, ReplyToZiz: m.ReplyToBot, QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)})
+					msg := group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, AddressedToZiz: mentioned || command, ReplyToZiz: m.ReplyToBot, QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)}
+					if m.Photo != nil && (msg.AddressedToZiz || msg.ReplyToZiz) {
+						if image, err := r.tg.DownloadFile(ctx, m.Photo.FileID); err == nil {
+							msg.Image, msg.ImageMIME = image, m.Photo.MIME
+						} else {
+							a.log.Warn("telegram: download photo", "err", err)
+						}
+					}
+					groups.Incoming(msg)
 				}
 				continue
 			}
@@ -376,6 +384,19 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 					continue
 				}
 				a.incomingVoice(d, r, handle, audio, m.Voice.MIME, ids...)
+				continue
+			}
+			if m.Photo != nil {
+				if !a.cfg.Allowed(append([]string{handle}, ids...)...) {
+					continue
+				}
+				image, err := r.tg.DownloadFile(ctx, m.Photo.FileID)
+				if err != nil {
+					a.log.Error("telegram: download photo", "err", err)
+					a.incoming(d, r, handle, "[Я отправил фото, но скачать его не получилось. Вежливо попроси прислать ещё раз.]", ids...)
+					continue
+				}
+				a.incomingPhoto(d, r, handle, image, m.Photo.MIME, m.Photo.Caption, ids...)
 				continue
 			}
 			text := m.Text
@@ -412,7 +433,7 @@ func (a *app) startIMessage(ctx context.Context, d *dispatcher, r router, groups
 		for m := range r.im.Poll(ctx, cursor, a.cfg.PollInterval) {
 			if m.IsGroup {
 				if groups != nil && a.cfg.IMessageGroups {
-					groups.Incoming(group.Message{Channel: "imessage", GroupID: "img:" + m.GroupID, Author: group.Author{ID: config.NormalizeHandle(m.Handle), Name: m.Handle}, Text: m.Text, AddressedToZiz: imessageStartsWithZiz(m.Text), ReplyToZiz: m.ReplyToZiz, QuotedText: m.QuotedText, ReplyTo: m.GUID})
+					groups.Incoming(group.Message{Channel: "imessage", GroupID: "img:" + m.GroupID, Author: group.Author{ID: config.NormalizeHandle(m.Handle), Name: m.Handle}, Text: m.Text, AddressedToZiz: imessageStartsWithZiz(m.Text), ReplyToZiz: m.ReplyToZiz, QuotedText: m.QuotedText, ReplyTo: m.GUID, Image: m.Image, ImageMIME: m.ImageMIME})
 				}
 				if err := a.store.SetCursor(m.RowID); err != nil {
 					a.log.Error("save cursor", "err", err)
@@ -423,6 +444,8 @@ func (a *app) startIMessage(ctx context.Context, d *dispatcher, r router, groups
 			switch {
 			case !a.cfg.Allowed(handle):
 				a.log.Info("imessage: not on allow-list", "from", m.Handle)
+			case len(m.Image) > 0:
+				a.incomingPhoto(d, r, handle, m.Image, m.ImageMIME, m.Text)
 			case m.Text == "":
 				a.log.Info("imessage: skipped non-text message", "from", m.Handle)
 			default:

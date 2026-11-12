@@ -141,6 +141,7 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
+	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store

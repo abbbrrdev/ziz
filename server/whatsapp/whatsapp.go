@@ -198,6 +198,14 @@ func (c *channel) onMessage(h app.Host, e *events.Message) {
 		c.onAudio(h, handle, audio, ids)
 		return
 	}
+	if image := e.Message.GetImageMessage(); image != nil {
+		c.onImage(h, handle, image, image.GetMimetype(), image.GetCaption(), ids)
+		return
+	}
+	if doc := e.Message.GetDocumentMessage(); doc != nil && strings.HasPrefix(doc.GetMimetype(), "image/") {
+		c.onImage(h, handle, doc, doc.GetMimetype(), doc.GetCaption(), ids)
+		return
+	}
 
 	text := e.Message.GetConversation()
 	if text == "" {
@@ -240,12 +248,49 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 		h.IncomingGroupPollVote(config.ChannelWhatsApp, key.GetID(), waAuthorHandle(info), decrypted.GetSelectedOptions())
 		return
 	}
+	var media whatsmeow.DownloadableMessage
+	var mediaMIME string
+	if image := e.Message.GetImageMessage(); image != nil {
+		media, mediaMIME = image, image.GetMimetype()
+	} else if doc := e.Message.GetDocumentMessage(); doc != nil && strings.HasPrefix(doc.GetMimetype(), "image/") {
+		media, mediaMIME = doc, doc.GetMimetype()
+	}
 	text, contextInfo := whatsappText(e.Message)
+	if media != nil {
+		if image := e.Message.GetImageMessage(); image != nil {
+			text, contextInfo = image.GetCaption(), image.GetContextInfo()
+		} else if doc := e.Message.GetDocumentMessage(); doc != nil {
+			text, contextInfo = doc.GetCaption(), doc.GetContextInfo()
+		}
+	}
 	if strings.TrimSpace(text) == "" {
-		return
+		// An image with no caption can still be an explicit reply to Ziz.
+		if media == nil || !quotedSelf(contextInfo, *cli.Store.ID) {
+			return
+		}
 	}
 	mentioned := mentionedSelf(contextInfo, *cli.Store.ID)
 	replyToZiz := quotedSelf(contextInfo, *cli.Store.ID)
+	if media != nil {
+		if !mentioned && !replyToZiz {
+			return // do not download ordinary group media
+		}
+		data, err := cli.Download(context.Background(), media)
+		if err != nil {
+			h.Log().Warn("whatsapp: download group image", "err", err)
+			return
+		}
+		replyTo := string(info.ID)
+		if !info.Sender.IsEmpty() {
+			replyTo += "|" + info.Sender.String()
+		}
+		h.IncomingGroupPhoto(group.Message{
+			Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
+			Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text,
+			AddressedToZiz: mentioned, ReplyToZiz: replyToZiz, ReplyTo: replyTo,
+		}, data, mediaMIME)
+		return
+	}
 	quoted := ""
 	if contextInfo != nil && contextInfo.GetQuotedMessage() != nil {
 		quoted = contextInfo.GetQuotedMessage().GetConversation()
@@ -340,6 +385,29 @@ func (c *channel) onAudio(h app.Host, handle string, audio *waE2E.AudioMessage, 
 		return
 	}
 	h.IncomingVoice(handle, data, audio.GetMimetype(), ids...)
+}
+
+// onImage mirrors onAudio: a supported image lives only in memory while it is
+// handed to the host. The allow-list check happens before WhatsApp media is
+// downloaded at all.
+func (c *channel) onImage(h app.Host, handle string, media whatsmeow.DownloadableMessage, mime, caption string, ids []string) {
+	all := append([]string{handle}, ids...)
+	if !h.Config().Allowed(all...) {
+		return
+	}
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil {
+		return
+	}
+	data, err := cli.Download(context.Background(), media)
+	if err != nil {
+		h.Log().Error("whatsapp: download image", "err", err)
+		h.Incoming(handle, "[Я отправил фото, но скачать его не получилось. Вежливо попроси прислать ещё раз.]", ids...)
+		return
+	}
+	h.IncomingPhoto(handle, data, mime, caption, ids...)
 }
 
 func (c *channel) markRead(info types.MessageInfo) {

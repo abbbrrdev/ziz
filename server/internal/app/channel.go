@@ -44,9 +44,15 @@ type Host interface {
 	// avoid downloading anything longer). Ziz transcribes it and feeds the
 	// agent the text, tagged as voice.
 	IncomingVoice(handle string, audio []byte, mime string, identities ...string)
+	// IncomingPhoto hands over an image kept only in memory. caption is the
+	// messenger caption, never a durable filename or media URL.
+	IncomingPhoto(handle string, image []byte, mime, caption string, identities ...string)
 	// IncomingGroup delivers a pre-filtered or potentially addressed group
 	// message. The app applies global group mode, limits and privacy rules.
 	IncomingGroup(group.Message)
+	// IncomingGroupPhoto is the image equivalent of IncomingGroup. The
+	// adapter already checked whether the group message addressed Ziz.
+	IncomingGroupPhoto(group.Message, []byte, string)
 	// IncomingGroupPollVote passes decrypted native-poll option hashes. The app
 	// maps hashes to the poll's stored options without retaining group chatter.
 	IncomingGroupPollVote(channel, nativeID, author string, optionHashes [][]byte)

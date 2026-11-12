@@ -38,6 +38,10 @@ type Message struct {
 	// ReplyTo is a channel-native message reference. It is opaque to the core
 	// and is passed back to GroupChannel.Reply unchanged.
 	ReplyTo string
+	// Image is a short-lived in-memory attachment. These fields must never be
+	// copied into Store; ordinary group media remains private.
+	Image     []byte `json:"-"`
+	ImageMIME string `json:"-"`
 }
 
 // Capabilities says which optional group functions a messenger offers.

@@ -63,6 +63,9 @@ type Message struct {
 	Location *Location
 	// Voice is set for a voice note or an uploaded audio file (text is empty then).
 	Voice *Voice
+	// Photo is set for an incoming Telegram photo or image document. Its bytes
+	// are fetched only after the app has accepted the sender/group message.
+	Photo *Photo
 	// Joined is delivered for my_chat_member updates when this bot is added to
 	// a group. It has no ordinary text message.
 	Joined bool
@@ -85,6 +88,12 @@ type Voice struct {
 	FileID   string
 	MIME     string
 	Duration time.Duration
+}
+
+type Photo struct {
+	FileID  string
+	MIME    string
+	Caption string
 }
 
 type apiError struct {
@@ -330,7 +339,18 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 						MIME     string `json:"mime_type"`
 						Duration int    `json:"duration"`
 					} `json:"audio"`
-					Chat struct {
+					Photo []struct {
+						FileID string `json:"file_id"`
+						Width  int    `json:"width"`
+						Height int    `json:"height"`
+					} `json:"photo"`
+					Document *struct {
+						FileID   string `json:"file_id"`
+						MIME     string `json:"mime_type"`
+						FileName string `json:"file_name"`
+					} `json:"document"`
+					Caption string `json:"caption"`
+					Chat    struct {
 						ID   int64  `json:"id"`
 						Type string `json:"type"`
 					} `json:"chat"`
@@ -457,7 +477,7 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				}
 				m := u.Message
 				if m == nil || (m.Chat.Type != "private" && (!c.IncludeGroups || (m.Chat.Type != "group" && m.Chat.Type != "supergroup"))) || m.From.IsBot ||
-					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil) {
+					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil && len(m.Photo) == 0 && (m.Document == nil || !strings.HasPrefix(m.Document.MIME, "image/"))) {
 					continue
 				}
 				date := time.Unix(m.Date, 0)
@@ -480,6 +500,13 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 					msg.Voice = &Voice{FileID: m.Voice.FileID, MIME: m.Voice.MIME, Duration: time.Duration(m.Voice.Duration) * time.Second}
 				case m.Audio != nil:
 					msg.Voice = &Voice{FileID: m.Audio.FileID, MIME: m.Audio.MIME, Duration: time.Duration(m.Audio.Duration) * time.Second}
+				case len(m.Photo) > 0:
+					largest := m.Photo[len(m.Photo)-1]
+					msg.Text = m.Caption
+					msg.Photo = &Photo{FileID: largest.FileID, MIME: "image/jpeg", Caption: m.Caption}
+				case m.Document != nil && strings.HasPrefix(m.Document.MIME, "image/"):
+					msg.Text = m.Caption
+					msg.Photo = &Photo{FileID: m.Document.FileID, MIME: m.Document.MIME, Caption: m.Caption}
 				}
 				if !yield(msg) {
 					return

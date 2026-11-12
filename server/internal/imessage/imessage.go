@@ -17,7 +17,10 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,6 +39,10 @@ type Message struct {
 	IsGroup, ReplyToZiz  bool
 	ThreadOriginatorGUID string
 	QuotedText           string
+	// Image is a short-lived attachment read in memory from Messages' file.
+	// The bridge never copies it into its database or a Ziz data directory.
+	Image     []byte
+	ImageMIME string
 }
 
 type Bridge struct {
@@ -117,7 +124,9 @@ SELECT DISTINCT m.ROWID AS id, m.guid AS guid, h.id AS handle, m.text AS text,
        hex(m.attributedBody) AS body, m.service AS service, m.date AS date,
        c.guid AS chat_guid, c.style AS chat_style, m.thread_originator_guid AS thread_guid,
        (SELECT om.text FROM message om WHERE om.guid = m.thread_originator_guid LIMIT 1) AS quoted_text,
-       EXISTS(SELECT 1 FROM message om WHERE om.guid = m.thread_originator_guid AND om.is_from_me = 1) AS reply_to_me
+       EXISTS(SELECT 1 FROM message om WHERE om.guid = m.thread_originator_guid AND om.is_from_me = 1) AS reply_to_me,
+       (SELECT a.filename FROM attachment a JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID WHERE maj.message_id = m.ROWID LIMIT 1) AS image_path,
+       (SELECT a.mime_type FROM attachment a JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID WHERE maj.message_id = m.ROWID LIMIT 1) AS image_mime
 FROM message m
 JOIN handle h ON h.ROWID = m.handle_id
 LEFT JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
@@ -139,6 +148,8 @@ ORDER BY m.ROWID LIMIT 50;`, cursor, styles)
 		ThreadGUID *string `json:"thread_guid"`
 		QuotedText *string `json:"quoted_text"`
 		ReplyToMe  int64   `json:"reply_to_me"`
+		ImagePath  *string `json:"image_path"`
+		ImageMIME  *string `json:"image_mime"`
 	}
 	if err := b.query(ctx, q, &rows); err != nil {
 		return nil, err
@@ -170,9 +181,66 @@ ORDER BY m.ROWID LIMIT 50;`, cursor, styles)
 		if r.QuotedText != nil {
 			message.QuotedText = *r.QuotedText
 		}
+		if r.ImagePath != nil && isImageAttachment(*r.ImagePath, value(r.ImageMIME)) {
+			if image, err := readImageAttachment(*r.ImagePath); err == nil {
+				message.Image, message.ImageMIME = image, imageMIME(value(r.ImageMIME), *r.ImagePath)
+			} else {
+				b.Log.Warn("imessage: read image attachment", "message", r.ID, "err", err)
+			}
+		}
 		out = append(out, message)
 	}
 	return out, nil
+}
+
+func value(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func isImageAttachment(raw, mime string) bool {
+	if strings.HasPrefix(strings.ToLower(mime), "image/") {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(raw)) {
+	case ".jpg", ".jpeg", ".png", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+func imageMIME(mime, path string) string {
+	if strings.HasPrefix(strings.ToLower(mime), "image/") {
+		return mime
+	}
+	if strings.EqualFold(filepath.Ext(path), ".png") {
+		return "image/png"
+	}
+	if strings.EqualFold(filepath.Ext(path), ".gif") {
+		return "image/gif"
+	}
+	return "image/jpeg"
+}
+
+func readImageAttachment(raw string) ([]byte, error) {
+	path := raw
+	if u, err := url.Parse(raw); err == nil && u.Scheme == "file" {
+		path, err = url.PathUnescape(u.Path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 12<<20 {
+		return nil, errors.New("image attachment is over 12 MB")
+	}
+	return os.ReadFile(path)
 }
 
 func appleTime(v int64) time.Time {

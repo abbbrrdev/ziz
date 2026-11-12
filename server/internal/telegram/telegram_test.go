@@ -153,6 +153,41 @@ func TestPollParsesVoiceAndAudio(t *testing.T) {
 	}
 }
 
+func TestPollParsesPhotoAndImageDocument(t *testing.T) {
+	now := time.Now().Unix()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		calls++
+		if calls > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"message":{"date":` + itoa(now) + `,"caption":"чек","photo":[{"file_id":"small","width":90,"height":90},{"file_id":"large","width":1280,"height":900}],"chat":{"id":1,"type":"private"},"from":{"id":1}}},
+			{"update_id":2,"message":{"date":` + itoa(now) + `,"caption":"квитанция","document":{"file_id":"doc","mime_type":"image/png"},"chat":{"id":2,"type":"private"},"from":{"id":2}}}
+		]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		got = append(got, m)
+		if len(got) == 2 {
+			break
+		}
+	}
+	if len(got) != 2 || got[0].Photo == nil || got[0].Photo.FileID != "large" || got[0].Photo.MIME != "image/jpeg" || got[0].Text != "чек" || got[1].Photo == nil || got[1].Photo.FileID != "doc" || got[1].Photo.MIME != "image/png" {
+		t.Fatalf("photos = %#v", got)
+	}
+}
+
 func TestPollParsesGroupReplyAndPollAnswer(t *testing.T) {
 	now := time.Now().Unix()
 	var calls int
