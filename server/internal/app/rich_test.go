@@ -15,9 +15,11 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/render"
 	"github.com/rauan/ziz/internal/rich"
@@ -26,6 +28,21 @@ import (
 	"github.com/rauan/ziz/internal/weather"
 	"github.com/rauan/ziz/internal/widget"
 )
+
+// scriptedLLM answers each Create call with the next response from resps, in
+// order — used where a fixed stubLLM text isn't enough (a tool_use round
+// trip is needed, e.g. the confirm-tap test below).
+type scriptedLLM struct {
+	resps []*claude.Response
+	reqs  []claude.Request
+}
+
+func (l *scriptedLLM) Create(_ context.Context, r claude.Request) (*claude.Response, error) {
+	l.reqs = append(l.reqs, r)
+	resp := l.resps[0]
+	l.resps = l.resps[1:]
+	return resp, nil
+}
 
 // fakePollChannel is a WhatsApp-like plugin: an ordinary Channel that also
 // supports starting a personal native poll (pollSender).
@@ -248,7 +265,7 @@ func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := actions.CreateBatch("wa:1", "", "", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
+	if _, _, err := actions.CreateBatch("wa:1", "", "", "", "options", "Кино", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
 		t.Fatal(err)
 	}
 	st, err := store.Open(t.TempDir())
@@ -298,7 +315,7 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, acts, err := actions.CreateBatch("tgg:1", "tgg:1", "tg:7", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
+	_, acts, err := actions.CreateBatch("tgg:1", "tgg:1", "tg:7", "", "options", "Кино", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +390,7 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, acts, err := actions.CreateBatch("tg:42", "", "", "", []string{"Да", "Нет"}, []string{"да", "нет"})
+	batch, acts, err := actions.CreateBatch("tg:42", "", "", "", "confirm", "Забронировать?", []string{"Да", "Нет"}, []string{"да", "нет"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +398,7 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := actions.BindWidget(batch.ID, 42, 55, "confirm", confirmData); err != nil {
+	if err := actions.BindWidget(batch.ID, 42, 55, confirmData); err != nil {
 		t.Fatal(err)
 	}
 
@@ -416,14 +433,91 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	if len(answers) != 2 || answers[1]["data"] != "ok" {
 		t.Fatalf("answers = %v", answers)
 	}
-	if prompt := llm.lastPrompt(); prompt != "да" {
-		t.Fatalf("prompt = %q, want the resolved choice", prompt)
+	const wantPrompt = "[Нажал «Да» в карточке «Забронировать?»] да"
+	if prompt := llm.lastPrompt(); prompt != wantPrompt {
+		t.Fatalf("prompt = %q, want %q", prompt, wantPrompt)
 	}
 	if len(edits) != 1 || edits[0]["chat_data"] == nil || !strings.Contains(edits[0]["chat_data"].(string), `"d":"yes"`) {
 		t.Fatalf("edits = %v, want chat_data with d:yes", edits)
 	}
 	if got, _ := actions.Batch(batch.ID); !strings.Contains(got.WidgetData, `"d":"yes"`) {
 		t.Fatalf("stored WidgetData not updated: %q", got.WidgetData)
+	}
+}
+
+// TestConfirmTapExecutesPendingActionWithoutSecondCard is the explicit
+// regression test for bug 4: tapping "Да" on a confirm card resolves to the
+// canonical "[Нажал «Да» в карточке «...»] да" note, and the model is free
+// to execute the pending action (contact_business) right away in the same
+// turn — no second confirmation card is needed or sent.
+func TestConfirmTapExecutesPendingActionWithoutSecondCard(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The card is already on screen, bound to a Telegram Widget message —
+	// exactly as ShowOptions would have left it for a Да/Нет card.
+	batch, acts, err := actions.CreateBatch("tg:42", "", "", "", "confirm", "Забронировать Хинкальную на 4, сегодня в 19:00?",
+		[]string{"Да", "Нет"}, []string{"да", "нет"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmData, err := (widget.ConfirmData{Question: batch.Title, YesID: acts[0].ID, NoID: acts[1].ID}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := actions.BindWidget(batch.ID, 42, 55, confirmData); err != nil {
+		t.Fatal(err)
+	}
+
+	llm := &scriptedLLM{resps: []*claude.Response{
+		// The resolved tap must be enough on its own: the model calls
+		// contact_business immediately, without asking again.
+		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "c1", Name: "contact_business", Input: json.RawMessage(
+			`{"business":"Хинкальная, Кунаева 10","phone":"+7 701 111 22 33","purpose":"столик на 4, сегодня 19:00",
+			  "message":"Здравствуйте! Можно столик на 4 человека сегодня на 19:00?"}`)}}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Написал в Хинкальную, жду ответ 👌"}}},
+	}}
+	wa := &fakeSender{}
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st := st2(t)
+	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
+	ag.SetOutreach(svc)
+	a := &app{cfg: &config.Config{AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions, outreach: svc}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	r := router{tg: tg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+
+	tap := telegram.Message{ChatID: 42, WidgetQueryID: "wq-1", WidgetData: acts[0].ID, WidgetMessageID: 55}
+	a.handleTelegramWidgetQuery(ctx, d, r, tap)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for len(llm.reqs) < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(llm.reqs) != 2 {
+		t.Fatalf("llm.reqs = %d, want exactly 2 (tool call + final reply) — no extra confirmation round trip", len(llm.reqs))
+	}
+	const wantPrompt = "[Нажал «Да» в карточке «Забронировать Хинкальную на 4, сегодня в 19:00?»] да"
+	if prompt := llm.reqs[0].Messages[len(llm.reqs[0].Messages)-1].Content[0].Text; prompt != wantPrompt {
+		t.Fatalf("prompt = %q, want %q", prompt, wantPrompt)
+	}
+	if len(wa.sent) != 1 || !strings.HasPrefix(wa.sent[0], "wa:+77713061616|") {
+		t.Fatalf("contact_business must message the business right away: wa.sent = %v", wa.sent)
 	}
 }
 

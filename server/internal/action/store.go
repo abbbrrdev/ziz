@@ -48,12 +48,18 @@ type Batch struct {
 	NativeID string    `json:"native_id,omitempty"`
 	Labels   []string  `json:"labels,omitempty"`
 	Expires  time.Time `json:"expires"`
+	// Kind and Title describe the card regardless of how it was delivered
+	// (button, widget, poll, numbered text): Kind is "options" or "confirm"
+	// (see internal/app's confirmShape), Title is the card's title — used to
+	// build the "[Нажал «Да» в карточке «<title>»]" note a resolved confirm
+	// action is wrapped in before it reaches the agent.
+	Kind  string `json:"kind,omitempty"`
+	Title string `json:"title,omitempty"`
 	// WidgetChatID/WidgetMessageID identify the Telegram Widget message this
 	// batch belongs to (task 14), so a widget_query can be rejected unless it
 	// really came from that exact message, not just a guessed/stale id.
-	WidgetChatID    int64  `json:"widget_chat_id,omitempty"`
-	WidgetMessageID int64  `json:"widget_message_id,omitempty"`
-	WidgetKind      string `json:"widget_kind,omitempty"` // internal/widget.Kind, e.g. "options", "confirm"
+	WidgetChatID    int64 `json:"widget_chat_id,omitempty"`
+	WidgetMessageID int64 `json:"widget_message_id,omitempty"`
 	// WidgetData is the exact chat_data last sent/edited for this widget —
 	// editMessageWidgetData replaces chat_data wholesale, so updating one
 	// field (e.g. marking a choice) needs the full previous payload back.
@@ -121,15 +127,16 @@ func Open(dir string) (*Store, error) {
 
 // CreateBatch creates a selection action for every payload. Labels are the
 // short visible poll labels and must have the same order as payloads.
-// signature is the dedup key from Signature; pass "" to opt out (never
-// treated as a duplicate of anything).
-func (s *Store) CreateBatch(owner, group, author, signature string, labels, payloads []string) (Batch, []Action, error) {
+// signature is the dedup key from Signature (pass "" to opt out — never
+// treated as a duplicate of anything); kind is "options" or "confirm" and
+// title is the card's title, both kept for resolvedMessage-style callers.
+func (s *Store) CreateBatch(owner, group, author, signature, kind, title string, labels, payloads []string) (Batch, []Action, error) {
 	if strings.TrimSpace(owner) == "" || len(payloads) < 2 || len(payloads) != len(labels) {
 		return Batch{}, nil, errors.New("action batch needs owner and matching 2+ labels/payloads")
 	}
 	now := s.now()
 	expires := now.Add(defaultTTL)
-	b := Batch{ID: newID(), Owner: owner, Group: group, Author: author, Signature: signature, Labels: append([]string(nil), labels...), Expires: expires}
+	b := Batch{ID: newID(), Owner: owner, Group: group, Author: author, Signature: signature, Kind: kind, Title: title, Labels: append([]string(nil), labels...), Expires: expires}
 	actions := make([]Action, len(payloads))
 	for i, payload := range payloads {
 		actions[i] = Action{ID: newID(), Owner: owner, Group: group, Author: author, Payload: payload, Expires: expires, BatchID: b.ID}
@@ -191,7 +198,7 @@ func (s *Store) markAnsweredLocked(batchID string, now time.Time) {
 }
 
 // Batch returns a copy of a stored batch, mainly so a widget_query handler
-// can read WidgetKind/WidgetData to build the next chat_data (see internal/app).
+// can read Kind/WidgetData to build the next chat_data (see internal/app).
 func (s *Store) Batch(id string) (Batch, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -252,18 +259,18 @@ func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
 }
 
 // BindWidget records which exact Telegram message a batch's Widget was sent
-// as, plus its kind and current chat_data, so ResolveWidget can reject a
-// widget_query that doesn't come from that message (a stale or guessed
-// action id for the right owner isn't enough) and a later tap can rebuild
-// the next chat_data from the last one.
-func (s *Store) BindWidget(batchID string, chatID, messageID int64, kind, data string) error {
+// as, plus its current chat_data, so ResolveWidget can reject a widget_query
+// that doesn't come from that message (a stale or guessed action id for the
+// right owner isn't enough) and a later tap can rebuild the next chat_data
+// from the last one. Kind was already set by CreateBatch.
+func (s *Store) BindWidget(batchID string, chatID, messageID int64, data string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, ok := s.disk.Batches[batchID]
 	if !ok {
 		return ErrNotFound
 	}
-	b.WidgetChatID, b.WidgetMessageID, b.WidgetKind, b.WidgetData = chatID, messageID, kind, data
+	b.WidgetChatID, b.WidgetMessageID, b.WidgetData = chatID, messageID, data
 	s.disk.Batches[b.ID] = b
 	return s.saveLocked()
 }

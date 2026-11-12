@@ -20,7 +20,7 @@ func (a *app) incomingPollVote(d *dispatcher, r router, handle, nativeID string,
 	if err != nil || len(acts) == 0 {
 		return
 	}
-	a.incoming(d, r, handle, acts[0].Payload, identities...)
+	a.incoming(d, r, handle, a.resolvedMessage(acts[0]), identities...)
 }
 
 func (a *app) agentGroupActions() (*groupManager, bool) {
@@ -73,7 +73,7 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	// use this too, but it matters mainly for WhatsApp, which has no buttons).
 	if a.actions != nil {
 		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
-			text = act.Payload
+			text = a.resolvedMessage(act)
 		}
 	}
 	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {

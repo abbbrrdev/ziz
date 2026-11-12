@@ -91,6 +91,16 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 }
 
 func explicitYes(text string) bool {
+	text = strings.TrimSpace(text)
+	// A resolved confirm-card tap arrives wrapped as
+	// "[Нажал «Да» в карточке «...»] да" (see app.resolvedMessage) — strip
+	// the bracketed note so the "да" prefix check below still sees it as the
+	// very first word, exactly like the person had typed just "да".
+	if strings.HasPrefix(text, "[") {
+		if _, rest, ok := strings.Cut(text, "] "); ok {
+			text = rest
+		}
+	}
 	text = strings.ToLower(strings.TrimSpace(text))
 	for _, consent := range []string{"да", "подтверждаю", "можно", "согласен", "согласна"} {
 		rest, ok := strings.CutPrefix(text, consent)

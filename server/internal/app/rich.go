@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/group"
@@ -61,6 +62,17 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 	labels := make([]string, len(options.Items))
 	payloads := make([]string, len(options.Items))
 	imageURL, images := "", 0
+
+	// A Да/Нет card gets its payload fixed by the server, not the model: the
+	// confirm note wrapped around the resolved choice (resolvedMessage) and
+	// explicitYes both key off a literal "да"/"нет", regardless of whatever
+	// text or emoji the model put in Choice/Title.
+	kind := "options"
+	if yes, no, ok := confirmShape(options.Items); ok {
+		options.Items[yes].Choice, options.Items[no].Choice = "да", "нет"
+		kind = "confirm"
+	}
+
 	for i, it := range options.Items {
 		choice := strings.TrimSpace(it.Choice)
 		if choice == "" {
@@ -84,7 +96,7 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 		return rich.ErrAlreadyShown
 	}
 
-	batch, acts, err := rm.actions.CreateBatch(owner, groupID, author, signature, labels, payloads)
+	batch, acts, err := rm.actions.CreateBatch(owner, groupID, author, signature, kind, options.Title, labels, payloads)
 	if err != nil {
 		return err
 	}
@@ -144,26 +156,42 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 }
 
 // confirmShape detects the show_options Да/Нет confirmation shape (see
-// persona.go) so it can be shown as the dedicated confirm Widget instead of
-// a generic 2-item options list.
+// persona.go) from the two items' visible TITLES, not Choice — the model's
+// Choice text is whatever it wrote and must not be trusted; the server is
+// the one that decides this is a confirm card and then overwrites Choice to
+// a canonical "да"/"нет" (see ShowOptions). Titles are normalized by
+// stripping leading/trailing non-letter characters (emoji like ✅/❌) before
+// comparing, so "✅ Да"/"❌ Нет" is still recognized.
 func confirmShape(items []rich.Option) (yes, no int, ok bool) {
 	if len(items) != 2 {
 		return 0, 0, false
 	}
-	c0 := strings.ToLower(strings.TrimSpace(items[0].Choice))
-	c1 := strings.ToLower(strings.TrimSpace(items[1].Choice))
+	t0 := normalizeYesNo(items[0].Title)
+	t1 := normalizeYesNo(items[1].Title)
 	switch {
-	case c0 == "да" && c1 == "нет":
+	case t0 == "да" && t1 == "нет":
 		return 0, 1, true
-	case c0 == "нет" && c1 == "да":
+	case t0 == "нет" && t1 == "да":
 		return 1, 0, true
 	default:
 		return 0, 0, false
 	}
 }
 
+// normalizeYesNo strips leading/trailing non-letter characters (emoji,
+// punctuation, spaces) and lowercases, so "✅ Да", "Да!", "да" all compare
+// equal.
+func normalizeYesNo(title string) string {
+	title = strings.TrimFunc(title, func(r rune) bool { return !unicode.IsLetter(r) })
+	return strings.ToLower(strings.TrimSpace(title))
+}
+
 func (rm *richManager) showTelegramWidget(ctx context.Context, chatID int64, batch action.Batch, options rich.Options, acts []action.Action) error {
-	if yes, no, ok := confirmShape(options.Items); ok {
+	if batch.Kind == "confirm" {
+		yes, no := 0, 1
+		if acts[0].Payload != "да" {
+			yes, no = 1, 0
+		}
 		return rm.sendWidget(ctx, chatID, batch, widget.Confirm,
 			widget.ConfirmData{Question: options.Title, YesID: acts[yes].ID, NoID: acts[no].ID}, 1)
 	}
@@ -194,7 +222,7 @@ func (rm *richManager) sendWidget(ctx context.Context, chatID int64, batch actio
 	if err != nil {
 		return err
 	}
-	return rm.actions.BindWidget(batch.ID, chatID, messageID, string(kind), chatData)
+	return rm.actions.BindWidget(batch.ID, chatID, messageID, chatData)
 }
 
 // showWhatsAppPersonal sends a clean numbered text (ordinary WhatsApp
@@ -268,15 +296,16 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 		return
 	}
 	_ = r.tg.AnswerCallback(ctx, m.CallbackID, "")
+	text := a.resolvedMessage(act)
 	if groupID == "" {
-		a.incoming(d, r, owner, act.Payload)
+		a.incoming(d, r, owner, text)
 		return
 	}
 	if manager, ok := a.agentGroupActions(); ok {
 		manager.Incoming(group.Message{
 			Channel: "telegram", GroupID: groupID,
 			Author:         group.Author{ID: author, Name: firstNonEmpty(m.FirstName, m.Username)},
-			Text:           act.Payload,
+			Text:           text,
 			AddressedToZiz: true,
 		})
 	}
@@ -304,7 +333,24 @@ func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r ro
 	}
 	_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "ok")
 	a.updateWidgetAfterTap(ctx, r, act)
-	a.incoming(d, r, owner, act.Payload)
+	a.incoming(d, r, owner, a.resolvedMessage(act))
+}
+
+// resolvedMessage wraps a resolved confirm-card choice in the note the
+// model must act on immediately ("[Нажал «Да» в карточке «<title>»] да") so
+// a tap behaves exactly like the person typing that line themselves — no
+// second confirmation. Any other card (plain options, numbered reply) is
+// fed back as-is: its payload already reads like a normal chosen answer.
+func (a *app) resolvedMessage(act action.Action) string {
+	b, ok := a.actions.Batch(act.BatchID)
+	if !ok || b.Kind != "confirm" {
+		return act.Payload
+	}
+	display := "Да"
+	if act.Payload != "да" {
+		display = "Нет"
+	}
+	return fmt.Sprintf("[Нажал «%s» в карточке «%s»] %s", display, b.Title, act.Payload)
 }
 
 // updateWidgetAfterTap makes the widget "come alive" after a tap: the
@@ -319,7 +365,7 @@ func (a *app) updateWidgetAfterTap(ctx context.Context, r router, act action.Act
 		return
 	}
 	var next string
-	switch widget.Kind(b.WidgetKind) {
+	switch widget.Kind(b.Kind) {
 	case widget.Options:
 		var data widget.OptionsData
 		if err := json.Unmarshal([]byte(b.WidgetData), &data); err != nil {

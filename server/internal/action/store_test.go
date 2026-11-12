@@ -13,7 +13,7 @@ func TestActionsExpireAndProtectOwnerAndAuthor(t *testing.T) {
 	}
 	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
-	b, actions, err := s.CreateBatch("tgg:1", "tgg:1", "tg:7", "", []string{"Дюна", "Аватар"}, []string{"first", "second"})
+	b, actions, err := s.CreateBatch("tgg:1", "tgg:1", "tg:7", "", "options", "Кино", []string{"Дюна", "Аватар"}, []string{"first", "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 	}
 	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
-	b, actions, err := s.CreateBatch("tg:42", "", "", "", []string{"Да", "Нет"}, []string{"да", "нет"})
+	b, actions, err := s.CreateBatch("tg:42", "", "", "", "confirm", "Продолжить?", []string{"Да", "Нет"}, []string{"да", "нет"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 	if _, err := s.ResolveWidget(actions[0].ID, "tg:42", 42, 55); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unbound batch err = %v, want forbidden", err)
 	}
-	if err := s.BindWidget(b.ID, 42, 55, "confirm", `{"q":"?"}`); err != nil {
+	if err := s.BindWidget(b.ID, 42, 55, `{"q":"?"}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ResolveWidget(actions[0].ID, "tg:999", 42, 55); !errors.Is(err, ErrForbidden) {
@@ -66,7 +66,7 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 	if got, err := s.ResolveWidget(actions[0].ID, "tg:42", 42, 55); err != nil || got.Payload != "да" {
 		t.Fatalf("ResolveWidget = %#v, %v", got, err)
 	}
-	if got, ok := s.Batch(b.ID); !ok || got.WidgetKind != "confirm" || got.WidgetData != `{"q":"?"}` {
+	if got, ok := s.Batch(b.ID); !ok || got.Kind != "confirm" || got.WidgetData != `{"q":"?"}` {
 		t.Fatalf("Batch = %#v, %v", got, ok)
 	}
 	if err := s.UpdateWidgetData(b.ID, `{"q":"?","d":"yes"}`); err != nil {
@@ -94,7 +94,7 @@ func TestRecentUnansweredDedupesIdenticalUnansweredCard(t *testing.T) {
 	now := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	sig := Signature("Кино на вечер", []string{"Дюна", "Аватар"})
-	_, actions, err := s.CreateBatch("tg:1", "", "", sig, []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
+	_, actions, err := s.CreateBatch("tg:1", "", "", sig, "options", "Кино на вечер", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestRecentUnansweredDedupesIdenticalUnansweredCard(t *testing.T) {
 	// A fresh, still-unanswered card with the same signature: a duplicate
 	// right after creation, but not once the window has passed.
 	s.now = func() time.Time { return now.Add(time.Minute) }
-	_, _, err = s.CreateBatch("tg:1", "", "", sig, []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
+	_, _, err = s.CreateBatch("tg:1", "", "", sig, "options", "Кино на вечер", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
