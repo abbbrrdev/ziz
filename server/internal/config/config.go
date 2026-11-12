@@ -83,6 +83,12 @@ type Config struct {
 	// CallsUserMaxDay caps phone calls placed for one person per day
 	// (call_business + call_me combined) — real money, unlike a reminder.
 	CallsUserMaxDay int // ZIZ_CALLS_USER_MAX_DAY, default 5
+	// HoldMax caps one «повиси на линии» call (hold_for_me, задача 15);
+	// HoldPerDay caps such calls per person per day; HoldAllow lists numbers
+	// that may really be dialled in test mode (besides ZIZ_OUTREACH_TEST_TO).
+	HoldMax    time.Duration // ZIZ_HOLD_MAX, default 60m
+	HoldPerDay int           // ZIZ_HOLD_PER_DAY, default 3
+	HoldAllow  []string      // ZIZ_HOLD_ALLOW: comma-separated +7… numbers
 
 	// Ziz Desktop: the Mac app that lets Ziz use the person's computer.
 	DesktopAddr   string // ZIZ_DESKTOP_ADDR, e.g. 100.95.143.21:8788 (Tailscale); empty = off
@@ -291,6 +297,17 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.CallsUserMaxDay, err = strconv.Atoi(get("ZIZ_CALLS_USER_MAX_DAY", "5")); err != nil {
 		return nil, fmt.Errorf("ZIZ_CALLS_USER_MAX_DAY: %w", err)
+	}
+	if c.HoldMax, err = time.ParseDuration(get("ZIZ_HOLD_MAX", "60m")); err != nil {
+		return nil, fmt.Errorf("ZIZ_HOLD_MAX: %w", err)
+	}
+	if c.HoldPerDay, err = strconv.Atoi(get("ZIZ_HOLD_PER_DAY", "3")); err != nil {
+		return nil, fmt.Errorf("ZIZ_HOLD_PER_DAY: %w", err)
+	}
+	for _, n := range strings.Split(get("ZIZ_HOLD_ALLOW", ""), ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			c.HoldAllow = append(c.HoldAllow, n)
+		}
 	}
 	c.DesktopAddr = get("ZIZ_DESKTOP_ADDR", "")
 	c.DesktopURL = strings.TrimRight(get("ZIZ_DESKTOP_URL", ""), "/")

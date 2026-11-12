@@ -256,6 +256,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 				a.markCallSent(owner)
 				return target, nil
 			})
+			a.wireHold(ctx, d, svc) // hold_for_me: «повиси на линии за меня» (задача 15)
 			svc.Assistant = func(ctx context.Context, owner, request string) (string, error) {
 				replies, err := a.agent.Handle(ctx, owner, "[Голосовой звонок] "+request)
 				if err != nil {

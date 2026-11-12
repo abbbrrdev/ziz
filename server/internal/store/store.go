@@ -62,6 +62,12 @@ type User struct {
 	// cost real money, so they get their own daily cap (docs/tasks/05-calls.md).
 	CallsDate  string `json:"calls_date,omitempty"`
 	CallsCount int    `json:"calls_count,omitempty"`
+
+	// HoldDate/HoldCount track ZIZ_HOLD_PER_DAY — «повиси на линии» calls
+	// (hold_for_me, задача 15) can occupy a line for up to an hour each, so
+	// they get a daily cap separate from ordinary calls.
+	HoldDate  string `json:"hold_date,omitempty"`
+	HoldCount int    `json:"hold_count,omitempty"`
 }
 
 // ProactiveEnabled reports whether Ziz may message this person first.
@@ -393,6 +399,30 @@ func (st *Store) MarkCallSent(handle, today string) error {
 		u.CallsDate, u.CallsCount = today, 0
 	}
 	u.CallsCount++
+	return st.saveLocked()
+}
+
+// AllowHoldToday / MarkHoldSent are AllowCallToday/MarkCallSent for «повиси
+// на линии» calls (ZIZ_HOLD_PER_DAY) — each can hold a line for up to an
+// hour, so they're capped separately from ordinary calls.
+func (st *Store) AllowHoldToday(handle, today string, limit int) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.HoldDate != today {
+		return true
+	}
+	return u.HoldCount < limit
+}
+
+func (st *Store) MarkHoldSent(handle, today string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	if u.HoldDate != today {
+		u.HoldDate, u.HoldCount = today, 0
+	}
+	u.HoldCount++
 	return st.saveLocked()
 }
 

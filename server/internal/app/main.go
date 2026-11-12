@@ -116,8 +116,9 @@ type app struct {
 	agent  *agent.Agent
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
 
-	outreach   *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
-	calls      *voice.Service    // nil when phone calls are off or not configured
+	outreach    *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	calls       *voice.Service    // nil when phone calls are off or not configured
+	callcenters []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
 	desktop    *desktop.Hub      // nil when Ziz Desktop is off
 	webBrowser *browser.Manager
 

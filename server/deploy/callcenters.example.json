@@ -1,0 +1,27 @@
+[
+  {
+    "name": "Kaspi",
+    "phone": "+7XXXXXXXXXX",
+    "aliases": ["каспи", "kaspi bank", "каспий"]
+  },
+  {
+    "name": "Halyk Bank",
+    "phone": "+7XXXXXXXXXX",
+    "aliases": ["халык", "народный банк"]
+  },
+  {
+    "name": "Freedom Bank",
+    "phone": "+7XXXXXXXXXX",
+    "aliases": ["фридом"]
+  },
+  {
+    "name": "Казахтелеком",
+    "phone": "+7XXXXXXXXXX",
+    "aliases": ["telecom.kz", "казтелеком"]
+  },
+  {
+    "name": "ЦОН (eGov)",
+    "phone": "+7XXXXXXXXXX",
+    "aliases": ["цон", "егов", "egov", "1414"]
+  }
+]

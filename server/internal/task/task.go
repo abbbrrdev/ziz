@@ -54,6 +54,13 @@ const (
 	// call when NextCheck comes due instead of running Advance directly —
 	// Advance only runs once the call itself is over, to react to how it went.
 	KindCallMe = "call_me"
+
+	// KindHold marks a «повиси на линии» call (hold_for_me, задача 15): Ziz
+	// is on the phone to a call centre right now, walking the IVR and waiting
+	// for an operator. Unlike followup/call_me it IS shown among active deals
+	// (the person is actively waiting on it) and its plan steps double as the
+	// live status widget's stages; hold events drive it through Advance.
+	KindHold = "hold"
 )
 
 // Terminal reports whether a status means the task no longer moves on its own.
@@ -176,6 +183,21 @@ func (s *Store) CreateFollowup(owner, what, why string, checkAt time.Time, maxAt
 	return *t, s.save()
 }
 
+// CreateHold starts a live «повиси на линии» deal (hold_for_me): goal is
+// what the person needs from the operator, plan carries the fixed stages the
+// status widget shows (dial → menu → queue → connect).
+func (s *Store) CreateHold(owner, goal string, plan []Step) (Task, error) {
+	if owner == "" || goal == "" {
+		return Task{}, errors.New("owner and goal are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	t := &Task{ID: newID(), Owner: owner, Goal: goal, Status: StatusActive, Kind: KindHold, Plan: plan, Created: now, Updated: now}
+	s.tasks = append(s.tasks, t)
+	return *t, s.save()
+}
+
 // CreateCallMe schedules Ziz to phone the person themselves at at, instead
 // of writing — "call me at 7am", "call me once you hear back". No plan, just
 // a goal (what to say on the call) and a single check time.
@@ -204,20 +226,21 @@ func (s *Store) Get(id string) (Task, error) {
 	return *t, nil
 }
 
-// List returns owner's deals (not followups — see ListFollowups), most
-// recently updated first.
-func (s *Store) List(owner string) []Task { return s.listByKind(owner, "") }
+// List returns owner's deals — plain deals and live hold calls, the kinds a
+// person actively waits on (not followups/call_me — see ListFollowups),
+// most recently updated first.
+func (s *Store) List(owner string) []Task { return s.listByKind(owner, "", KindHold) }
 
 // ListFollowups returns owner's tracked intents (any status), most recently
 // updated first — Ziz's own introspection, not really a person-facing list.
 func (s *Store) ListFollowups(owner string) []Task { return s.listByKind(owner, KindFollowup) }
 
-func (s *Store) listByKind(owner, kind string) []Task {
+func (s *Store) listByKind(owner string, kinds ...string) []Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Task
 	for _, t := range s.tasks {
-		if t.Owner == owner && t.Kind == kind {
+		if t.Owner == owner && slices.Contains(kinds, t.Kind) {
 			out = append(out, *t)
 		}
 	}

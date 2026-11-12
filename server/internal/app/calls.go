@@ -24,7 +24,8 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo, DialFormat: cfg.DialFormat,
 		Account:   voice.Account{Server: cfg.SIPServer, User: cfg.SIPUser, Password: cfg.SIPPassword, STUN: cfg.STUN},
 		OpenAIKey: cfg.OpenAIKey, Model: cfg.VoiceModel, Voice: cfg.Voice, MaxConcurrency: 2,
-		MaxCallTime: cfg.CallMax, ZadarmaKey: cfg.ZadarmaKey, ZadarmaSecret: cfg.ZadarmaSecret,
+		MaxCallTime: cfg.CallMax, HoldMax: cfg.HoldMax, HoldAllow: cfg.HoldAllow,
+		ZadarmaKey: cfg.ZadarmaKey, ZadarmaSecret: cfg.ZadarmaSecret,
 	}, log)
 }
 
