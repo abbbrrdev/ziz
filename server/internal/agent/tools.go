@@ -230,42 +230,6 @@ func (a *Agent) tools() []tool {
 				return a.rates.Rates(ctx)
 			},
 		},
-		{
-			def: claude.Tool{
-				Name: "set_briefing",
-				Description: "Включить/изменить время или выключить утренний брифинг (погода, воздух, курс валют, напоминания на сегодня). " +
-					"Вызывай, когда человек просит присылать утреннюю сводку или соглашается на твоё предложение.",
-				InputSchema: schema(`{"type":"object","required":["time"],"properties":{
-					"time":{"type":"string","description":"время HH:MM, например «08:00»; «off» — выключить"}}}`),
-			},
-			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
-				var p struct{ Time string }
-				if err := json.Unmarshal(in, &p); err != nil {
-					return nil, err
-				}
-				v := strings.TrimSpace(p.Time)
-				if strings.EqualFold(v, "off") || strings.EqualFold(v, "выкл") {
-					v = ""
-				}
-				if err := a.store.SetBriefingTime(tc.handle, v); err != nil {
-					return nil, err
-				}
-				if v == "" {
-					return "брифинг выключен", nil
-				}
-				return "брифинг включён на " + v, nil
-			},
-		},
-		{
-			def: claude.Tool{
-				Name:        "briefing_offered",
-				Description: "Вызови сразу после того, как ты предложил человеку утренний брифинг (согласился он или нет) — чтобы не предлагать повторно.",
-				InputSchema: schema(`{"type":"object","properties":{}}`),
-			},
-			run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
-				return "ok", a.store.MarkBriefingOffered(tc.handle)
-			},
-		},
 	}
 }
 

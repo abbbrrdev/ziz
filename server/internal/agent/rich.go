@@ -19,6 +19,16 @@ type RichActions interface {
 
 func (a *Agent) SetRichActions(actions RichActions) { a.rich = actions }
 
+// BriefingSender delivers the morning briefing right now (send_briefing_now),
+// picking text or a richer form depending on the channel — see
+// internal/app.briefingSender, which is also what the daily schedule uses,
+// so an on-demand briefing and a scheduled one never duplicate.
+type BriefingSender interface {
+	SendBriefingNow(ctx context.Context, handle string) error
+}
+
+func (a *Agent) SetBriefingSender(s BriefingSender) { a.briefingSender = s }
+
 func richTools() []tool {
 	return []tool{{
 		def: claude.Tool{

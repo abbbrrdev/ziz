@@ -211,3 +211,52 @@ func TestBriefingSenderSendsExactlyOneMessage(t *testing.T) {
 		}
 	}
 }
+
+// TestRichManagerSendBriefingNow checks the send_briefing_now wiring end to
+// end: richManager composes the text itself (agent.Agent.Briefing) and
+// delivers it through the same widget-or-text path as the daily schedule.
+func TestRichManagerSendBriefingNow(t *testing.T) {
+	var sawWidget bool
+	tgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendWidget") {
+			sawWidget = true
+			w.Write([]byte(`{"ok":true,"result":{"message_id":5}}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer tgSrv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = tgSrv.URL
+
+	wSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/forecast":
+			w.Write([]byte(`{"daily":{"temperature_2m_max":[6.9],"temperature_2m_min":[-2.3],"precipitation_sum":[0.0],"windspeed_10m_max":[15.6]}}`))
+		case "/air-quality":
+			w.Write([]byte(`{"current":{"pm2_5":7.3,"european_aqi":25}}`))
+		}
+	}))
+	defer wSrv.Close()
+	wc := &weather.Client{HTTP: wSrv.Client(), ForecastURL: wSrv.URL + "/forecast", AirQualityURL: wSrv.URL + "/air-quality"}
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ag := agent.New(&stubLLM{text: "x"}, kino.New(), wc, rates.New(), st, loc, 1, log, nil)
+	if err := st.SetCity("tg:42", 1); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{TGWidgets: true}, log: log, agent: ag, actions: &action.Store{}}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	if err := rm.SendBriefingNow(context.Background(), "tg:42"); err != nil {
+		t.Fatal(err)
+	}
+	if !sawWidget {
+		t.Fatal("send_briefing_now must deliver through the widget-or-text path")
+	}
+}

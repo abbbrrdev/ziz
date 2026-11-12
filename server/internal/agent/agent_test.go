@@ -284,6 +284,61 @@ func TestSetBriefingTool(t *testing.T) {
 	}
 }
 
+// fakeBriefingSender records SendBriefingNow calls (bug 2: "пришли брифинг"
+// without a time must deliver it immediately via send_briefing_now, not
+// set_briefing).
+type fakeBriefingSender struct {
+	calls []string
+	err   error
+}
+
+func (f *fakeBriefingSender) SendBriefingNow(_ context.Context, handle string) error {
+	f.calls = append(f.calls, handle)
+	return f.err
+}
+
+func TestSendBriefingNowToolUsesSender(t *testing.T) {
+	a, st := newTestAgentWithData(t, nil)
+	if err := st.SetCity("u1", 1); err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeBriefingSender{}
+	a.SetBriefingSender(sender)
+
+	out, err := a.toolIndex["send_briefing_now"].run(context.Background(), a, toolCtx{handle: "u1"}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.calls) != 1 || sender.calls[0] != "u1" {
+		t.Fatalf("sender.calls = %v", sender.calls)
+	}
+	res, ok := out.(map[string]any)
+	if !ok || res["sent"] != true {
+		t.Fatalf("result = %#v, want sent:true", out)
+	}
+}
+
+// TestSendBriefingNowToolFallsBackWithoutSender covers `ziz chat`/tests
+// where no app-level BriefingSender is wired: the tool must still work by
+// composing the text itself rather than erroring out.
+func TestSendBriefingNowToolFallsBackWithoutSender(t *testing.T) {
+	a, st := newTestAgentWithData(t, &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Утро! +6, доллар чуть просел."}}},
+	}})
+	if err := st.SetCity("u1", 1); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := a.toolIndex["send_briefing_now"].run(context.Background(), a, toolCtx{handle: "u1"}, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, ok := out.(map[string]any)
+	if !ok || res["text"] != "Утро! +6, доллар чуть просел." {
+		t.Fatalf("result = %#v", out)
+	}
+}
+
 func TestBriefingOfferedTool(t *testing.T) {
 	a, st := newTestAgentWithData(t, nil)
 	tool := a.toolIndex["briefing_offered"]

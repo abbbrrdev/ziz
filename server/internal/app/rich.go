@@ -35,6 +35,18 @@ func newRichManager(a *app, r router, groups *groupManager) *richManager {
 	return &richManager{a: a, r: r, groups: groups, actions: a.actions}
 }
 
+// SendBriefingNow implements agent.BriefingSender (send_briefing_now): it
+// composes the briefing text itself and delivers it through the exact same
+// briefingSender.Send the daily schedule uses (widget-or-text, exactly one
+// message), so an on-demand request never duplicates a scheduled one.
+func (rm *richManager) SendBriefingNow(ctx context.Context, handle string) error {
+	text, err := rm.a.agent.Briefing(ctx, handle)
+	if err != nil {
+		return err
+	}
+	return briefingSender{a: rm.a, r: rm.r}.Send(ctx, handle, text)
+}
+
 func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options) error {
 	owner, groupID, author := handle, "", ""
 	if msg != nil {

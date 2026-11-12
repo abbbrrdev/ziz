@@ -81,7 +81,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		d.out = r
 	}
 	if a.actions != nil {
-		a.agent.SetRichActions(newRichManager(a, r, groups))
+		rm := newRichManager(a, r, groups)
+		a.agent.SetRichActions(rm)
+		a.agent.SetBriefingSender(rm)
 	}
 
 	sched := &scheduler.Scheduler{
