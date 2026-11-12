@@ -82,6 +82,28 @@ func TestTickSkipsVeryLateBriefing(t *testing.T) {
 	}
 }
 
+// TestBriefingSenderOverridesSenderExactlyOnce is the regression test for a
+// briefing going out twice (text + widget): when BriefingSender is set, the
+// plain Sender must not be touched for briefings at all — exactly one Send,
+// through BriefingSender.
+func TestBriefingSenderOverridesSenderExactlyOnce(t *testing.T) {
+	s, st, sender, _ := newTestScheduler(t)
+	briefingOnly := &fakeSender{}
+	s.BriefingSender = briefingOnly
+	if err := st.SetBriefingTime("u1", "08:00"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 5, 8, 1, 0, 0, s.Loc)
+
+	s.tick(context.Background(), now)
+	if len(sender.sent) != 0 {
+		t.Fatalf("plain Sender must not be used for briefings when BriefingSender is set: %v", sender.sent)
+	}
+	if len(briefingOnly.sent) != 1 || briefingOnly.sent[0] != "u1|доброе утро ☀️" {
+		t.Fatalf("briefingOnly.sent = %v, want exactly one message", briefingOnly.sent)
+	}
+}
+
 func TestTickRetriesOnSendFailure(t *testing.T) {
 	s, st, _, composer := newTestScheduler(t)
 	composer.err = errors.New("llm down")

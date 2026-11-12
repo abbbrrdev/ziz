@@ -34,10 +34,22 @@ type Scheduler struct {
 	Loc *time.Location
 	// Briefing composes the morning briefing text; nil disables it.
 	Briefing BriefingComposer
+	// BriefingSender overrides Sender for morning briefings only — e.g. to
+	// prefer a richer delivery (a live widget) and fall back to plain text
+	// itself if that fails, so the briefing is still exactly one message.
+	// Defaults to Sender when nil.
+	BriefingSender Sender
 	// OnSent lets the caller record the proactive message in the chat history.
 	OnSent func(r store.Reminder)
 	// OnBriefingSent is the same, for morning briefings.
 	OnBriefingSent func(handle, text string)
+}
+
+func (s *Scheduler) briefingSender() Sender {
+	if s.BriefingSender != nil {
+		return s.BriefingSender
+	}
+	return s.Sender
 }
 
 func (s *Scheduler) Run(ctx context.Context) error {
@@ -95,7 +107,7 @@ func (s *Scheduler) tickBriefings(ctx context.Context, now time.Time) {
 			s.Log.Error("compose briefing", "handle", d.Handle, "err", err)
 			continue // retried next tick
 		}
-		if err := s.Sender.Send(ctx, d.Handle, text); err != nil {
+		if err := s.briefingSender().Send(ctx, d.Handle, text); err != nil {
 			s.Log.Error("send briefing", "handle", d.Handle, "err", err)
 			continue // retried next tick
 		}

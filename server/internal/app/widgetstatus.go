@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -88,32 +89,51 @@ func (a *app) syncTaskStatusWidget(ctx context.Context, out sender, t task.Task)
 	}
 }
 
-// sendBriefingWidget sends the morning briefing as a Widget right after its
-// text went out (scheduler.Scheduler.OnBriefingSent) — best-effort, since
-// the text briefing already covers the no-data and non-Telegram cases.
-func (a *app) sendBriefingWidget(ctx context.Context, r router, handle string) {
-	if !a.cfg.TGWidgets || a.actions == nil || r.tg == nil || !strings.HasPrefix(handle, "tg:") {
-		return
+// sendBriefingWidget tries to deliver the morning briefing as a Widget. It
+// never falls back to text itself — briefingSender.Send does that, and is
+// the only caller — so any error here must be returned, not swallowed.
+func (a *app) sendBriefingWidget(ctx context.Context, r router, handle string) error {
+	if a.actions == nil || r.tg == nil {
+		return errors.New("widgets not available")
 	}
 	data, err := a.agent.BriefingWidget(ctx, handle)
 	if err != nil {
-		return
+		return err
 	}
 	chatData, err := data.Marshal()
 	if err != nil {
-		a.log.Warn("widget: briefing marshal", "handle", handle, "err", err)
-		return
+		return err
 	}
 	chatID, err := telegramChatIDFromHandle(handle)
 	if err != nil {
-		return
+		return err
 	}
 	html, err := widget.HTML(widget.Briefing)
 	if err != nil {
-		return
+		return err
 	}
 	width, height := widget.Size(widget.Briefing, len(data.Sections))
-	if _, err := r.tg.SendWidget(ctx, chatID, html, width, height, chatData, "", false); err != nil {
-		a.log.Warn("widget: briefing send", "handle", handle, "err", err)
+	_, err = r.tg.SendWidget(ctx, chatID, html, width, height, chatData, "", false)
+	return err
+}
+
+// briefingSender is scheduler.Scheduler.BriefingSender: the morning briefing
+// is exactly one message, never a text-and-widget duplicate (that bug is why
+// this type exists). With ZIZ_TG_WIDGETS=on in a private Telegram chat it
+// tries the widget and only falls back to the already-composed text if that
+// fails for any reason; everywhere else it's plain text, like before.
+type briefingSender struct {
+	a *app
+	r router
+}
+
+func (b briefingSender) Send(ctx context.Context, to, text string) error {
+	if b.a.cfg.TGWidgets && strings.HasPrefix(to, "tg:") {
+		werr := b.a.sendBriefingWidget(ctx, b.r, to)
+		if werr == nil {
+			return nil
+		}
+		b.a.log.Warn("widget: briefing falling back to text", "handle", to, "err", werr)
 	}
+	return b.r.Send(ctx, to, text)
 }

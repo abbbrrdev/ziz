@@ -85,14 +85,13 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 
 	sched := &scheduler.Scheduler{
-		Store: a.store, Sender: r, Log: a.log, Interval: 15 * time.Second,
+		Store: a.store, Sender: r, BriefingSender: briefingSender{a: a, r: r}, Log: a.log, Interval: 15 * time.Second,
 		Loc: a.cfg.Location, Briefing: a.agent,
 		OnSent: func(rem store.Reminder) {
 			_ = a.store.AppendHistory(rem.Handle, store.Turn{Role: "assistant", Text: rem.Text, At: time.Now()})
 		},
 		OnBriefingSent: func(handle, text string) {
 			_ = a.store.AppendHistory(handle, store.Turn{Role: "assistant", Text: text, At: time.Now()})
-			a.sendBriefingWidget(ctx, r, handle)
 		},
 	}
 	wg.Add(1)
