@@ -64,6 +64,15 @@ func (r *rtpSession) Play(audio []byte) {
 	r.mu.Unlock()
 }
 
+// SetSink redirects incoming audio to a new consumer — how an established
+// leg is re-pointed from the Realtime model to the other leg of a bridge
+// (see bridge.go). Safe to call while the session runs.
+func (r *rtpSession) SetSink(f func([]byte)) {
+	r.mu.Lock()
+	r.onAudio = f
+	r.mu.Unlock()
+}
+
 // Flush drops queued audio (the other side started talking over us).
 func (r *rtpSession) Flush() {
 	r.mu.Lock()
@@ -195,9 +204,10 @@ func (r *rtpSession) receive(ctx context.Context) {
 		if r.remote == nil || !r.remote.IP.Equal(from.IP) || r.remote.Port != from.Port {
 			r.remote = from
 		}
+		sink := r.onAudio
 		r.mu.Unlock()
-		if r.onAudio != nil {
-			r.onAudio(append([]byte(nil), payload...))
+		if sink != nil {
+			sink(append([]byte(nil), payload...))
 		}
 	}
 }
