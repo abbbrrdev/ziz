@@ -1,0 +1,10 @@
+# Пакет / раздел: mcp
+
+(вынесено из CLAUDE.md; актуализируй при изменениях пакета)
+
+- `internal/mcp` — минимальный клиент Model Context Protocol поверх
+  Streamable HTTP (JSON-RPC 2.0): Initialize → notifications/initialized →
+  ListTools → CallTool. Ответ сервера может прийти и как обычный JSON, и как
+  одно SSE-событие (text/event-stream) — клиент понимает оба варианта;
+  Mcp-Session-Id из ответа запоминается и уходит в следующие запросы.
+  `Connect(ctx, name, url, token)` — хендшейк + список инструментов одним вызовом.

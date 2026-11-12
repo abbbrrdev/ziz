@@ -1,0 +1,19 @@
+# Пакет / раздел: app
+
+(вынесено из CLAUDE.md; актуализируй при изменениях пакета)
+
+- `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла,
+  диспетчер (воркер на контакт, склейка сообщений подряд, «печатает…»),
+  общий groupManager (лимиты, test-mode, reply/опросы), команды serve | chat |
+  doctor | send | version. Интерфейс плагина — channel.go. Разложен по файлам
+  (бывший единый app.go вырос до 2266 строк): main.go (Main, setup, newLLM/
+  cloudLLM, connectMCPServers, enabledPlugins), router.go (router, host),
+  incoming.go (incoming/incomingLocation/incomingVoice/incomingPollVote,
+  allowed), serve.go (serve → startHTTP/registerRoutes/startWatchers/
+  startTelegram/startIMessage), tasks.go (advanceTask, watch/tickTasks,
+  followup*), outreach.go, google.go (ICS, Google OAuth, почта), cloudbrowser.go
+  (startWebBrowser), desktop.go (startDesktop, computers), calls.go,
+  dispatcher.go, cli.go (chat | doctor | send). Новую функциональность — в
+  свой файл, не дописывать в существующий: `internal/lint` проваливает тесты,
+  если не-тестовый .go-файл в server/ вырастет за 500 строк (кроме короткого
+  allowlist для файлов, которые были такими ещё до этого правила).
