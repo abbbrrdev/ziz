@@ -46,6 +46,13 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
 	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
 		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
+		businessText := text
+		if n := len(t.Messages); n > 0 {
+			businessText = t.Messages[n-1].Text // test-mode "N:" routing already stripped its prefix
+		}
+		if a.rfqManager != nil && a.rfqManager.HandleOutreach(d.ctx, t.ID, businessText) {
+			return
+		}
 		if a.tasks != nil {
 			if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
 				a.advanceTask(d.ctx, d, tk.ID, fmt.Sprintf("заведение «%s» ответило в WhatsApp (переписка %s): «%s»", t.Business, t.ID, strings.TrimSpace(text)))
@@ -138,7 +145,6 @@ func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte
 	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
 	d.dispatch(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
 }
-
 
 var linkRe = regexp.MustCompile(`(?i)^(связать|привязать|link|помогать|помочь)\s*:?\s*(\d{6})$`)
 

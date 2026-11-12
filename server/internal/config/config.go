@@ -67,6 +67,11 @@ type Config struct {
 	Outreach        string        // ZIZ_OUTREACH: off | test | live (default test)
 	OutreachTestTo  string        // ZIZ_OUTREACH_TEST_TO: in test mode every business message goes here (+7…)
 	OutreachTimeout time.Duration // ZIZ_OUTREACH_TIMEOUT: tell the person if the business is silent this long
+	// RFQ enables a parallel request for proposals. Its deadline defaults to
+	// three hours; the feature is opt-in so existing booking behaviour stays
+	// unchanged until explicitly enabled.
+	RFQ        bool          // ZIZ_RFQ=on
+	RFQTimeout time.Duration // ZIZ_RFQ_TIMEOUT, default 3h
 
 	// Phone calls to businesses: SIP (Zadarma PBX extension) + OpenAI Realtime voice.
 	Calls       string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
@@ -271,6 +276,17 @@ func Load(envFile string) (*Config, error) {
 	c.OutreachTestTo = NormalizeHandle(get("ZIZ_OUTREACH_TEST_TO", ""))
 	if c.OutreachTimeout, err = time.ParseDuration(get("ZIZ_OUTREACH_TIMEOUT", "15m")); err != nil {
 		return nil, fmt.Errorf("ZIZ_OUTREACH_TIMEOUT: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_RFQ", "off")) {
+	case "", "off", "false", "0":
+		c.RFQ = false
+	case "on", "true", "1":
+		c.RFQ = true
+	default:
+		return nil, errors.New("ZIZ_RFQ must be on or off")
+	}
+	if c.RFQTimeout, err = time.ParseDuration(get("ZIZ_RFQ_TIMEOUT", "3h")); err != nil || c.RFQTimeout <= 0 {
+		return nil, errors.New("ZIZ_RFQ_TIMEOUT: укажи положительную длительность, например 3h")
 	}
 
 	c.Calls = strings.ToLower(get("ZIZ_CALLS", "test"))

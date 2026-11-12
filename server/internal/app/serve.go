@@ -80,10 +80,15 @@ func serve(ctx context.Context, plugins []Channel) error {
 		r.groups = groups
 		d.out = r
 	}
+	var rm *richManager
 	if a.actions != nil {
-		rm := newRichManager(a, r, groups)
+		rm = newRichManager(a, r, groups)
 		a.agent.SetRichActions(rm)
 		a.agent.SetBriefingSender(rm)
+	}
+	if a.cfg.RFQ {
+		a.rfqManager = newRFQManager(a, d, r, rm, groups)
+		a.agent.SetRFQActions(a.rfqManager)
 	}
 
 	sched := &scheduler.Scheduler{
@@ -207,6 +212,10 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
+	if a.rfqManager != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchRFQ(ctx) }()
+	}
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchRecipes(ctx, d) }()
 	if a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0 {
@@ -241,6 +250,9 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 				// the call outlives the message that asked for it: use the app's context
 				target, err := svc.Start(ctx, voice.Request{Owner: owner, Business: r.Business, Phone: r.Phone, Purpose: r.Purpose,
 					Allowed: r.Allowed, OnBehalf: r.OnBehalf, Ref: r.TaskID}, func(req voice.Request, res voice.Result) {
+					if a.rfqManager != nil && a.rfqManager.HandleCall(ctx, req, res) {
+						return
+					}
 					if res.Status == "confirmed" && res.StartsAt != "" {
 						a.scheduleCallEvent(ctx, req, res)
 					}

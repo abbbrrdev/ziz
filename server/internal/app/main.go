@@ -34,6 +34,7 @@ import (
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
+	"github.com/rauan/ziz/internal/rfq"
 	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/shortlink"
 	"github.com/rauan/ziz/internal/speech"
@@ -119,8 +120,8 @@ type app struct {
 	outreach    *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	calls       *voice.Service    // nil when phone calls are off or not configured
 	callcenters []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
-	desktop    *desktop.Hub      // nil when Ziz Desktop is off
-	webBrowser *browser.Manager
+	desktop     *desktop.Hub      // nil when Ziz Desktop is off
+	webBrowser  *browser.Manager
 
 	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
 	browserLinks   *web.OneTimeLink
@@ -138,6 +139,8 @@ type app struct {
 	connectorOAuth *connector.OAuth
 	githubOAuth    *connector.OAuth
 	tickets        *ticket.Store
+	rfqs           *rfq.Store
+	rfqManager     *rfqManager
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
@@ -228,6 +231,11 @@ func setup() (*app, error) {
 	}
 	a.tickets = ticketStore
 	ag.SetTickets(ticketStore)
+	rfqStore, err := rfq.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("rfq: %w", err)
+	}
+	a.rfqs = rfqStore
 	shortlinks, err := shortlink.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("shortlinks: %w", err)

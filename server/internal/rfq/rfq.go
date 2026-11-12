@@ -218,7 +218,9 @@ func (s *Store) findVenue(match func(Venue) bool) (RFQ, Venue, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range s.rfqs {
-		if r.Terminal() {
+		// A chosen RFQ still owns the selected venue's open thread until the
+		// booking is confirmed. Cancelled requests deliberately stop routing.
+		if r.Status == StatusCancelled {
 			continue
 		}
 		for _, v := range r.Venues {
@@ -267,7 +269,10 @@ func (s *Store) MarkVenue(id, venueID, state string) (RFQ, error) {
 }
 
 func (s *Store) MarkFollowedUp(id, venueID string) (RFQ, error) {
-	return s.update(id, func(_ *RFQ, v *Venue) error { v.FollowedUp = true; return nil }, venueID)
+	return s.update(id, func(_ *RFQ, v *Venue) error {
+		v.FollowedUp, v.State = true, VenueWaiting
+		return nil
+	}, venueID)
 }
 
 func (s *Store) MarkCompared(id string) (RFQ, error) {
@@ -303,6 +308,22 @@ func (s *Store) Choose(owner, id, venue string) (RFQ, Venue, error) {
 	r.Status, r.ChosenID, r.Updated = StatusChosen, v.ID, s.now()
 	if err := s.saveLocked(); err != nil {
 		return RFQ{}, Venue{}, err
+	}
+	return clone(*r), *v, nil
+}
+
+// Venue resolves a venue without changing the RFQ. Callers use it to ensure
+// a selection is still actionable before marking the request chosen.
+func (s *Store) Venue(owner, id, ref string) (RFQ, Venue, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.findLocked(id)
+	if r == nil || r.Owner != owner {
+		return RFQ{}, Venue{}, fmt.Errorf("запрос %s не найден", id)
+	}
+	v := resolveVenue(r, ref)
+	if v == nil {
+		return RFQ{}, Venue{}, fmt.Errorf("место %q не найдено в запросе", ref)
 	}
 	return clone(*r), *v, nil
 }

@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestNormalizeHandle(t *testing.T) {
 	for in, want := range map[string]string{
@@ -152,5 +155,19 @@ func TestLoadGroupSettings(t *testing.T) {
 	t.Setenv("ZIZ_GROUPS", "sometimes")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid group mode accepted")
+	}
+}
+
+func TestLoadRFQSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_RFQ", "on")
+	t.Setenv("ZIZ_RFQ_TIMEOUT", "4h")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.RFQ || c.RFQTimeout != 4*time.Hour {
+		t.Fatalf("rfq config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_RFQ_TIMEOUT", "0s")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("zero RFQ timeout accepted")
 	}
 }
