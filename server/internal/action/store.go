@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,28 @@ type Batch struct {
 	// editMessageWidgetData replaces chat_data wholesale, so updating one
 	// field (e.g. marking a choice) needs the full previous payload back.
 	WidgetData string `json:"widget_data,omitempty"`
+	// Signature identifies "the same card" (see Signature) for RecentUnanswered's
+	// dedup check — a model re-asking show_options every reply must not
+	// resend an identical, still-unanswered card.
+	Signature string `json:"signature,omitempty"`
+	// AnsweredAt is set the moment any action in this batch is resolved
+	// (Resolve/ResolveNumber/ResolveNativePoll/ResolveWidget); zero means
+	// still waiting on a choice.
+	AnsweredAt time.Time `json:"answered_at,omitempty"`
+}
+
+// Signature identifies "the same card" for the dedup check in
+// RecentUnanswered: the card's title plus its options' visible labels, in
+// order. Two show_options calls with the same title and labels are the same
+// card to the person even if the model's internal choice text differs.
+func Signature(title string, labels []string) string {
+	h := sha256.New()
+	h.Write([]byte(title))
+	for _, l := range labels {
+		h.Write([]byte{0})
+		h.Write([]byte(l))
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 type disk struct {
@@ -98,13 +121,15 @@ func Open(dir string) (*Store, error) {
 
 // CreateBatch creates a selection action for every payload. Labels are the
 // short visible poll labels and must have the same order as payloads.
-func (s *Store) CreateBatch(owner, group, author string, labels, payloads []string) (Batch, []Action, error) {
+// signature is the dedup key from Signature; pass "" to opt out (never
+// treated as a duplicate of anything).
+func (s *Store) CreateBatch(owner, group, author, signature string, labels, payloads []string) (Batch, []Action, error) {
 	if strings.TrimSpace(owner) == "" || len(payloads) < 2 || len(payloads) != len(labels) {
 		return Batch{}, nil, errors.New("action batch needs owner and matching 2+ labels/payloads")
 	}
 	now := s.now()
 	expires := now.Add(defaultTTL)
-	b := Batch{ID: newID(), Owner: owner, Group: group, Author: author, Labels: append([]string(nil), labels...), Expires: expires}
+	b := Batch{ID: newID(), Owner: owner, Group: group, Author: author, Signature: signature, Labels: append([]string(nil), labels...), Expires: expires}
 	actions := make([]Action, len(payloads))
 	for i, payload := range payloads {
 		actions[i] = Action{ID: newID(), Owner: owner, Group: group, Author: author, Payload: payload, Expires: expires, BatchID: b.ID}
@@ -121,6 +146,48 @@ func (s *Store) CreateBatch(owner, group, author string, labels, payloads []stri
 		return Batch{}, nil, err
 	}
 	return b, actions, nil
+}
+
+// RecentUnanswered finds an unanswered, unexpired batch for this scope with
+// the same signature created within `within` of now — used to avoid
+// resending an identical card while the person hasn't responded yet.
+func (s *Store) RecentUnanswered(owner, group, author, signature string, within time.Duration, now time.Time) (Batch, bool) {
+	if signature == "" {
+		return Batch{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.disk.Batches {
+		if b.Signature != signature || !b.AnsweredAt.IsZero() {
+			continue
+		}
+		if b.Owner != owner || b.Group != group || (b.Author != "" && b.Author != author) {
+			continue
+		}
+		if !now.Before(b.Expires) {
+			continue
+		}
+		created := b.Expires.Add(-defaultTTL)
+		if now.Sub(created) > within {
+			continue
+		}
+		return b, true
+	}
+	return Batch{}, false
+}
+
+// markAnsweredLocked records that batchID got a response, so
+// RecentUnanswered stops treating it as a live duplicate. Called from every
+// successful Resolve* path; best-effort — a save failure here must not fail
+// the resolve itself (the choice was already valid).
+func (s *Store) markAnsweredLocked(batchID string, now time.Time) {
+	b, ok := s.disk.Batches[batchID]
+	if !ok || !b.AnsweredAt.IsZero() {
+		return
+	}
+	b.AnsweredAt = now
+	s.disk.Batches[batchID] = b
+	_ = s.saveLocked()
 }
 
 // Batch returns a copy of a stored batch, mainly so a widget_query handler
@@ -180,6 +247,7 @@ func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
 	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
 		return Action{}, ErrForbidden
 	}
+	s.markAnsweredLocked(a.BatchID, now)
 	return a, nil
 }
 
@@ -224,6 +292,7 @@ func (s *Store) ResolveWidget(id, owner string, chatID, messageID int64) (Action
 	if !ok || b.WidgetChatID != chatID || b.WidgetMessageID != messageID {
 		return Action{}, ErrForbidden
 	}
+	s.markAnsweredLocked(a.BatchID, now)
 	return a, nil
 }
 
@@ -306,6 +375,7 @@ func (s *Store) resolveLocked(id, owner, group, author string, now time.Time) (A
 	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
 		return Action{}, ErrForbidden
 	}
+	s.markAnsweredLocked(a.BatchID, now)
 	return a, nil
 }
 

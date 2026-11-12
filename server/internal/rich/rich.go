@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// ErrAlreadyShown is returned by RichActions.ShowOptions when the identical
+// card (same title and options) was already shown to this person and hasn't
+// been answered within the dedup window — a bug fix for a model re-asking
+// show_options on every reply while the person hasn't tapped anything yet.
+var ErrAlreadyShown = errors.New("this card was already shown and not yet answered")
+
 // Message is an outgoing rich message. Image supports an already-downloaded
 // image as well as a public HTTPS URL; a channel may gracefully fall back to
 // Text when it cannot present a particular form.

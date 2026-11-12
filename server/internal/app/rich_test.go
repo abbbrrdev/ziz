@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -43,6 +44,55 @@ func testOptions() rich.Options {
 		{Title: "Дюна", Subtitle: "19:30", Choice: "Дюна в 19:30"},
 		{Title: "Аватар", Subtitle: "21:00", Choice: "Аватар в 21:00", URL: "https://kino.kz/tickets"},
 	}}
+}
+
+// TestShowOptionsRejectsDuplicateUnansweredCard is the regression test for a
+// model re-asking show_options on every reply: the identical card (same
+// title+options) for the same person, not yet answered, must not go out a
+// second time — ShowOptions returns rich.ErrAlreadyShown and nothing new is
+// sent. Once answered, the same card may be shown again.
+func TestShowOptionsRejectsDuplicateUnansweredCard(t *testing.T) {
+	var sends int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			sends++
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{tg: tg}, nil)
+
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 1 {
+		t.Fatalf("first card: sends = %d, want 1", sends)
+	}
+
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, testOptions()); !errors.Is(err, rich.ErrAlreadyShown) {
+		t.Fatalf("duplicate err = %v, want ErrAlreadyShown", err)
+	}
+	if sends != 1 {
+		t.Fatalf("duplicate must not send again: sends = %d", sends)
+	}
+
+	// A different card (different title) for the same person is not a duplicate.
+	other := testOptions()
+	other.Title = "Другой вечер"
+	if err := rm.ShowOptions(context.Background(), "tg:42", nil, other); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 2 {
+		t.Fatalf("a different card must send: sends = %d", sends)
+	}
 }
 
 // TestShowOptionsTelegramSendsWidgetWhenEnabled checks that with
@@ -198,7 +248,7 @@ func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := actions.CreateBatch("wa:1", "", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
+	if _, _, err := actions.CreateBatch("wa:1", "", "", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
 		t.Fatal(err)
 	}
 	st, err := store.Open(t.TempDir())
@@ -248,7 +298,7 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, acts, err := actions.CreateBatch("tgg:1", "tgg:1", "tg:7", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
+	_, acts, err := actions.CreateBatch("tgg:1", "tgg:1", "tg:7", "", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +373,7 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, acts, err := actions.CreateBatch("tg:42", "", "", []string{"Да", "Нет"}, []string{"да", "нет"})
+	batch, acts, err := actions.CreateBatch("tg:42", "", "", "", []string{"Да", "Нет"}, []string{"да", "нет"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,6 +68,9 @@ func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 		return nil, err
 	}
 	if err := a.rich.ShowOptions(ctx, tc.handle, tc.group, options); err != nil {
+		if errors.Is(err, rich.ErrAlreadyShown) {
+			return map[string]any{"shown": false, "note": "карточка уже показана, жди выбора или упомяни одной строкой"}, nil
+		}
 		return nil, err
 	}
 	return map[string]any{"shown": true, "count": len(options.Items), "note": "карточка уже показана; не перечисляй варианты заново, попроси выбрать"}, nil

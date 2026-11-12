@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/group"
@@ -14,6 +15,11 @@ import (
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/widget"
 )
+
+// cardDedupWindow is how long an unanswered show_options card blocks an
+// identical replacement — long enough to cover a person taking a moment to
+// decide, short enough that a genuinely new card (hours later) isn't stuck.
+const cardDedupWindow = 30 * time.Minute
 
 // pollSender is implemented by a channel plugin (WhatsApp) that can start a
 // native poll in a personal chat. Discovered by a type assertion, the same
@@ -69,7 +75,16 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 	if images != 1 {
 		imageURL = ""
 	}
-	batch, acts, err := rm.actions.CreateBatch(owner, groupID, author, labels, payloads)
+
+	// Don't resend the identical card while the person hasn't answered the
+	// one already on screen (bug fix: a model that re-asks on every reply
+	// used to spam a fresh card each time).
+	signature := action.Signature(options.Title, labels)
+	if _, dup := rm.actions.RecentUnanswered(owner, groupID, author, signature, cardDedupWindow, rm.a.now()); dup {
+		return rich.ErrAlreadyShown
+	}
+
+	batch, acts, err := rm.actions.CreateBatch(owner, groupID, author, signature, labels, payloads)
 	if err != nil {
 		return err
 	}
