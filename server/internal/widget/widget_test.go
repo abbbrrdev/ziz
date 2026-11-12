@@ -24,6 +24,24 @@ func TestEveryTemplateFitsTelegramSizeLimits(t *testing.T) {
 	}
 }
 
+// TestOptionsTemplateDoesNotDoubleMarkAlreadySelectedEmoji is the
+// regression test for a selected row ending up as "✅ ✅ Да": the template
+// has no JS engine to run in a Go test, so this asserts on the source
+// itself — the old unconditional "✅ "+o.t concatenation must be gone, and a
+// guard against an already-checkmarked title must be present.
+func TestOptionsTemplateDoesNotDoubleMarkAlreadySelectedEmoji(t *testing.T) {
+	html, err := HTML(Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, `(sel==o.i?"✅ ":"")+o.t`) {
+		t.Fatal("options template still unconditionally prefixes ✅, regardless of the title's own emoji")
+	}
+	if !strings.Contains(html, "✅") || !strings.Contains(html, "test(o.t)") {
+		t.Fatalf("options template must guard the ✅ mark against a title that already starts with one: %s", html)
+	}
+}
+
 func TestHTMLRejectsUnknownKind(t *testing.T) {
 	if _, err := HTML(Kind("nope")); err == nil {
 		t.Fatal("unknown kind must error")

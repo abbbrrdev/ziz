@@ -18,7 +18,8 @@ function render(){
  (d.it||[]).forEach(function(o){
   var r=document.createElement("div");r.className="r"+(sel&&sel!=o.i?" ok":"")+(sel==o.i?" sel":"");
   var left=document.createElement("div");
-  var t=document.createElement("div");t.className="t";t.textContent=(sel==o.i?"✅ ":"")+o.t;left.appendChild(t);
+  var mark=(sel==o.i&&!/^(✅|✔️?)/.test(o.t))?"✅ ":"";
+  var t=document.createElement("div");t.className="t";t.textContent=mark+o.t;left.appendChild(t);
   if(o.s){var s=document.createElement("div");s.className="s";s.textContent=o.s;left.appendChild(s)}
   r.appendChild(left);
   if(o.p){var p=document.createElement("div");p.className="p";p.textContent=o.p;r.appendChild(p)}
