@@ -2,6 +2,7 @@ package outreach
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,26 @@ func TestTestModeRoutesNumberedRFQReplies(t *testing.T) {
 	last := got.Messages[len(got.Messages)-1]
 	if last.Text != "Есть, депозит 50 тыс" {
 		t.Fatalf("prefix was not removed: %+v", last)
+	}
+}
+
+func TestTestModeKeepsRFQLabelsUniqueAcrossRequests(t *testing.T) {
+	s, _, _ := open(t, ModeTest)
+	ctx := context.Background()
+	first, err := s.StartRFQ(ctx, "tg:1", "Первый RFQ", "+77011112233", "банкет", "Здравствуйте", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.StartRFQ(ctx, "tg:1", "Второй RFQ", "+77011112233", "другой банкет", "Здравствуйте", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.TestLabel == second.TestLabel || first.ID == second.ID {
+		t.Fatalf("parallel RFQ threads collided: first=%+v second=%+v", first, second)
+	}
+	got, ok := s.Incoming("wa:77713061616@s.whatsapp.net", []string{"+77713061616"}, strconv.Itoa(second.TestLabel)+": есть")
+	if !ok || got.ID != second.ID {
+		t.Fatalf("unique label did not route second RFQ: %+v", got)
 	}
 }
 

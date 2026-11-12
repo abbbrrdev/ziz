@@ -76,6 +76,7 @@ type Quote struct {
 	Deposit        int       `json:"deposit,omitempty"`
 	Conditions     []string  `json:"conditions,omitempty"`
 	Notes          string    `json:"notes,omitempty"`
+	Followup       string    `json:"followup,omitempty"` // one safe clarification, if details are missing
 	Raw            string    `json:"raw"`
 	ReceivedAt     time.Time `json:"received_at"`
 	Status         string    `json:"status"`

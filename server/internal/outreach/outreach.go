@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -126,19 +127,21 @@ func (s *Service) enabled() error {
 // person already has an open thread with the same number, the message is
 // added to it instead.
 func (s *Service) Start(ctx context.Context, owner, business, phone, purpose, text string) (Thread, error) {
-	return s.start(ctx, owner, business, phone, purpose, text, 0)
+	return s.start(ctx, owner, business, phone, purpose, text, 0, false)
 }
 
 // StartRFQ opens a numbered child thread of a parallel request. Number is
 // only used in test mode; live WhatsApp recipients never see test metadata.
 func (s *Service) StartRFQ(ctx context.Context, owner, business, phone, purpose, text string, number int) (Thread, error) {
-	if number < 1 || number > 8 {
-		return Thread{}, errors.New("номер места должен быть от 1 до 8")
+	if number < 1 || number > 99 {
+		return Thread{}, errors.New("номер места должен быть от 1 до 99")
 	}
-	return s.start(ctx, owner, business, phone, purpose, text, number)
+	// An RFQ needs its own child thread even when another active RFQ happens
+	// to ask the same venue. Ordinary Start keeps its historic reuse rule.
+	return s.start(ctx, owner, business, phone, purpose, text, number, true)
 }
 
-func (s *Service) start(ctx context.Context, owner, business, phone, purpose, text string, testLabel int) (Thread, error) {
+func (s *Service) start(ctx context.Context, owner, business, phone, purpose, text string, testLabel int, forceNew bool) (Thread, error) {
 	if err := s.enabled(); err != nil {
 		return Thread{}, err
 	}
@@ -155,12 +158,18 @@ func (s *Service) start(ctx context.Context, owner, business, phone, purpose, te
 	defer s.mu.Unlock()
 	s.expire()
 	now := s.now()
-	t := s.find(func(t *Thread) bool { return t.Owner == owner && t.Phone == phone && t.Status == StatusOpen })
+	var t *Thread
+	if !forceNew {
+		t = s.find(func(t *Thread) bool { return t.Owner == owner && t.Phone == phone && t.Status == StatusOpen })
+	}
 	isNew := t == nil
 	if isNew {
 		target := phone
 		if s.Mode == ModeTest {
 			target = NormalizePhone(s.TestTo)
+		}
+		if s.Mode == ModeTest && testLabel > 0 {
+			testLabel = s.freeTestLabel(testLabel)
 		}
 		t = &Thread{ID: newID(), Owner: owner, Business: strings.TrimSpace(business), Phone: phone, Target: target,
 			Purpose: strings.TrimSpace(purpose), Status: StatusOpen, Created: now, TestLabel: testLabel}
@@ -265,20 +274,25 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
-	var best *Thread
+	var best, labeled *Thread
 	label, body := testReplyLabel(text)
 	for _, t := range s.threads {
 		if t.Status != StatusOpen || t.Owner == handle {
 			continue
 		}
 		if phones[t.Target] || (t.ReplyTo != "" && t.ReplyTo == handle) {
-			if label > 0 && t.TestLabel != label {
-				continue
-			}
 			if best == nil || t.Updated.After(best.Updated) {
 				best = t
 			}
+			if label > 0 && t.TestLabel == label && (labeled == nil || t.Updated.After(labeled.Updated)) {
+				labeled = t
+			}
 		}
+	}
+	if labeled != nil {
+		best = labeled
+	} else {
+		label = 0 // a normal chat beginning with "1:" keeps old routing/text
 	}
 	if best == nil {
 		return Thread{}, false
@@ -297,14 +311,40 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 // test header. Non-RFQ conversations deliberately keep their old routing.
 func testReplyLabel(text string) (label int, body string) {
 	text = strings.TrimSpace(text)
-	if len(text) < 3 || text[1] != ':' || text[0] < '1' || text[0] > '8' {
+	colon := strings.IndexByte(text, ':')
+	if colon < 1 || colon > 2 {
 		return 0, text
 	}
-	body = strings.TrimSpace(text[2:])
+	label, err := strconv.Atoi(text[:colon])
+	if err != nil || label < 1 || label > 99 {
+		return 0, text
+	}
+	body = strings.TrimSpace(text[colon+1:])
 	if body == "" {
 		return 0, text
 	}
-	return int(text[0] - '0'), body
+	return label, body
+}
+
+// freeTestLabel keeps labels unique across all currently open test threads.
+// That matters when one person has two RFQs at once: "2:" must remain
+// unambiguous even though both RFQs number their venues from one internally.
+func (s *Service) freeTestLabel(preferred int) int {
+	used := map[int]bool{}
+	for _, t := range s.threads {
+		if t.Status == StatusOpen && t.TestLabel > 0 {
+			used[t.TestLabel] = true
+		}
+	}
+	if !used[preferred] {
+		return preferred
+	}
+	for label := 1; label <= 99; label++ {
+		if !used[label] {
+			return label
+		}
+	}
+	return preferred // unreachable in practice; preserve a usable header
 }
 
 // Stale returns threads where the business hasn't answered within Timeout,

@@ -165,6 +165,9 @@ func NeedsFollowup(r RFQ, v Venue, q Quote) string {
 	if v.FollowedUp || q.Status == VenueDeclined {
 		return ""
 	}
+	if question := strings.TrimSpace(q.Followup); question != "" {
+		return question
+	}
 	var ask []string
 	if q.Available == "unknown" {
 		ask = append(ask, "свободна ли эта дата")
