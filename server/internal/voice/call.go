@@ -88,6 +88,11 @@ type Service struct {
 	DialFormat string
 	// MaxCallTime caps how long one call may run; 0 falls back to maxCallTime.
 	MaxCallTime time.Duration
+	// HoldMax caps a «повиси на линии» call (ZIZ_HOLD_MAX, default 60m);
+	// HoldAllow lists numbers that may really be dialled in test mode
+	// (ZIZ_HOLD_ALLOW) — everything else goes to TestTo. See hold.go.
+	HoldMax   time.Duration
+	HoldAllow []string
 	// ZadarmaKey/ZadarmaSecret, if set, are checked before placing a call —
 	// an empty balance refuses the call up front instead of dialling into a
 	// provider rejection. Optional (same keys `ziz doctor` uses).
@@ -110,6 +115,8 @@ type Config struct {
 	Model, Voice              string
 	MaxConcurrency            int
 	MaxCallTime               time.Duration
+	HoldMax                   time.Duration
+	HoldAllow                 []string
 	ZadarmaKey, ZadarmaSecret string
 }
 
@@ -118,7 +125,8 @@ func New(c Config, log *slog.Logger) *Service {
 		Mode: c.Mode, TestTo: c.TestTo, Acc: c.Account, Log: log,
 		RT:    rtConfig{URL: "wss://api.openai.com/v1/realtime", Key: c.OpenAIKey, Model: c.Model, Voice: c.Voice},
 		slots: make(chan struct{}, max(c.MaxConcurrency, 1)), DialFormat: c.DialFormat,
-		MaxCallTime: c.MaxCallTime, ZadarmaKey: c.ZadarmaKey, ZadarmaSecret: c.ZadarmaSecret,
+		MaxCallTime: c.MaxCallTime, HoldMax: c.HoldMax, HoldAllow: c.HoldAllow,
+		ZadarmaKey: c.ZadarmaKey, ZadarmaSecret: c.ZadarmaSecret,
 	}
 }
 

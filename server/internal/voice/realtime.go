@@ -108,6 +108,19 @@ func (r *realtime) Audio(g711 []byte) error {
 // Respond asks the model to speak now (e.g. greet first).
 func (r *realtime) Respond() error { return r.send(map[string]any{"type": "response.create"}) }
 
+// UserText injects a text note into the conversation (e.g. «клиент не взял
+// трубку — извинись перед оператором») and optionally asks the model to
+// speak right away.
+func (r *realtime) UserText(text string, speak bool) error {
+	err := r.send(map[string]any{"type": "conversation.item.create",
+		"item": map[string]any{"type": "message", "role": "user",
+			"content": []map[string]any{{"type": "input_text", "text": text}}}})
+	if err == nil && speak {
+		err = r.Respond()
+	}
+	return err
+}
+
 // ToolResult returns a function call's output to the model.
 func (r *realtime) ToolResult(callID, output string, speak bool) error {
 	err := r.send(map[string]any{"type": "conversation.item.create",

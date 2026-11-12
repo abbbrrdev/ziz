@@ -110,6 +110,9 @@ func (p *fakePBX) log(s string) { p.mu.Lock(); p.seen = append(p.seen, s); p.mu.
 
 func (p *fakePBX) saw() string { p.mu.Lock(); defer p.mu.Unlock(); return strings.Join(p.seen, " ") }
 
+// mediaAddr is where the most recently answered leg expects its RTP.
+func (p *fakePBX) mediaAddr() *net.UDPAddr { p.mu.Lock(); defer p.mu.Unlock(); return p.ourRTP }
+
 func (p *fakePBX) run() {
 	buf := make([]byte, 65535)
 	for {
@@ -158,7 +161,10 @@ func (p *fakePBX) run() {
 			}
 			p.log("INVITE+auth:" + strings.TrimPrefix(strings.Split(m.URI, "@")[0], "sip:"))
 			ip, port, _, _ := answerSDP(m.Body)
-			p.ourRTP = &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
+			dest := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
+			p.mu.Lock()
+			p.ourRTP = dest
+			p.mu.Unlock()
 			reply(100, "Trying", nil)
 			reply(180, "Ringing", nil)
 			rtpPort := p.rtp.LocalAddr().(*net.UDPAddr).Port
@@ -166,7 +172,8 @@ func (p *fakePBX) run() {
 				r.Add("Record-Route", "<sip:127.0.0.1;lr>")
 				r.Add("Contact", "<sip:callee@127.0.0.1:5999>")
 				r.Add("Content-Type", "application/sdp")
-				r.Body = []byte(fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP 0\r\n", rtpPort))
+				r.Body = []byte(fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"+
+					"m=audio %d RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n", rtpPort))
 			})
 			// the callee says something: a few μ-law frames
 			go func() {
@@ -175,7 +182,7 @@ func (p *fakePBX) run() {
 				pkt[0], pkt[1] = 0x80, 0
 				for i := range 5 {
 					binary.BigEndian.PutUint16(pkt[2:], uint16(i))
-					p.rtp.WriteToUDP(pkt, p.ourRTP)
+					p.rtp.WriteToUDP(pkt, dest)
 					time.Sleep(20 * time.Millisecond)
 				}
 			}()
