@@ -7,10 +7,14 @@
 
 | Файл            | Иконка     | Источник                                              | Лицензия | Версия пакета      |
 |-----------------|------------|--------------------------------------------------------|----------|--------------------|
-| `google.svg`    | Google     | Simple Icons — simpleicons.org, npm `simple-icons`     | CC0 1.0  | simple-icons@16.37.0 |
-| `github.svg`    | GitHub     | Simple Icons — simpleicons.org, npm `simple-icons`     | CC0 1.0  | simple-icons@16.37.0 |
-| `link.svg`      | link       | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
-| `landmark.svg`  | landmark   | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
+| `google.svg`    | Google «G», 4 цвета | Официальный логотип Google для кнопок входа — id `logo_googleg_48dp`, скачан напрямую с `www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg` (FirebaseUI, тот же домен и правообладатель, что сам Google) | © Google, товарный знак — используется по правилам Google Identity branding guidelines (developers.google.com/identity/branding-guidelines) для представления входа через Google, не свободная лицензия | — |
+| `github.svg`    | GitHub (Octocat, монохром) | Simple Icons — simpleicons.org, npm `simple-icons` | CC0 1.0  | simple-icons@16.37.0 |
+| `link.svg`      | link (generic-коннектор) | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
+| `landmark.svg`  | landmark (банк)  | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
 
 CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 ISC License: https://opensource.org/license/isc-license-txt
+
+`google.svg` — не open source: это товарный знак Google, используется только как логотип
+«Войти через Google» на превью OAuth-страницы Ziz, как и разрешают официальные правила бренда;
+перекрашивать его в другой цвет или менять форму нельзя.

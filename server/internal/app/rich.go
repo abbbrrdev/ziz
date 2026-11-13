@@ -109,7 +109,10 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 	case strings.HasPrefix(handle, "wa:"):
 		return rm.showWhatsAppPersonal(ctx, handle, options, batch, labels)
 	default:
-		return rm.r.Send(ctx, handle, options.Text())
+		// iMessage (and any other handle this router doesn't special-case)
+		// has no buttons, poll or widget — PlainList is the entire message
+		// the person sees, hint included, so there is nothing else to send.
+		return rm.r.Send(ctx, handle, options.PlainList())
 	}
 }
 

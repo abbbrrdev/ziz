@@ -311,6 +311,51 @@ func TestShowOptionsWhatsAppSendsCleanTextAndPoll(t *testing.T) {
 	}
 }
 
+// fakeIMessage is a minimal iMessageSender double — iMessage has no
+// buttons, poll or widget, so ShowOptions' default branch is the only path
+// that ever calls it in these tests.
+type fakeIMessage struct{ sent []string }
+
+func (f *fakeIMessage) Send(_ context.Context, _, text string) error {
+	f.sent = append(f.sent, text)
+	return nil
+}
+func (f *fakeIMessage) SendGroup(context.Context, string, string) error         { return nil }
+func (f *fakeIMessage) SendPhoto(context.Context, string, []byte, string) error { return nil }
+
+// TestShowOptionsDefaultChannelSendsPlainListWithHint is the regression test
+// for the iMessage bug: no buttons exist there, so show_options must fall
+// back to a single short numbered list (no title heading, no duplicated
+// bold captions) carrying its own "reply with a number or name" hint — and
+// must not send any second message about a "card".
+func TestShowOptionsDefaultChannelSendsPlainListWithHint(t *testing.T) {
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	im := &fakeIMessage{}
+	a := &app{cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{im: im}, nil)
+
+	opts := rich.Options{Title: "Что подключить?", Items: []rich.Option{
+		{Title: "Google Календарь"},
+		{Title: "Gmail"},
+	}}
+	if err := rm.ShowOptions(context.Background(), "+77011234567", nil, opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(im.sent) != 1 {
+		t.Fatalf("sent = %v, want exactly one message", im.sent)
+	}
+	want := "1. Google Календарь\n2. Gmail\nНапиши номер или название"
+	if im.sent[0] != want {
+		t.Fatalf("sent = %q, want %q", im.sent[0], want)
+	}
+	if strings.Contains(im.sent[0], "карточ") || strings.Contains(im.sent[0], "кнопк") {
+		t.Fatalf("text-only fallback must never mention a card or buttons: %q", im.sent[0])
+	}
+}
+
 // TestIncomingResolvesNumberedOptionReply checks that a clean "2" reply to a
 // show_options card feeds the agent the chosen option's exact phrase, not
 // the digit — this is what lets a "да"/"нет" choice satisfy explicitYes.

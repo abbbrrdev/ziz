@@ -135,4 +135,47 @@ func (o Options) Text() string {
 	return b.String()
 }
 
+// PlainList renders Options for a channel with no rich UI at all (iMessage,
+// and any other handle the router doesn't recognize as Telegram or a
+// plugin) — there are no buttons, no poll, nothing else on screen to frame
+// the list, so unlike Text() this skips the title heading and the bold
+// markup (both read as noise without a card around them) and always ends
+// with the one line a text-only reply needs: a clean "1"–"8" answers it
+// (internal/action.Store.ResolveNumber), or the person can just name the
+// option. This is the whole message on that channel — callers must not
+// send anything else describing it as a "card" or mentioning buttons.
+func (o Options) PlainList() string {
+	var b strings.Builder
+	for i, item := range o.Items {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(ordinal(i + 1))
+		b.WriteString(". ")
+		b.WriteString(strings.TrimSpace(item.Title))
+		if s := strings.TrimSpace(item.Subtitle); s != "" {
+			b.WriteString(" — ")
+			b.WriteString(s)
+		}
+		if p := strings.TrimSpace(item.Price); p != "" {
+			b.WriteString(" · ")
+			b.WriteString(p)
+		}
+		if item.URL != "" {
+			b.WriteString("\n🎟 ")
+			b.WriteString(item.URL)
+		}
+		if item.MapURL != "" {
+			b.WriteString("\n📍 ")
+			b.WriteString(item.MapURL)
+		}
+	}
+	if note := strings.TrimSpace(o.Note); note != "" {
+		b.WriteString("\n")
+		b.WriteString(note)
+	}
+	b.WriteString("\nНапиши номер или название")
+	return b.String()
+}
+
 func ordinal(n int) string { return string(rune('0' + n)) }

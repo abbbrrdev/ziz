@@ -70,9 +70,15 @@ func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 	}
 	if err := a.rich.ShowOptions(ctx, tc.handle, tc.group, options); err != nil {
 		if errors.Is(err, rich.ErrAlreadyShown) {
-			return map[string]any{"shown": false, "note": "карточка уже показана, жди выбора или упомяни одной строкой"}, nil
+			return map[string]any{"shown": false, "note": "варианты уже отправлены и ещё не выбраны — не присылай их заново и не упоминай карточку/кнопки (на некоторых каналах их вообще нет); жди ответа, максимум один раз мимоходом напомни одной строкой"}, nil
 		}
 		return nil, err
 	}
-	return map[string]any{"shown": true, "count": len(options.Items), "note": "карточка уже показана; не перечисляй варианты заново, попроси выбрать"}, nil
+	// This note must read the same regardless of channel: on Telegram it was
+	// buttons or a widget, on iMessage/WhatsApp just a numbered list the
+	// person already sees in full (reply hint included) — so never say
+	// "карточка" or "кнопки" here, and never ask the model to add anything
+	// else about it, or a text-only channel ends up with the list AND a
+	// separate "показал карточку" message that doesn't match what was sent.
+	return map[string]any{"shown": true, "count": len(options.Items), "note": "варианты уже отправлены человеку отдельным сообщением — не повторяй их и не пиши ничего ещё про это (не говори «карточка», «кнопки», «выбери выше» — на некоторых каналах это просто список с подсказкой, как ответить); просто жди ответа"}, nil
 }

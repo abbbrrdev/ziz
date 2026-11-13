@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/group"
@@ -55,7 +56,8 @@ func TestRunShowOptionsAlreadyShown(t *testing.T) {
 		t.Fatalf("ErrAlreadyShown must not surface as a tool error, got %v", err)
 	}
 	res, ok := out.(map[string]any)
-	if !ok || res["shown"] != false || res["note"] != "карточка уже показана, жди выбора или упомяни одной строкой" {
+	note, _ := res["note"].(string)
+	if !ok || res["shown"] != false || !strings.Contains(note, "не упоминай карточку/кнопки") {
 		t.Fatalf("result = %#v", out)
 	}
 }

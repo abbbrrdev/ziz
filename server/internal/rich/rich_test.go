@@ -20,6 +20,36 @@ func TestOptionsTextAndValidation(t *testing.T) {
 	}
 }
 
+// TestPlainListMatchesTextOnlyChannelFormat is the regression test for the
+// iMessage bug where the fallback text repeated a markdown title/bold items
+// and gave no hint how to reply, so the model added a separate "показал
+// карточку" message to compensate. PlainList is the whole message on a
+// channel with no rich UI: no title heading, no bold, items only — plus the
+// one line that tells the person a number or the option's name both work.
+func TestPlainListMatchesTextOnlyChannelFormat(t *testing.T) {
+	o := Options{Title: "Что подключить?", Items: []Option{
+		{Title: "Google Календарь"},
+		{Title: "Gmail"},
+	}}
+	got := o.PlainList()
+	want := "1. Google Календарь\n2. Gmail\nНапиши номер или название"
+	if got != want {
+		t.Fatalf("PlainList() = %q, want %q", got, want)
+	}
+}
+
+func TestPlainListIncludesSubtitlePriceURLAndNote(t *testing.T) {
+	o := Options{Title: "Кино на вечер", Note: "(карта © OpenStreetMap)", Items: []Option{
+		{Title: "Дюна", Subtitle: "19:30 · Chaplin", Price: "от 2 500 ₸", URL: "https://kino.kz/tickets"},
+		{Title: "Аватар", MapURL: "https://2gis.kz/geo/71.44,51.18"},
+	}}
+	got := o.PlainList()
+	want := "1. Дюна — 19:30 · Chaplin · от 2 500 ₸\n🎟 https://kino.kz/tickets\n2. Аватар\n📍 https://2gis.kz/geo/71.44,51.18\n(карта © OpenStreetMap)\nНапиши номер или название"
+	if got != want {
+		t.Fatalf("PlainList() = %q, want %q", got, want)
+	}
+}
+
 func TestOptionsValidateRejectsUnsafeMapURL(t *testing.T) {
 	o := Options{Title: "Кафе", Items: []Option{
 		{Title: "Кафе без улицы", MapURL: "https://2gis.kz/geo/71.44,51.18"},

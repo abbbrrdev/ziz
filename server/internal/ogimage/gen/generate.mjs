@@ -23,21 +23,27 @@ const INK = "#15142a"; // frontend --ink
 
 // Ziz's own mark (frontend/components/pixel-mark.tsx), not a third-party
 // icon — kept inline here rather than in src/ since there is no license to
-// track for it.
-const zizMarkSvg = `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" fill="none">
-  <path d="M8 4h16v4h4v16h-4v4H8v-4H4V8h4V4Z" fill="currentColor"/>
-  <path d="M8 8h16v16H8V8Z" fill="#13111a"/>
-  <path d="M10 10h4v6h-4v-6Zm8 0h4v6h-4v-6Z" fill="currentColor"/>
-  <path d="M12 20h8v2h-8v-2Z" fill="currentColor"/>
-  <path d="M2 14h2v4H2v-4Zm26 0h2v4h-2v-4Z" fill="currentColor"/>
+// track for it. The component's inner "screen" square is normally a fixed
+// near-black fill meant to sit inside a dark chip; there is no chip on this
+// card (folk.com-style: just the mark and the wordmark), so that square is
+// set to the card's own background instead — it reads as a cut-out showing
+// the page through the icon, keeping the eyes/mouth/antenna crisp in ink.
+function zizMarkSvg(ink, screenBg) {
+  return `<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <path d="M8 4h16v4h4v16h-4v4H8v-4H4V8h4V4Z" fill="${ink}"/>
+  <path d="M8 8h16v16H8V8Z" fill="${screenBg}"/>
+  <path d="M10 10h4v6h-4v-6Zm8 0h4v6h-4v-6Z" fill="${ink}"/>
+  <path d="M12 20h8v2h-8v-2Z" fill="${ink}"/>
+  <path d="M2 14h2v4H2v-4Zm26 0h2v4h-2v-4Z" fill="${ink}"/>
 </svg>`;
+}
 
 function readSrc(name) {
   return readFileSync(join(srcDir, name), "utf8");
 }
 
-// Strips the <title> Simple Icons embeds (we don't want a tooltip on a
-// screenshot) and sets the brand's single fill color on the logo path.
+// Strips the <title> an icon embeds (we don't want a tooltip on a
+// screenshot) and sets a single fill color on the logo path.
 function brandIcon(svg, color) {
   return svg.replace(/<title>.*?<\/title>/, "").replace("<svg ", `<svg fill="${color}" `);
 }
@@ -48,7 +54,10 @@ function strokeIcon(svg) {
 }
 
 const providers = {
-  google: { icon: brandIcon(readSrc("google.svg"), "#4285F4"), color: INK },
+  // google.svg is Google's own official 4-color "G" (see src/LICENSES.md) —
+  // it already carries its brand colors per path, so it's embedded as-is,
+  // never recolored.
+  google: { icon: readSrc("google.svg").replace(/<title>.*?<\/title>/, ""), color: INK },
   github: { icon: brandIcon(readSrc("github.svg"), "#181717"), color: INK },
   mcp: { icon: strokeIcon(readSrc("link.svg")), color: INK },
   bank: { icon: strokeIcon(readSrc("landmark.svg")), color: INK },
@@ -63,7 +72,7 @@ function pageHTML(iconSvg, iconColor) {
 @font-face {
   font-family: "Onest";
   src: url("file://${onestPath}") format("woff2");
-  font-weight: 700;
+  font-weight: 400 700;
 }
 html, body { margin: 0; padding: 0; }
 .card {
@@ -84,33 +93,23 @@ html, body { margin: 0; padding: 0; }
 .icon svg { width: 240px; height: 240px; }
 .mark {
   position: absolute;
-  right: 56px;
-  bottom: 56px;
-  height: 56px;
+  right: 48px;
+  bottom: 48px;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
 }
-.word { font-weight: 700; font-size: 28px; color: ${INK}; letter-spacing: -0.02em; }
-.chip {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: ${INK};
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.chip svg { width: 32px; height: 32px; }
+.mark-icon { width: 56px; height: 56px; }
+.mark-icon svg { width: 56px; height: 56px; display: block; }
+.word { font-weight: 600; font-size: 44px; color: ${INK}; letter-spacing: -0.02em; line-height: 1; }
 </style>
 </head>
 <body>
 <div class="card">
   <div class="icon">${iconSvg}</div>
   <div class="mark">
+    <span class="mark-icon">${zizMarkSvg(INK, BG)}</span>
     <span class="word">Ziz</span>
-    <span class="chip">${zizMarkSvg}</span>
   </div>
 </div>
 </body>
