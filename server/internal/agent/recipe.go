@@ -36,7 +36,7 @@ func recipeTools() []tool {
 		}},
 		{def: claude.Tool{Name: "update_recipe", Description: "Изменить заголовок, инструкцию или триггер моей автоматизации.", InputSchema: schema(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"instruction":{"type":"string"},"trigger":{"type":"object","properties":{"kind":{"type":"string"},"every":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"weekdays":{"type":"array","items":{"type":"integer"}},"hours":{"type":"integer"},"event":{"type":"string"},"from":{"type":"string"},"contains":{"type":"string"}}}}}`)}, run: runRecipeUpdate},
 		{def: claude.Tool{Name: "share_recipe", Description: "Создать код и публичную ссылку на мой рецепт. Код можно передать другу; автор и история запусков не раскрываются.", InputSchema: schema(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`)}, run: runRecipeShare},
-		{def: claude.Tool{Name: "import_recipe", Description: "Найти рецепт друга по коду и показать полный безопасный шаблон. Он остаётся выключенным: включай отдельным toggle_recipe только после явного «да».", InputSchema: schema(`{"type":"object","required":["code"],"properties":{"code":{"type":"string"}}}`)}, run: runRecipeImport},
+		{def: claude.Tool{Name: "import_recipe", Description: "Подключить рецепт по коду. Сначала покажи человеку полный шаблон и попроси явное «да»; только тогда подключай. Одобренный рецепт из каталога включается после этого «да», обычный личный share-рецепт остаётся выключенным.", InputSchema: schema(`{"type":"object","required":["code"],"properties":{"code":{"type":"string"}}}`)}, run: runRecipeImport},
 	}
 }
 func runRecipeCreate(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -115,7 +115,14 @@ func runRecipeImport(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if e != nil {
 		return nil, e
 	}
-	return a.recipes.Create(recipe.Recipe{Owner: tc.handle, Title: src.Title, Instruction: src.Instruction, Trigger: src.Trigger})
+	if !explicitYes(tc.userText) {
+		return map[string]any{
+			"confirmation_required": true,
+			"recipe":                src,
+			"note":                  "покажи человеку полный рецепт и спроси, подключить ли его; импортируй только после явного «да»",
+		}, nil
+	}
+	return a.recipes.Import(tc.handle, p.Code)
 }
 
 // Wake runs a recipe without treating it as a user message. A blank answer is deliberate silence.

@@ -83,6 +83,10 @@ type Agent struct {
 	tasks                *task.Store  // nil: long-running tasks disabled (tests that don't set it)
 	taskLocks            *task.Locker // serializes Advance calls per task id
 	recipes              *recipe.Store
+	recipeGallery        bool
+	recipeGalleryTools   bool
+	recipePublished      func(context.Context, recipe.Recipe)
+	recipeReviewer       func(context.Context, string) (bool, error)
 	tickets              *ticket.Store
 	connectors           *connector.Store
 	connectorStart       func(string) (string, error)
@@ -176,6 +180,31 @@ func (a *Agent) SetTasks(t *task.Store) { a.tasks, a.taskLocks = t, task.NewLock
 
 // SetRecipes enables reusable scheduled automations.
 func (a *Agent) SetRecipes(r *recipe.Store) { a.recipes = r }
+
+// SetRecipeGallery enables the public recipe catalog tools. The recipes
+// themselves keep working while the catalog is off.
+func (a *Agent) SetRecipeGallery(enabled bool) {
+	a.recipeGallery = enabled
+	if !enabled || a.recipeGalleryTools {
+		return
+	}
+	for _, t := range galleryRecipeTools() {
+		a.toolIndex[t.def.Name] = t
+		a.toolDefs = append(a.toolDefs, t.def)
+	}
+	a.recipeGalleryTools = true
+}
+
+// SetRecipePublishedNotifier delivers a verified pending recipe to the
+// trusted moderation channel. It is wired by app only after channels exist.
+func (a *Agent) SetRecipePublishedNotifier(fn func(context.Context, recipe.Recipe)) {
+	a.recipePublished = fn
+}
+
+// SetRecipeReviewer replaces the model-based safety check in tests.
+func (a *Agent) SetRecipeReviewer(fn func(context.Context, string) (bool, error)) {
+	a.recipeReviewer = fn
+}
 
 // SetTickets enables the opt-in handoff queue for human operators.
 func (a *Agent) SetTickets(t *ticket.Store) { a.tickets = t }

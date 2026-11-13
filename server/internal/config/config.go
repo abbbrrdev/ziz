@@ -156,6 +156,8 @@ type Config struct {
 	// and their public RSVP endpoint.
 	Sites        bool // ZIZ_SITES=on
 	SitesPerUser int  // ZIZ_SITES_PER_USER, active sites per owner
+	// RecipeGallery enables the public, operator-moderated recipe catalog.
+	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -323,6 +325,14 @@ func Load(envFile string) (*Config, error) {
 	default:
 		return nil, errors.New("ZIZ_SITES must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_RECIPE_GALLERY", "off")) {
+	case "", "off", "false", "0":
+		c.RecipeGallery = false
+	case "on", "true", "1":
+		c.RecipeGallery = true
+	default:
+		return nil, errors.New("ZIZ_RECIPE_GALLERY must be on or off")
+	}
 	if c.SitesPerUser, err = strconv.Atoi(get("ZIZ_SITES_PER_USER", "3")); err != nil || c.SitesPerUser < 1 {
 		return nil, errors.New("ZIZ_SITES_PER_USER must be a positive integer")
 	}
@@ -475,8 +485,8 @@ func Load(envFile string) (*Config, error) {
 
 	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")
 	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
-	if c.Sites && c.PublicURL == "" {
-		return nil, errors.New("ZIZ_SITES=on, но нет ZIZ_PUBLIC_URL (нужна ссылка для гостей)")
+	if (c.Sites || c.RecipeGallery) && c.PublicURL == "" {
+		return nil, errors.New("ZIZ_SITES или ZIZ_RECIPE_GALLERY включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка)")
 	}
 
 	secretKeyRaw, err := resolveSecret(os.Getenv("ZIZ_SECRET_KEY"))

@@ -41,6 +41,13 @@ type Recipe struct {
 	Fails       int       `json:"fails,omitempty"`
 	ShareCode   string    `json:"share_code,omitempty"`
 	Created     time.Time `json:"created"`
+	// Gallery fields are empty for private recipes. Public recipes are visible
+	// only after a human operator sets Status to approved.
+	Public        bool   `json:"public,omitempty"`
+	Category      string `json:"category,omitempty"`
+	Installs      int    `json:"installs,omitempty"`
+	AuthorDisplay string `json:"author_display,omitempty"`
+	Status        string `json:"status,omitempty"` // pending | approved | rejected
 }
 
 type Store struct {

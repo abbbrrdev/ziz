@@ -219,3 +219,20 @@ func TestLoadSitesSettings(t *testing.T) {
 		t.Fatal("invalid ZIZ_SITES must fail")
 	}
 }
+
+func TestLoadRecipeGallerySettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_RECIPE_GALLERY", "on")
+	if _, err := Load("does-not-exist.env"); err == nil || !strings.Contains(err.Error(), "ZIZ_PUBLIC_URL") {
+		t.Fatalf("gallery without public URL: %v", err)
+	}
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz/")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.RecipeGallery {
+		t.Fatalf("gallery config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_RECIPE_GALLERY", "maybe")
+	if _, err = Load("x"); err == nil {
+		t.Fatal("invalid ZIZ_RECIPE_GALLERY must fail")
+	}
+}

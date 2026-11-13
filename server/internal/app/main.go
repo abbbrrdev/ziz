@@ -231,6 +231,12 @@ func setup() (*app, error) {
 	}
 	a.recipes = recipeStore
 	ag.SetRecipes(recipeStore)
+	if cfg.RecipeGallery {
+		if err := recipeStore.EnsureStarters(); err != nil {
+			return nil, fmt.Errorf("recipe gallery starters: %w", err)
+		}
+		ag.SetRecipeGallery(true)
+	}
 	ticketStore, err := ticket.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("tickets: %w", err)

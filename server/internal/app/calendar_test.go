@@ -91,13 +91,18 @@ func TestHandleICSFeedKnownToken(t *testing.T) {
 
 func TestScheduleCallEventCreatesEventAndReminder(t *testing.T) {
 	a, st := newCalendarTestApp(t)
+	// The leave reminder is deliberately not created for a booking whose leave
+	// time is already past. Keep this booking comfortably ahead of the wall
+	// clock so the assertion is independent of the date the test runs.
+	start := time.Now().In(a.cfg.Location).Add(2 * time.Hour).Truncate(time.Minute)
 	req := voice.Request{Owner: "tg:1", Business: "Хинкальная"}
-	res := voice.Result{Status: "confirmed", Summary: "Столик на 4", StartsAt: "2026-11-13 19:00", Address: "Кунаева 10", People: 4}
+	res := voice.Result{Status: "confirmed", Summary: "Столик на 4", StartsAt: start.Format("2006-01-02 15:04"), Address: "Кунаева 10", People: 4}
 
 	a.scheduleCallEvent(context.Background(), req, res)
 
 	provider, _ := a.calendar.Provider("tg:1")
-	events, err := provider.List(context.Background(), time.Date(2026, 11, 13, 0, 0, 0, 0, a.cfg.Location), time.Date(2026, 11, 14, 0, 0, 0, 0, a.cfg.Location))
+	from := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, a.cfg.Location)
+	events, err := provider.List(context.Background(), from, from.AddDate(0, 0, 1))
 	if err != nil || len(events) != 1 || events[0].Title != "Хинкальная" || events[0].Location != "Кунаева 10" {
 		t.Fatalf("events=%+v err=%v", events, err)
 	}

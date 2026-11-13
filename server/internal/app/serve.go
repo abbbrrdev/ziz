@@ -17,6 +17,7 @@ import (
 	"github.com/rauan/ziz/internal/httpapi"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/recipe"
 	"github.com/rauan/ziz/internal/scheduler"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
@@ -186,6 +187,11 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
+	if a.cfg.RecipeGallery {
+		a.agent.SetRecipePublishedNotifier(func(ctx context.Context, item recipe.Recipe) { a.sendRecipeForModeration(ctx, r, item) })
+		a.web.Handle("GET /recipes", a.handleRecipeCatalog)
+		a.web.Handle("POST /recipes/{code}/report", func(w http.ResponseWriter, req *http.Request) { a.handleRecipeReport(w, req, r) })
+	}
 	a.web.Handle("GET /l/{id}", a.handleShortlink)
 	a.registerSitesRoutes(r)
 	if a.browserLinks != nil {
@@ -327,6 +333,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			}
 			if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
 				if m.CallbackData != "" {
+					if strings.HasPrefix(m.CallbackData, "recipe_approve:") || strings.HasPrefix(m.CallbackData, "recipe_reject:") {
+						a.handleRecipeModeration(ctx, r, fmt.Sprintf("tg:%d", m.UserID), m.CallbackID, m.CallbackData)
+						continue
+					}
 					if id, ok := strings.CutPrefix(m.CallbackData, "ticket_take:"); ok {
 						a.operatorMessage(ctx, d, r, fmt.Sprintf("tg:%d", m.UserID), "/take #"+id)
 						_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Заявка взята")
