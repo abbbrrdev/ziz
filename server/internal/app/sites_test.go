@@ -24,7 +24,11 @@ import (
 // message, not a pasted link.
 func TestRegisterSitesRoutesSendsQRPhotoToTelegramOwner(t *testing.T) {
 	var sawPhoto bool
+	var sawProgress bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			sawProgress = true
+		}
 		if strings.HasSuffix(r.URL.Path, "/sendPhoto") {
 			_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if err == nil {
@@ -63,6 +67,9 @@ func TestRegisterSitesRoutesSendsQRPhotoToTelegramOwner(t *testing.T) {
 	}
 	if !sawPhoto {
 		t.Fatal("site creation did not send a QR photo to the Telegram owner")
+	}
+	if !sawProgress {
+		t.Fatal("site creation did not send its progress message before filling")
 	}
 }
 

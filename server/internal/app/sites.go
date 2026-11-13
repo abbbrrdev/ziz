@@ -17,6 +17,9 @@ func (a *app) registerSitesRoutes(r router) {
 	a.sites.SetQRNotify(func(ctx context.Context, owner string, png []byte) {
 		sendSiteQR(ctx, r, owner, png)
 	})
+	a.sites.SetProgressNotify(func(ctx context.Context, owner, text string) {
+		_ = r.Send(ctx, owner, text)
+	})
 	h := sites.NewHandler(a.sites, func(ctx context.Context, owner, text string) {
 		// RSVP content is private: do not log it or send it through a model.
 		_ = r.Send(ctx, owner, text)

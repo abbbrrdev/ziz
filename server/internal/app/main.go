@@ -275,7 +275,7 @@ func setup() (*app, error) {
 			lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
 			localModel = lc
 		}
-		siteService := sites.NewService(siteStore, sites.NewFiller(localModel, cloudLLM(cfg)), cfg.PublicURL)
+		siteService := sites.NewService(siteStore, sites.NewFiller(cloudLLM(cfg), localModel), cfg.PublicURL)
 		siteService.SetPerUserLimit(cfg.SitesPerUser)
 		a.sites = siteService
 		a.sitesRecovered = siteStore.RecoveredCorrupt()

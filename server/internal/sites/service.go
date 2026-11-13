@@ -14,19 +14,22 @@ import (
 	"github.com/rauan/ziz/internal/sites/templates"
 )
 
-// Model is implemented by the configured local Qwen and cloud model clients.
+// Model is implemented by the configured cloud client and optional local Qwen.
 type Model interface {
 	Create(context.Context, claude.Request) (*claude.Response, error)
 }
 
-// Filler turns a person's words into structured content. It asks Qwen first;
-// one cloud attempt is used only when Qwen is unavailable or did not return
-// the required tool JSON. Individual bad values are normalized, never fatal.
+// Filler turns a person's words into structured content. The cloud model is
+// authoritative; local Qwen is a short fallback only when the cloud request
+// itself is unavailable. Individual bad values are normalized, never fatal.
 type Filler struct {
-	local, cloud Model
+	cloud, local Model
+	timeout      time.Duration
 }
 
-func NewFiller(local, cloud Model) *Filler { return &Filler{local: local, cloud: cloud} }
+func NewFiller(cloud, local Model) *Filler {
+	return &Filler{cloud: cloud, local: local, timeout: siteFillTimeout}
+}
 
 // Service is the owner-facing layer over Store.
 type Service struct {
@@ -36,14 +39,15 @@ type Service struct {
 	perUser   int
 	qrEnabled bool
 	qrNotify  QRNotify
+	progress  ProgressNotify
 	now       func() time.Time
 	photosMu  sync.Mutex
 	photos    map[string]pendingPhoto
 }
 
 // QRNotify delivers a freshly created site's QR as a ready-made PNG. app
-// wires this to the one channel that can actually send a photo today
-// (Telegram); it is a no-op (nil) otherwise, same shape as http.Notify.
+// wires this to each available photo-capable channel; it is a no-op (nil)
+// otherwise, same shape as http.Notify.
 type QRNotify func(ctx context.Context, owner string, png []byte)
 
 func (s *Service) SetQRNotify(fn QRNotify) { s.qrNotify = fn }
@@ -97,7 +101,14 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 	if !validKind(k) {
 		k = kindNamed("event")
 	}
-	c, missing, rejected := s.fill(ctx, k, text, templates.SiteContent{}, false)
+	s.notifyProgress(ctx, owner, "Собираю сайт…")
+	c, missing, rejected, err := s.fill(ctx, k, text, templates.SiteContent{}, false)
+	if err != nil {
+		if errors.Is(err, ErrFillTimeout) {
+			s.notifyProgress(ctx, owner, "Не успел собрать сайт за 45 секунд. Попробуй ещё раз — начну заново.")
+		}
+		return Result{}, err
+	}
 	v, err := s.store.Create(owner, c)
 	if err != nil {
 		return Result{}, err
@@ -126,7 +137,10 @@ func (s *Service) Update(ctx context.Context, owner, slug, change string) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	c, missing, rejected := s.fill(ctx, previous.Content.Kind, change, previous.Content, true)
+	c, missing, rejected, err := s.fill(ctx, previous.Content.Kind, change, previous.Content, true)
+	if err != nil {
+		return Result{}, err
+	}
 	c, err = s.attachPhotos(previous, c, change)
 	if err != nil {
 		return Result{}, err
@@ -251,15 +265,18 @@ func StyleOptions(kind, style string) []StyleOption {
 	return out
 }
 
-func (s *Service) fill(ctx context.Context, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, []string, []string) {
+func (s *Service) fill(ctx context.Context, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, []string, []string, error) {
 	if s.filler == nil {
 		c := defaultContent(kind)
 		if patch {
 			c = previous
 		}
-		return c, missingDetails(c), nil
+		return c, missingDetails(c), nil, nil
 	}
-	c, ok := s.filler.content(ctx, kind, text, previous, patch)
+	c, ok, err := s.filler.content(ctx, kind, text, previous, patch)
+	if err != nil {
+		return templates.SiteContent{}, nil, nil, err
+	}
 	if !ok {
 		if patch {
 			c = previous
@@ -277,22 +294,44 @@ func (s *Service) fill(ctx context.Context, kind templates.Kind, text string, pr
 	} else {
 		c, rejected = preventInventedPatch(c, previous, text)
 	}
-	return c, missingDetails(c), rejected
+	return c, missingDetails(c), rejected, nil
 }
 
-func (f *Filler) content(ctx context.Context, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, bool) {
-	if f.local != nil {
-		if c, ok := f.ask(ctx, f.local, kind, text, previous, patch); ok {
-			return c, true
+func (f *Filler) content(ctx context.Context, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, bool, error) {
+	timeout := f.timeout
+	if timeout <= 0 {
+		timeout = siteFillTimeout
+	}
+	fillCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if f.cloud != nil {
+		c, ok, err := f.ask(fillCtx, f.cloud, kind, text, previous, patch)
+		if ok {
+			return c, true, nil
+		}
+		if fillCtx.Err() != nil {
+			return templates.SiteContent{}, false, fillError(fillCtx.Err())
+		}
+		if err == nil {
+			return templates.SiteContent{}, false, nil // cloud answered, but its JSON was unusable
 		}
 	}
-	if f.cloud != nil {
-		return f.ask(ctx, f.cloud, kind, text, previous, patch)
+	if f.local != nil {
+		c, ok, err := f.ask(fillCtx, f.local, kind, text, previous, patch)
+		if ok {
+			return c, true, nil
+		}
+		if fillCtx.Err() != nil {
+			return templates.SiteContent{}, false, fillError(fillCtx.Err())
+		}
+		if err != nil {
+			return templates.SiteContent{}, false, nil
+		}
 	}
-	return templates.SiteContent{}, false
+	return templates.SiteContent{}, false, nil
 }
 
-func (f *Filler) ask(ctx context.Context, model Model, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, bool) {
+func (f *Filler) ask(ctx context.Context, model Model, kind templates.Kind, text string, previous templates.SiteContent, patch bool) (templates.SiteContent, bool, error) {
 	purpose := "Создай новый мини-сайт"
 	if patch {
 		purpose = "Примени только указанную правку к существующему мини-сайту и сохрани остальные значения"
@@ -311,17 +350,19 @@ func (f *Filler) ask(ctx context.Context, model Model, kind templates.Kind, text
 		}()}},
 	})
 	if err != nil {
-		return templates.SiteContent{}, false
+		return templates.SiteContent{}, false, err
 	}
 	for _, b := range resp.Content {
 		if b.Type == "tool_use" && b.Name == "site_content" {
 			if patch {
-				return contentPatchFromJSON(b.Input, previous, kind)
+				c, ok := contentPatchFromJSON(b.Input, previous, kind)
+				return c, ok, nil
 			}
-			return contentFromJSON(b.Input, kind)
+			c, ok := contentFromJSON(b.Input, kind)
+			return c, ok, nil
 		}
 	}
-	return templates.SiteContent{}, false
+	return templates.SiteContent{}, false, nil
 }
 
 func styleRules(kind templates.Kind) string {

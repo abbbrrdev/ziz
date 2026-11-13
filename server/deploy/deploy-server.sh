@@ -8,9 +8,12 @@ set -euo pipefail
 host=${1:?"использование: deploy/deploy-server.sh user@server"}
 cd "$(dirname "$0")/.."
 
-# Telegram (getUpdates) и WhatsApp (одна сессия) не терпят две запущенные копии.
-if pgrep -f "bin/ziz" >/dev/null 2>&1; then
-  echo "⚠️  На этом Mac запущен ziz — останови его (Ctrl+C), иначе он будет конфликтовать с сервером." >&2
+# Telegram (getUpdates) и WhatsApp (одна сессия) не терпят две запущенные
+# копии serve. Relay iMessage — отдельный клиент Messages и безопасно может
+# работать под другим пользователем macOS во время деплоя.
+serve_pids=$(pgrep -u "$(id -u)" -f '(/|^)bin/ziz(-wa)?( serve)?$' || true)
+if [[ -n $serve_pids ]]; then
+  echo "⚠️  У текущего пользователя запущен ziz serve (PID: $serve_pids) — останови его (Ctrl+C), иначе он будет конфликтовать с сервером." >&2
   exit 1
 fi
 
