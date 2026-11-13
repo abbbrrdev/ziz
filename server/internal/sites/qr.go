@@ -1,17 +1,22 @@
 package sites
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 )
 
-// qrSVG encodes a short site URL as a standards-compliant QR Code version 5,
-// level L (up to 106 UTF-8 bytes). A site URL is intentionally short enough
-// for that fixed, easily auditable stdlib-only encoder.
-func qrSVG(text string) (string, error) {
+// qrModules is the one shared encoder behind both renderings below: a
+// standards-compliant QR Code version 5, level L (up to 106 UTF-8 bytes). A
+// site URL is intentionally short enough for this fixed, easily auditable
+// stdlib-only encoder.
+func qrModules(text string) ([][]bool, error) {
 	if len(text) == 0 || len(text) > 106 {
-		return "", errors.New("site URL is too long for QR")
+		return nil, errors.New("site URL is too long for QR")
 	}
 	data := qrData([]byte(text))
 	code := append(data, qrRemainder(data, 26)...)
@@ -21,7 +26,54 @@ func qrSVG(text string) (string, error) {
 	drawQRCodewords(modules, function, code)
 	applyQRMask0(modules, function)
 	drawQRFormat(modules, function)
+	return modules, nil
+}
+
+func qrSVG(text string) (string, error) {
+	modules, err := qrModules(text)
+	if err != nil {
+		return "", err
+	}
 	return qrToSVG(modules), nil
+}
+
+// QRPNG renders the same QR code as a raster PNG, for messengers that only
+// deliver photos, not inline SVG (задача 23 review item 11 — the QR must
+// reach the person as a picture, never as a pasted link).
+func QRPNG(text string) ([]byte, error) {
+	modules, err := qrModules(text)
+	if err != nil {
+		return nil, err
+	}
+	return qrToPNG(modules), nil
+}
+
+func qrToPNG(m [][]bool) []byte {
+	const (
+		border = 4 // matches the SVG viewBox's quiet zone
+		scale  = 8 // px per module; a 37-module code prints at 360px wide
+	)
+	side := (len(m) + border*2) * scale
+	img := image.NewGray(image.Rect(0, 0, side, side))
+	for i := range img.Pix {
+		img.Pix[i] = 0xff
+	}
+	for y := range m {
+		for x, dark := range m[y] {
+			if !dark {
+				continue
+			}
+			px, py := (x+border)*scale, (y+border)*scale
+			for dy := 0; dy < scale; dy++ {
+				for dx := 0; dx < scale; dx++ {
+					img.SetGray(px+dx, py+dy, color.Gray{Y: 0})
+				}
+			}
+		}
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img) // image.Gray is always encodable; error is unreachable.
+	return buf.Bytes()
 }
 
 func qrData(text []byte) []byte {

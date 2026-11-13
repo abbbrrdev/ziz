@@ -103,12 +103,14 @@ func (h *Handler) ServePhoto(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	b, ok := h.service.Photo(r.PathValue("slug"), r.PathValue("photoID"))
+	photoID := strings.TrimSuffix(r.PathValue("photoID"), ".jpg")
+	b, ok := h.service.Photo(r.PathValue("slug"), photoID)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)

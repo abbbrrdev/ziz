@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/sites"
@@ -43,6 +44,23 @@ func TestSiteCreateUsesServerGeneratedLink(t *testing.T) {
 	for _, def := range defs {
 		if def.Name == "site_create" || def.Name == "site_rsvp_list" {
 			t.Fatalf("private site tool exposed in group: %s", def.Name)
+		}
+	}
+}
+
+// Review item 6: without SetSitesActions (i.e. ZIZ_SITES not "on" in app),
+// the site tools must not exist at all, not just fail at run-time — a model
+// must never even see them offered.
+func TestSiteToolsAbsentWithoutSitesActions(t *testing.T) {
+	a, _ := newTestAgent(t, nil)
+	for _, name := range []string{"site_create", "site_update", "site_list", "site_preview_styles", "site_rsvp_list", "site_hide"} {
+		if _, ok := a.toolIndex[name]; ok {
+			t.Fatalf("tool %s present without SetSitesActions", name)
+		}
+	}
+	for _, def := range a.toolDefs {
+		if strings.HasPrefix(def.Name, "site_") {
+			t.Fatalf("tool def %s offered to the model without SetSitesActions", def.Name)
 		}
 	}
 }

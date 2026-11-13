@@ -25,7 +25,14 @@ const (
 	maxSitePhotos     = 15
 )
 
-var photoToken = regexp.MustCompile(`\bphoto_[A-Za-z0-9_-]{8,64}\b`)
+// The trailing boundary is deliberately omitted: Go's \b is defined against
+// \w ([0-9A-Za-z_]), so a generated id ending in "-" (valid in this charset,
+// common in base64 URL-safe output) would make a trailing \b fail to match
+// and silently truncate the captured id by one character. The character
+// class itself already stops the match at the first non-id character, which
+// is all that's needed since a real id is always embedded delimited
+// ("[Фото для мини-сайта: photo_xxx]" — never glued to more id characters).
+var photoToken = regexp.MustCompile(`\bphoto_[A-Za-z0-9_-]{8,64}`)
 
 type pendingPhoto struct {
 	owner   string

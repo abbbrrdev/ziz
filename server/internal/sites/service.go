@@ -35,9 +35,30 @@ type Service struct {
 	publicURL string
 	perUser   int
 	qrEnabled bool
+	qrNotify  QRNotify
 	now       func() time.Time
 	photosMu  sync.Mutex
 	photos    map[string]pendingPhoto
+}
+
+// QRNotify delivers a freshly created site's QR as a ready-made PNG. app
+// wires this to the one channel that can actually send a photo today
+// (Telegram); it is a no-op (nil) otherwise, same shape as http.Notify.
+type QRNotify func(ctx context.Context, owner string, png []byte)
+
+func (s *Service) SetQRNotify(fn QRNotify) { s.qrNotify = fn }
+
+// QRPhoto renders slug's QR as PNG bytes, or ok=false if QR is disabled for
+// this deployment (public URL too long — see NewService).
+func (s *Service) QRPhoto(slug string) (png []byte, ok bool) {
+	if !s.qrEnabled {
+		return nil, false
+	}
+	b, err := QRPNG(s.URL(slug))
+	if err != nil {
+		return nil, false
+	}
+	return b, true
 }
 
 func NewService(store *Store, filler *Filler, publicURL string) *Service {
@@ -57,13 +78,15 @@ func (s *Service) SetPerUserLimit(limit int) {
 	}
 }
 
+// Result.URL and QRURL are already the full, absolute links the server
+// generates — the same pattern as the Google OAuth start link. A model must
+// never be asked to build or retype a URL itself.
 type Result struct {
 	Site     Site     `json:"site"`
-	Path     string   `json:"path"`
-	LinkText string   `json:"link_text"`
+	URL      string   `json:"url"`
+	QRURL    string   `json:"qr_url,omitempty"`
 	Missing  []string `json:"missing,omitempty"`
 	Rejected []string `json:"rejected,omitempty"`
-	QR       bool     `json:"qr_available,omitempty"`
 }
 
 func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result, error) {
@@ -86,6 +109,11 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 		v, err = s.store.Update(owner, v.Slug, c)
 		if err != nil {
 			return Result{}, err
+		}
+	}
+	if s.qrNotify != nil {
+		if png, ok := s.QRPhoto(v.Slug); ok {
+			s.qrNotify(ctx, owner, png)
 		}
 	}
 	return s.result(v, missing, rejected), nil
@@ -165,7 +193,11 @@ func (s *Service) Photo(slug, photoID string) ([]byte, bool) {
 func (s *Service) QREnabled() bool { return s.qrEnabled }
 
 func (s *Service) result(v Site, missing, rejected []string) Result {
-	return Result{Site: v, Path: "/i/" + v.Slug, LinkText: "Открыть сайт", Missing: missing, Rejected: rejected, QR: s.qrEnabled}
+	r := Result{Site: v, URL: s.URL(v.Slug), Missing: missing, Rejected: rejected}
+	if s.qrEnabled {
+		r.QRURL = s.URL(v.Slug) + "/qr.svg"
+	}
+	return r
 }
 
 func (s *Service) URL(slug string) string {
