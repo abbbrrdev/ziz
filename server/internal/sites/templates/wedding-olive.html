@@ -1,0 +1,29 @@
+{{define "page-wedding-olive"}}{{template "head" .}}
+<body>
+<svg width="0" height="0" class="sr" aria-hidden="true"><defs>
+<symbol id="ol-leaf" viewBox="0 -8 16 11"><path d="M0 0C4-7 12-7 16-1 12 3 4 2 0 0Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="ol-branch" viewBox="0 0 220 56"><path d="M4 38c44-10 92-24 142-22s56 6 70 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><use href="#ol-leaf" width="16" height="11" transform="translate(32 33) rotate(-105)"/><use href="#ol-leaf" width="16" height="11" transform="translate(58 26) rotate(-75)"/><use href="#ol-leaf" width="16" height="11" transform="translate(92 21) rotate(-100)"/><use href="#ol-leaf" width="16" height="11" transform="translate(128 19) rotate(-72)"/><use href="#ol-leaf" width="16" height="11" transform="translate(162 21) rotate(-100)"/><use href="#ol-leaf" width="16" height="11" transform="translate(192 26) rotate(-75)"/></symbol>
+</defs></svg>
+<main class="ol">
+<header class="hero">
+<svg class="orn top" aria-hidden="true"><use href="#ol-branch"/></svg>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}<span>{{.Names.First}}</span><i aria-hidden="true">&amp;</i><span>{{.Names.Second}}</span>{{else}}{{.Names.First}}{{end}}</h1>
+{{if .C.Date}}<p class="date">{{.C.Date}}{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+{{if .Hero}}<figure class="frame"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2>{{nl2p .C.Story}}</section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{template "program-icons" .}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{template "gallery" .}}
+{{template "rsvp" .}}
+<footer class="closing"><svg class="orn bottom" aria-hidden="true"><use href="#ol-branch"/></svg><p class="wait">{{.UI.Waiting}}</p><p class="sign">{{.UI.WithLove}} {{.C.Title}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

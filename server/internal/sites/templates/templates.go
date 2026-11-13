@@ -91,6 +91,14 @@ var styles = map[Kind][]styleDef{
 		{"editorial", []string{"rouge", "noir"}},
 		{"scrapbook", []string{"sepia", "olive"}},
 		{"sketch", []string{"cherry", "ink"}},
+		{"noir", []string{"rose", "onyx"}},
+		{"harlequin", []string{"scarlet", "cream"}},
+		{"powder", []string{"sky", "pearl"}},
+		{"olive", []string{"grove", "sage"}},
+		{"sweetheart", []string{"red", "blush"}},
+		{"film", []string{"mono", "warm"}},
+		{"gala", []string{"velvet", "champagne"}},
+		{"voyage", []string{"boarding", "sea"}},
 	},
 }
 

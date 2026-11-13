@@ -1,0 +1,26 @@
+{{define "page-wedding-sweetheart"}}{{template "head" .}}
+<body>
+<main class="sh">
+<header class="hero">
+<svg class="orn dots" aria-hidden="true" viewBox="0 0 220 20"><g fill="currentColor"><circle cx="10" cy="10" r="3"/><circle cx="40" cy="6" r="2.2"/><circle cx="70" cy="13" r="2.6"/><circle cx="100" cy="5" r="2"/><circle cx="130" cy="12" r="2.8"/><circle cx="160" cy="7" r="2.2"/><circle cx="190" cy="11" r="2.6"/><circle cx="212" cy="5" r="2"/></g></svg>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}<span>{{.Names.First}}</span><span class="h-i" aria-hidden="true">{{icon "heart"}}</span><span>{{.Names.Second}}</span>{{else}}{{.Names.First}}{{end}}</h1>
+{{if .C.Date}}<p class="date">{{.C.Date}}{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+{{if .Hero}}<figure class="heart-frame"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2>{{nl2p .C.Story}}</section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{template "program-icons" .}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{if .MorePhotos}}<section class="gallery collage" aria-label="{{.UI.Gallery}}"><h2>{{.UI.Gallery}}</h2>
+<div class="pile">{{range .MorePhotos}}<figure class="poly"><img src="{{.URL}}" alt="{{.Alt}}" loading="lazy" decoding="async"></figure>{{end}}</div></section>{{end}}
+{{template "rsvp" .}}
+<footer class="closing">{{icon "heart"}}<p class="wait">{{.UI.Waiting}}</p><p class="sign">{{.UI.WithLove}} {{.C.Title}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

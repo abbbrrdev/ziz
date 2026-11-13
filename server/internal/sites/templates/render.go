@@ -75,10 +75,18 @@ var (
 
 // styleFonts / styleCSS describe the non-classic designs, keyed "kind/style".
 var styleFonts = map[string][]fontFace{
-	"wedding/bordeaux":  {fBadScript, fCormorant},
-	"wedding/editorial": {fPlayfair, fPlayfairItalic, fBadScript},
-	"wedding/scrapbook": {fPlexMono, fBadScript, fCormorant},
-	"wedding/sketch":    {fCaveat, fAlice},
+	"wedding/bordeaux":   {fBadScript, fCormorant},
+	"wedding/editorial":  {fPlayfair, fPlayfairItalic, fBadScript},
+	"wedding/scrapbook":  {fPlexMono, fBadScript, fCormorant},
+	"wedding/sketch":     {fCaveat, fAlice},
+	"wedding/noir":       {fPlayfair, fPlayfairItalic},
+	"wedding/harlequin":  {fYeseva, fCormorant},
+	"wedding/powder":     {fCormorantItalic, fAlice},
+	"wedding/olive":      {fYsabeau, fGolos},
+	"wedding/sweetheart": {fNunito, fRubik},
+	"wedding/film":       {fOswald, fGolos},
+	"wedding/gala":       {fForum, fCormorant},
+	"wedding/voyage":     {fOswald, fPlexMono},
 }
 
 var fontsByKind = map[Kind][]fontFace{

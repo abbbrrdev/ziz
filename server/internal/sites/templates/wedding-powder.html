@@ -1,0 +1,30 @@
+{{define "page-wedding-powder"}}{{template "head" .}}
+<body>
+<svg width="0" height="0" class="sr" aria-hidden="true"><defs>
+<symbol id="pw-swan" viewBox="0 0 70 60"><ellipse cx="32" cy="46" rx="24" ry="12" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M26 44c-8-7-8-19 1-27 6-5 15-4 19 1 3 4 1 8-3 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M46 18l7-2-4 6z" fill="currentColor"/><circle cx="41" cy="16" r="1.3" fill="currentColor"/></symbol>
+<symbol id="pw-bow" viewBox="0 0 80 48"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M40 24c-6-10-18-16-28-12-8 3-8 15 2 16 9 1 20-1 26-4zM40 24c6-10 18-16 28-12 8 3 8 15-2 16-9 1-20-1-26-4z"/><circle cx="40" cy="24" r="4"/><path d="M36 27l-6 16M44 27l6 16"/></g></symbol>
+</defs></svg>
+<main class="pw">
+<header class="hero">
+<svg class="orn bow" aria-hidden="true"><use href="#pw-bow"/></svg>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}<span>{{.Names.First}}</span><i aria-hidden="true">&amp;</i><span>{{.Names.Second}}</span>{{else}}{{.Names.First}}{{end}}</h1>
+{{if .C.Date}}<p class="date">{{.C.Date}}{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+{{if .Hero}}<figure class="frame"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+<svg class="orn swans" aria-hidden="true"><use href="#pw-swan"/></svg>
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2>{{nl2p .C.Story}}</section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{template "program-icons" .}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{template "gallery" .}}
+{{template "rsvp" .}}
+<footer class="closing"><svg class="orn bow small" aria-hidden="true"><use href="#pw-bow"/></svg><p class="wait">{{.UI.Waiting}}</p><p class="sign">{{.UI.WithLove}} {{.C.Title}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

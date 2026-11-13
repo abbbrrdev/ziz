@@ -1,0 +1,28 @@
+{{define "page-wedding-gala"}}{{template "head" .}}
+<body>
+<main class="ga">
+<header class="hero">
+<div class="curtain" aria-hidden="true"></div>
+<div class="stage">
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}<span>{{.Names.First}}</span><i aria-hidden="true">&amp;</i><span>{{.Names.Second}}</span>{{else}}{{.Names.First}}{{end}}</h1>
+{{if .DP}}<p class="bigdate"><span>{{.DP.Day}}</span><i></i><span>{{.DP.Month}}</span><i></i><span>{{.DP.Year}}</span></p>{{else if .C.Date}}<p class="bigdate"><span>{{.C.Date}}</span></p>{{end}}
+{{if .C.Time}}<p class="time">{{.C.Time}}</p>{{end}}
+{{if .Hero}}<figure class="frame"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+</div>
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2>{{nl2p .C.Story}}</section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{template "program-icons" .}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{template "gallery" .}}
+{{template "rsvp" .}}
+<footer class="closing"><p class="wait">{{.UI.Waiting}}</p><p class="sign">{{.UI.WithLove}} {{.C.Title}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}
