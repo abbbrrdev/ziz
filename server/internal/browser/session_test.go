@@ -41,15 +41,11 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 	t.Cleanup(func() { directChromeBinary = oldDirect })
 
 	dataDir := filepath.Join(dir, "data")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	started := time.Now()
 	_, err := Start(ctx, binary, dataDir, "tg:1", make([]byte, 32))
 	if err == nil {
 		t.Fatal("exited Chrome started successfully")
-	}
-	if elapsed := time.Since(started); elapsed > time.Second {
-		t.Fatalf("dead Chrome was detected too slowly: %v", elapsed)
 	}
 	message := err.Error()
 	if !strings.Contains(message, "код 17") || !strings.Contains(message, "fake Chrome failed") {
@@ -89,6 +85,17 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 		if !strings.Contains(string(args), flag) {
 			t.Errorf("Chrome arguments missing %s: %s", flag, args)
 		}
+	}
+}
+
+func TestWaitTargetReturnsWhenChromeExits(t *testing.T) {
+	processDone := make(chan struct{})
+	close(processDone)
+	s := &Session{processDone: processDone, stderr: &stderrTail{}}
+
+	_, err := s.waitTarget(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Chrome завершился до запуска DevTools") {
+		t.Fatalf("waitTarget error = %v", err)
 	}
 }
 

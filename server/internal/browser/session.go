@@ -293,6 +293,14 @@ func (s *Session) processExitError() error {
 }
 
 func (s *Session) waitTarget(ctx context.Context) (string, error) {
+	select {
+	case <-s.processDone:
+		return "", s.processExitError()
+	default:
+	}
+	if s.cmd == nil {
+		return "", errors.New("browser: Chrome process not started")
+	}
 	base := "http://127.0.0.1"
 	portFile := filepath.Join(filepath.Dir(s.cmd.Args[0]), "DevToolsActivePort")
 	// Chromium writes the port inside user-data-dir; the path is its last argument.
