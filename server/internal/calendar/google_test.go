@@ -54,6 +54,30 @@ func TestGoogleList(t *testing.T) {
 	}
 }
 
+func TestGoogleListBirthdays(t *testing.T) {
+	loc := almaty(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /calendars/primary/events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Query().Get("eventTypes") != "birthday" {
+			t.Fatalf("birthday request = auth:%q query:%v", r.Header.Get("Authorization"), r.URL.Query())
+		}
+		json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+			{"summary": "День рождения: Дана", "eventType": "birthday", "start": map[string]string{"date": "2027-03-14"}},
+			{"summary": "Birthday: Alex", "eventType": "birthday", "start": map[string]string{"date": "2027-04-01"}},
+			{"summary": "День рождения: Дана", "eventType": "birthday", "start": map[string]string{"date": "2027-03-14"}},
+			{"summary": "Ужин", "eventType": "default", "start": map[string]string{"date": "2027-03-15"}},
+		}})
+	})
+	c := testClient(t, mux)
+	got, err := c.ListBirthdays(context.Background(), "tok", time.Date(2027, 3, 1, 10, 0, 0, 0, loc), loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != (Birthday{Name: "Дана", Birthday: "03-14"}) || got[1] != (Birthday{Name: "Alex", Birthday: "04-01"}) {
+		t.Fatalf("birthdays = %+v", got)
+	}
+}
+
 func TestGoogleFreeBusy(t *testing.T) {
 	loc := almaty(t)
 	mux := http.NewServeMux()

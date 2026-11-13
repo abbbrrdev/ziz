@@ -83,6 +83,48 @@ func TestServiceProviderPicksGoogleOnceConnected(t *testing.T) {
 	}
 }
 
+func TestServiceImportsBirthdaysFromConnectedGoogle(t *testing.T) {
+	oauth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600,
+			"scope": google.ScopeCalendarEvents,
+		})
+	}))
+	defer oauth.Close()
+	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"}, testServiceKey(), testURLFunc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gsvc.TokenEndpoint = oauth.URL
+	svc, err := NewService(t.TempDir(), time.UTC, gsvc, testURLFunc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := svc.ConnectGoogle("tg:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(raw)
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /calendars/primary/events", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+			{"summary": "Birthday: Dana", "eventType": "birthday", "start": map[string]string{"date": "2026-03-14"}},
+		}})
+	})
+	svc.GoogleClient = testClient(t, mux)
+	svc.now = func() time.Time { return time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC) }
+	got, err := svc.ImportBirthdays(context.Background(), "tg:1")
+	if err != nil || len(got) != 1 || got[0] != (Birthday{Name: "Dana", Birthday: "03-14"}) {
+		t.Fatalf("import = %+v, %v", got, err)
+	}
+}
+
 func TestServiceICSURLAndResolveToken(t *testing.T) {
 	svc, err := NewService(t.TempDir(), time.UTC, nil, testURLFunc)
 	if err != nil {

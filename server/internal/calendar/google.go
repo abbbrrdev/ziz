@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,7 @@ func NewGoogleClient() *GoogleClient {
 
 type gEventTime struct {
 	DateTime string `json:"dateTime"`
+	Date     string `json:"date,omitempty"`
 	TimeZone string `json:"timeZone,omitempty"`
 }
 
@@ -88,6 +90,55 @@ func (c *GoogleClient) List(ctx context.Context, token string, from, to time.Tim
 			continue // skip events we can't parse (e.g. all-day) rather than fail the whole list
 		}
 		out = append(out, e)
+	}
+	return out, nil
+}
+
+// ListBirthdays fetches the all-day birthday events Google exposes on the
+// connected calendar. It intentionally requests only eventType=birthday and
+// maps each result to a name and MM-DD — no contact ids or descriptions are
+// retained by Ziz.
+func (c *GoogleClient) ListBirthdays(ctx context.Context, token string, now time.Time, loc *time.Location) ([]Birthday, error) {
+	from := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+	to := from.AddDate(1, 0, 1)
+	q := url.Values{
+		"timeMin":      {from.Format(time.RFC3339)},
+		"timeMax":      {to.Format(time.RFC3339)},
+		"singleEvents": {"true"},
+		"orderBy":      {"startTime"},
+		"eventTypes":   {"birthday"},
+	}
+	var raw struct {
+		Items []struct {
+			Summary   string     `json:"summary"`
+			EventType string     `json:"eventType"`
+			Start     gEventTime `json:"start"`
+		} `json:"items"`
+	}
+	if err := c.get(ctx, token, c.BaseURL+"/calendars/primary/events?"+q.Encode(), &raw); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []Birthday
+	for _, event := range raw.Items {
+		if event.EventType != "" && event.EventType != "birthday" {
+			continue
+		}
+		date, err := time.Parse(time.DateOnly, event.Start.Date)
+		if err != nil {
+			continue
+		}
+		name := birthdayName(event.Summary)
+		if name == "" {
+			continue
+		}
+		birthday := date.Format("01-02")
+		key := strings.ToLower(name) + "\x00" + birthday
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, Birthday{Name: name, Birthday: birthday})
 	}
 	return out, nil
 }

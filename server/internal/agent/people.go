@@ -28,6 +28,14 @@ func peopleTools() []tool {
 	return []tool{
 		{
 			def: claude.Tool{
+				Name:        "import_google_birthdays",
+				Description: "Один раз импортировать дни рождения контактов из уже подключённого Google Calendar. Вызывай только когда человек явно попросил и подтвердил согласие; сам никогда не предлагай и не запускай импорт. После успешного импорта больше не запускай его повторно.",
+				InputSchema: schema(`{"type":"object","required":["consent"],"properties":{"consent":{"type":"boolean","description":"true только после явного согласия человека на разовый импорт"}}}`),
+			},
+			run: runImportGoogleBirthdays,
+		},
+		{
+			def: claude.Tool{
 				Name: "remember_birthday",
 				Description: "Запомнить день рождения близкого человека и его вкусы. birthday принимает MM-DD, «14.03» или «14 марта»; год необязателен. " +
 					"В личке сохраняй только близких собеседника. В группе это можно ТОЛЬКО когда автор сам говорит «мой день рождения»: name должен совпасть с именем автора.",
@@ -74,6 +82,43 @@ func peopleTools() []tool {
 			run: runOrderFlowers,
 		},
 	}
+}
+
+func runImportGoogleBirthdays(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	if a.people == nil {
+		return nil, errNoPeople
+	}
+	if tc.group != nil {
+		return nil, errors.New("импорт календаря доступен только в личном чате")
+	}
+	var p struct{ Consent bool }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if !p.Consent {
+		return nil, errors.New("нужно явное согласие человека на разовый импорт дней рождения")
+	}
+	if a.people.GoogleImported(tc.handle) {
+		return nil, errors.New("дни рождения из Google Calendar уже импортированы один раз")
+	}
+	if a.calendar == nil {
+		return nil, errors.New("Google Calendar не настроен на сервере")
+	}
+	birthdays, err := a.calendar.ImportBirthdays(ctx, tc.handle)
+	if err != nil {
+		return nil, err
+	}
+	imported := 0
+	for _, birthday := range birthdays {
+		if _, err := a.people.Upsert(people.Person{Owner: tc.handle, Name: birthday.Name, Birthday: birthday.Birthday, Source: "google"}); err != nil {
+			return nil, err
+		}
+		imported++
+	}
+	if err := a.people.MarkGoogleImported(tc.handle, tc.now); err != nil {
+		return nil, err
+	}
+	return map[string]any{"imported": imported, "source": "Google Calendar", "note": "разовый импорт завершён; не запускай его автоматически или повторно"}, nil
 }
 
 func runRememberBirthday(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
