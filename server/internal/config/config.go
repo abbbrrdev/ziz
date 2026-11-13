@@ -154,7 +154,8 @@ type Config struct {
 	Birthdays bool // ZIZ_BIRTHDAYS=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
-	Sites bool // ZIZ_SITES=on
+	Sites        bool // ZIZ_SITES=on
+	SitesPerUser int  // ZIZ_SITES_PER_USER, active sites per owner
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -321,6 +322,9 @@ func Load(envFile string) (*Config, error) {
 		c.Sites = true
 	default:
 		return nil, errors.New("ZIZ_SITES must be on or off")
+	}
+	if c.SitesPerUser, err = strconv.Atoi(get("ZIZ_SITES_PER_USER", "3")); err != nil || c.SitesPerUser < 1 {
+		return nil, errors.New("ZIZ_SITES_PER_USER must be a positive integer")
 	}
 	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 

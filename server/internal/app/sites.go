@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/rauan/ziz/internal/sites"
 )
@@ -20,6 +21,24 @@ func (a *app) registerSitesRoutes(r router) {
 	a.web.Handle("GET /i/{slug}", h.ServeHTTP)
 	a.web.Handle("POST /i/{slug}", h.ServeHTTP)
 	a.web.Handle("GET /i/{slug}/qr.svg", h.ServeQR)
+	a.web.Handle("GET /i/{slug}/p/{photoID}.jpg", h.ServePhoto)
+}
+
+// notifySitesRecovered runs only after a channel router exists. The corrupt
+// file was already renamed by sites.Open; this is the single operator heads-up.
+func (a *app) notifySitesRecovered(ctx context.Context, r router) {
+	if !a.sitesRecovered {
+		return
+	}
+	a.sitesRecovered = false
+	for handle := range a.cfg.Operators {
+		_ = r.Send(ctx, handle, "Файл сайтов повреждён: сохранил его как sites.json.corrupt-<время> и запустил пустое хранилище мини-сайтов.")
+	}
+}
+
+func looksLikeSitePhoto(caption string) bool {
+	caption = strings.ToLower(caption)
+	return strings.Contains(caption, "сайт") || strings.Contains(caption, "приглашен") || strings.Contains(caption, "галере")
 }
 
 // keep net/http in this file's imports documented by the handler signature

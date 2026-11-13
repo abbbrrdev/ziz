@@ -22,14 +22,25 @@ type SitesActions interface {
 	RSVPs(string, string) ([]sites.RSVP, error)
 }
 
-func (a *Agent) SetSitesActions(actions SitesActions) { a.sites = actions }
+func (a *Agent) SetSitesActions(actions SitesActions) {
+	a.sites = actions
+	// Keep site capabilities completely absent unless app enabled ZIZ_SITES.
+	// Tool definitions are sent to the model, so a nil implementation alone is
+	// not an adequate feature flag.
+	if _, exists := a.toolIndex["site_create"]; !exists {
+		for _, tool := range siteTools() {
+			a.toolIndex[tool.def.Name] = tool
+			a.toolDefs = append(a.toolDefs, tool.def)
+		}
+	}
+}
 
 var errNoSites = errors.New("мини-сайты выключены (нужен ZIZ_SITES=on)")
 
 func siteTools() []tool {
 	return []tool{
 		{
-			def: claude.Tool{Name: "site_create", Description: "Создать мини-сайт: приглашение, визитку или меню. kind: wedding, toi, birthday, kids, event, business-card, menu. text — все факты, которые человек уже сообщил, без догадок. После результата отправь только url, который вернул инструмент: не придумывай и не перепечатывай длинную ссылку. Если missing не пустой, коротко спроси только эти данные.", InputSchema: schema(`{"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)},
+			def: claude.Tool{Name: "site_create", Description: "Создать мини-сайт: приглашение, визитку или меню. kind: wedding, toi, birthday, kids, event, business-card, menu. text — все факты, которые человек уже сообщил, без догадок. В результате path и link_text: используй их в обычном ответе, сервер сам подставит публичную ссылку. Если missing не пустой, коротко спроси только эти данные; если rejected не пустой, попроси человека сообщить эти факты явно. QR не предлагай ссылкой.", InputSchema: schema(`{"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				var p struct{ Kind, Text string }
 				if err := json.Unmarshal(in, &p); err != nil {
@@ -42,7 +53,7 @@ func siteTools() []tool {
 			},
 		},
 		{
-			def: claude.Tool{Name: "site_update", Description: "Частично изменить свой мини-сайт по slug: цвет, стиль, текст, программа, RSVP и т.п. change — дословная просьба человека. URL бери только из результата инструмента.", InputSchema: schema(`{"type":"object","required":["slug","change"],"properties":{"slug":{"type":"string"},"change":{"type":"string"}}}`)},
+			def: claude.Tool{Name: "site_update", Description: "Частично изменить свой мини-сайт по slug: цвет, стиль, текст, программа, RSVP и т.п. change — дословная просьба человека. path и link_text из результата используй в обычном ответе; сервер подставит публичную ссылку. Если rejected не пустой, спроси явно эти факты.", InputSchema: schema(`{"type":"object","required":["slug","change"],"properties":{"slug":{"type":"string"},"change":{"type":"string"}}}`)},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				var p struct{ Slug, Change string }
 				if err := json.Unmarshal(in, &p); err != nil {

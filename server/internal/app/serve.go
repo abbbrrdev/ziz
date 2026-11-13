@@ -33,6 +33,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 
 	var r router
+	r.publicURL = a.cfg.PublicURL
 	if r.plugins, err = enabledPlugins(a.cfg, plugins); err != nil {
 		return err
 	}
@@ -52,6 +53,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 			return err
 		}
 	}
+	a.notifySitesRecovered(ctx, r)
 
 	var wg sync.WaitGroup
 	defer wg.Wait()

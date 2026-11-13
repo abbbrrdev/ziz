@@ -196,14 +196,26 @@ func cleanNotes(in []templates.Note) []templates.Note {
 func cleanPhotos(in []templates.Photo) []templates.Photo {
 	out := make([]templates.Photo, 0, min(len(in), 15))
 	for _, v := range in {
-		if httpsURL(v.URL) {
-			out = append(out, templates.Photo{URL: strings.TrimSpace(v.URL), Alt: clip(v.Alt, 160)})
+		v.URL = strings.TrimSpace(v.URL)
+		// A photo is an opaque id generated after Ziz decoded a chat upload.
+		// URLs (including data: and https:) can never become page images.
+		if isPhotoID(v.URL) && !hasPhoto(out, v.URL) {
+			out = append(out, templates.Photo{URL: v.URL, Alt: clip(v.Alt, 160)})
 		}
 		if len(out) == 15 {
 			break
 		}
 	}
 	return out
+}
+
+func hasPhoto(in []templates.Photo, id string) bool {
+	for _, photo := range in {
+		if photo.URL == id {
+			return true
+		}
+	}
+	return false
 }
 
 func cleanURLs(in []string, maximum int) []string {

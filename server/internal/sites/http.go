@@ -2,9 +2,9 @@ package sites
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,10 +15,8 @@ import (
 	"github.com/rauan/ziz/internal/sites/templates"
 )
 
-const siteCSP = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
+const siteCSP = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
-// Notify is deliberately a fixed-text callback. RSVP text never enters a
-// model prompt or public page, and the caller must not log personal details.
 type Notify func(context.Context, string, string)
 
 type Handler struct {
@@ -26,20 +24,27 @@ type Handler struct {
 	notify  Notify
 	now     func() time.Time
 	mu      sync.Mutex
-	hits    map[string]rateHit
+	hits    map[string]rateBucket
+	notices map[string]noticeWindow
 }
 
-type rateHit struct {
-	start time.Time
-	count int
+type rateBucket struct {
+	tokens float64
+	last   time.Time
+}
+type noticeWindow struct {
+	start        time.Time
+	first, extra int
+	timer        *time.Timer
 }
 
 func NewHandler(service *Service, notify Notify) *Handler {
-	return &Handler{service: service, notify: notify, now: time.Now, hits: map[string]rateHit{}}
+	return &Handler{service: service, notify: notify, now: time.Now, hits: map[string]rateBucket{}, notices: map[string]noticeWindow{}}
 }
 
 // ServeHTTP handles both GET /i/{slug} and the same-path RSVP form POST.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	siteHeaders(w)
 	slug := r.PathValue("slug")
 	if slug == "" || strings.Contains(slug, "/") {
 		http.NotFound(w, r)
@@ -52,8 +57,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		h.render(w, site.Content)
+		h.render(w, siteContentForRender(site))
 	case http.MethodPost:
+		// A non-RSVP page is indistinguishable from an unknown slug to scanners.
+		if !site.Content.RSVP {
+			http.NotFound(w, r)
+			return
+		}
 		h.submit(w, r, site)
 	default:
 		w.Header().Set("Allow", "GET, POST")
@@ -61,17 +71,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ServeQR returns a printable QR SVG for the same opaque public URL. It is
-// deliberately a separate endpoint so the self-contained invitation HTML
-// stays independent of server-generated assets.
 func (h *Handler) ServeQR(w http.ResponseWriter, r *http.Request) {
+	siteHeaders(w)
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	slug := r.PathValue("slug")
-	if _, ok := h.service.Public(slug); !ok {
+	if _, ok := h.service.Public(slug); !ok || !h.service.QREnabled() {
 		http.NotFound(w, r)
 		return
 	}
@@ -81,13 +89,33 @@ func (h *Handler) ServeQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(svg))
 }
 
+// ServePhoto only serves a JPEG decoded from an owner chat upload and linked
+// to this public site. A hidden site has no media surface either.
+func (h *Handler) ServePhoto(w http.ResponseWriter, r *http.Request) {
+	siteHeaders(w)
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	b, ok := h.service.Photo(r.PathValue("slug"), r.PathValue("photoID"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+}
+
 func (h *Handler) render(w http.ResponseWriter, content templates.SiteContent) {
-	html, err := templates.RenderString(content)
+	page, err := templates.RenderString(content)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -96,7 +124,7 @@ func (h *Handler) render(w http.ResponseWriter, content templates.SiteContent) {
 	w.Header().Set("Content-Security-Policy", siteCSP)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(html))
+	_, _ = w.Write([]byte(page))
 }
 
 func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
@@ -105,13 +133,12 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		return
 	}
 	if r.PostForm.Get("website") != "" {
-		// Bots should not learn whether a hit was recorded.
 		thankYou(w)
 		return
 	}
-	if !h.allow(clientIP(r), site.Slug) {
-		w.Header().Set("Retry-After", "60")
-		http.Error(w, "слишком много ответов", http.StatusTooManyRequests)
+	if !h.allow(site.Slug) {
+		w.Header().Set("Retry-After", "120")
+		h.statusPage(w, http.StatusTooManyRequests, "Попробуйте позже", "Слишком много ответов за этот час. Попробуйте чуть позже.")
 		return
 	}
 	name, answer, wish := strings.TrimSpace(r.PostForm.Get("name")), r.PostForm.Get("answer"), r.PostForm.Get("wish")
@@ -125,50 +152,93 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		http.NotFound(w, r)
 		return
 	}
+	if errors.Is(err, ErrRSVPFull) {
+		if full, send, markErr := h.service.MarkRSVPFullNotified(site.Slug); markErr == nil && send && h.notify != nil {
+			h.notify(r.Context(), full.Owner, "На сайте достигнут лимит: 500 RSVP. Новые ответы больше не принимаются.")
+		}
+		h.statusPage(w, http.StatusConflict, "Приём ответов закрыт", "Организаторы уже получили максимум ответов.")
+		return
+	}
 	if err != nil {
 		http.Error(w, "не удалось сохранить ответ", http.StatusInternalServerError)
 		return
 	}
-	if h.notify != nil {
-		h.notify(r.Context(), site.Owner, rsvpNotification(saved))
-	}
+	h.notifyRSVP(r.Context(), site, saved)
 	thankYou(w)
 }
 
-// allow permits five submissions per IP/site/minute. The slug is included so
-// a popular event cannot block a person from replying to another invitation.
-func (h *Handler) allow(ip, slug string) bool {
+// allow is per opaque slug, not per IP: Funnel presents every request as a
+// shared loopback address and forwarding headers are untrusted.
+func (h *Handler) allow(slug string) bool {
 	now := h.now()
-	key := ip + "\x00" + slug
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for k, hit := range h.hits {
-		if now.Sub(hit.start) >= time.Minute {
-			delete(h.hits, k)
+	for key, bucket := range h.hits {
+		if now.Sub(bucket.last) >= 2*time.Hour {
+			delete(h.hits, key)
 		}
 	}
-	hit := h.hits[key]
-	if hit.start.IsZero() || now.Sub(hit.start) >= time.Minute {
-		h.hits[key] = rateHit{start: now, count: 1}
+	bucket := h.hits[slug]
+	if bucket.last.IsZero() {
+		h.hits[slug] = rateBucket{tokens: 29, last: now}
 		return true
 	}
-	if hit.count >= 5 {
+	bucket.tokens = min(30, bucket.tokens+now.Sub(bucket.last).Hours()*30)
+	bucket.last = now
+	if bucket.tokens < 1 {
+		h.hits[slug] = bucket
 		return false
 	}
-	hit.count++
-	h.hits[key] = hit
+	bucket.tokens--
+	h.hits[slug] = bucket
 	return true
 }
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
+func (h *Handler) notifyRSVP(ctx context.Context, site Site, saved RSVP) {
+	if h.notify == nil {
+		return
 	}
-	if r.RemoteAddr != "" {
-		return r.RemoteAddr
+	now, sendNow := h.now(), false
+	h.mu.Lock()
+	window := h.notices[site.Slug]
+	if window.start.IsZero() || now.Sub(window.start) >= 10*time.Minute {
+		if window.timer != nil {
+			window.timer.Stop()
+		}
+		window = noticeWindow{start: now}
 	}
-	return "unknown"
+	if window.first < 5 {
+		window.first++
+		sendNow = true
+	} else {
+		window.extra++
+		if window.timer == nil {
+			delay := time.Until(window.start.Add(10 * time.Minute))
+			if delay < 0 {
+				delay = 0
+			}
+			window.timer = time.AfterFunc(delay, func() { h.flushRSVPNotice(site.Slug, site.Owner) })
+		}
+	}
+	h.notices[site.Slug] = window
+	h.mu.Unlock()
+	if sendNow {
+		h.notify(ctx, site.Owner, rsvpNotification(saved))
+	}
+}
+
+func (h *Handler) flushRSVPNotice(slug, owner string) {
+	h.mu.Lock()
+	window, ok := h.notices[slug]
+	if !ok || window.extra == 0 {
+		h.mu.Unlock()
+		return
+	}
+	extra := window.extra
+	delete(h.notices, slug)
+	h.mu.Unlock()
+	yes, maybe, no := h.service.RSVPCounts(slug)
+	h.notify(context.Background(), owner, fmt.Sprintf("Ещё %d ответов, итого: да %d / может %d / нет %d", extra, yes, maybe, no))
 }
 
 func rsvpNotification(v RSVP) string {
@@ -182,21 +252,29 @@ func rsvpNotification(v RSVP) string {
 	return b.String()
 }
 
-// Router.Send interprets Ziz's tiny Markdown dialect on every channel. RSVP
-// values are untrusted person input, so neutralize its delimiters before the
-// fixed notification reaches that renderer.
 func messageText(s string) string {
 	return strings.NewReplacer("[", "［", "]", "］", "(", "（", ")", "）", "*", "＊", "_", "＿", "`", "｀", "#", "＃").Replace(s)
 }
 
+func siteHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+}
+
+func (h *Handler) statusPage(w http.ResponseWriter, status int, title, text string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"ru\"><meta charset=\"utf-8\"><title>%s</title><body><h1>%s</h1><p>%s</p></body></html>", html.EscapeString(title), html.EscapeString(title), html.EscapeString(text))
+}
+
 func thankYou(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = fmt.Fprint(w, "<!doctype html><html lang=\"ru\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Спасибо</title><body style=\"font-family:system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.5rem;text-align:center\"><h1>Спасибо за ответ</h1><p>Организаторы получат его.</p></body></html>")
 }
 
-// EscapeRSVPText is kept for callers that render RSVP data in a future
-// owner-facing HTML view. Notifications are plain text today.
 func EscapeRSVPText(s string) string { return html.EscapeString(s) }

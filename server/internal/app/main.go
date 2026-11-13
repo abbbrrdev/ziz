@@ -145,6 +145,7 @@ type app struct {
 	rfqManager     *rfqManager
 	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
 	sites          *sites.Service   // nil unless ZIZ_SITES=on
+	sitesRecovered bool             // corrupt sites.json was isolated at startup
 	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
@@ -267,7 +268,9 @@ func setup() (*app, error) {
 			localModel = lc
 		}
 		siteService := sites.NewService(siteStore, sites.NewFiller(localModel, cloudLLM(cfg)), cfg.PublicURL)
+		siteService.SetPerUserLimit(cfg.SitesPerUser)
 		a.sites = siteService
+		a.sitesRecovered = siteStore.RecoveredCorrupt()
 		ag.SetSitesActions(siteService)
 	}
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {

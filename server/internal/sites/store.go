@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 var (
 	ErrNotFound = errors.New("site not found")
 	ErrOwner    = errors.New("site belongs to another person")
+	ErrRSVPFull = errors.New("site RSVP limit reached")
 )
 
 // Site is one private owner-controlled mini-site. Owner is the stable chat
@@ -34,6 +37,9 @@ type Site struct {
 	CreatedAt time.Time             `json:"created_at"`
 	UpdatedAt time.Time             `json:"updated_at"`
 	Published bool                  `json:"published"`
+	// RSVPCapNotified makes the "500 replies" owner notice durable: retries
+	// and restarts must not turn a full invitation into a notification storm.
+	RSVPCapNotified bool `json:"rsvp_cap_notified,omitempty"`
 }
 
 // RSVP is private attendee data. It is never included in a public render.
@@ -54,17 +60,21 @@ type disk struct {
 // Store writes data/sites.json atomically. No media bytes are kept here:
 // SiteContent only contains already-uploaded, safe HTTPS media URLs.
 type Store struct {
-	mu   sync.Mutex
-	path string
-	disk disk
-	now  func() time.Time
+	mu        sync.Mutex
+	path      string
+	mediaDir  string
+	disk      disk
+	now       func() time.Time
+	writeFile func(string, []byte, os.FileMode) error
+	rename    func(string, string) error
+	corrupt   bool
 }
 
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "sites.json"), disk: disk{RSVPs: map[string][]RSVP{}}, now: time.Now}
+	s := &Store{path: filepath.Join(dir, "sites.json"), mediaDir: filepath.Join(dir, "sites"), disk: disk{RSVPs: map[string][]RSVP{}}, now: time.Now, writeFile: os.WriteFile, rename: os.Rename}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -73,7 +83,23 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+		// A corrupt optional feature store must never prevent the assistant from
+		// starting. Keep the original bytes for recovery, after syncing them so
+		// a power loss cannot turn a recoverable incident into data loss.
+		slog.Default().Error("sites: corrupt store; starting empty", "path", s.path, "err", err)
+		if f, openErr := os.Open(s.path); openErr == nil {
+			if syncErr := f.Sync(); syncErr != nil {
+				slog.Default().Warn("sites: fsync corrupt store", "path", s.path, "err", syncErr)
+			}
+			_ = f.Close()
+		}
+		corrupt := s.path + ".corrupt-" + strconv.FormatInt(time.Now().Unix(), 10)
+		if renameErr := os.Rename(s.path, corrupt); renameErr != nil {
+			slog.Default().Error("sites: preserve corrupt store", "path", s.path, "err", renameErr)
+		} else {
+			s.corrupt = true
+		}
+		return s, nil
 	}
 	if s.disk.RSVPs == nil {
 		s.disk.RSVPs = map[string][]RSVP{}
@@ -107,10 +133,12 @@ func (s *Store) Create(owner string, content templates.SiteContent) (Site, error
 		}
 	}
 	v := Site{ID: id, Slug: slug, Owner: owner, Content: cloneContent(content), CreatedAt: now, UpdatedAt: now, Published: true}
-	s.disk.Sites = append(s.disk.Sites, v)
-	if err := s.saveLocked(); err != nil {
+	next := cloneDisk(s.disk)
+	next.Sites = append(next.Sites, v)
+	if err := s.saveLocked(next); err != nil {
 		return Site{}, err
 	}
+	s.disk = next
 	return cloneSite(v), nil
 }
 
@@ -160,11 +188,13 @@ func (s *Store) Update(owner, slug string, content templates.SiteContent) (Site,
 		return Site{}, ErrOwner
 	}
 	content = normalizeContent(content, s.disk.Sites[i].Content.Kind)
-	s.disk.Sites[i].Content, s.disk.Sites[i].UpdatedAt = cloneContent(content), s.now().UTC()
-	if err := s.saveLocked(); err != nil {
+	next := cloneDisk(s.disk)
+	next.Sites[i].Content, next.Sites[i].UpdatedAt = cloneContent(content), s.now().UTC()
+	if err := s.saveLocked(next); err != nil {
 		return Site{}, err
 	}
-	return cloneSite(s.disk.Sites[i]), nil
+	s.disk = next
+	return cloneSite(next.Sites[i]), nil
 }
 
 // Hide removes a site's public route but retains it and its RSVP records for
@@ -179,11 +209,13 @@ func (s *Store) Hide(owner, slug string) (Site, error) {
 	if s.disk.Sites[i].Owner != owner {
 		return Site{}, ErrOwner
 	}
-	s.disk.Sites[i].Published, s.disk.Sites[i].UpdatedAt = false, s.now().UTC()
-	if err := s.saveLocked(); err != nil {
+	next := cloneDisk(s.disk)
+	next.Sites[i].Published, next.Sites[i].UpdatedAt = false, s.now().UTC()
+	if err := s.saveLocked(next); err != nil {
 		return Site{}, err
 	}
-	return cloneSite(s.disk.Sites[i]), nil
+	s.disk = next
+	return cloneSite(next.Sites[i]), nil
 }
 
 func (s *Store) AddRSVP(slug string, r RSVP) (Site, RSVP, error) {
@@ -202,11 +234,52 @@ func (s *Store) AddRSVP(slug string, r RSVP) (Site, RSVP, error) {
 		return Site{}, RSVP{}, err
 	}
 	r.ID, r.CreatedAt = id, s.now().UTC()
-	s.disk.RSVPs[slug] = append(s.disk.RSVPs[slug], r)
-	if err := s.saveLocked(); err != nil {
+	next := cloneDisk(s.disk)
+	key := normalizedRSVPName(r.Name)
+	for j := range next.RSVPs[slug] {
+		if normalizedRSVPName(next.RSVPs[slug][j].Name) == key {
+			// The stable ID and original timestamp make a repeated form submit an
+			// update, not a second guest.
+			r.ID, r.CreatedAt = next.RSVPs[slug][j].ID, next.RSVPs[slug][j].CreatedAt
+			next.RSVPs[slug][j] = r
+			if err := s.saveLocked(next); err != nil {
+				return Site{}, RSVP{}, err
+			}
+			s.disk = next
+			return cloneSite(next.Sites[i]), r, nil
+		}
+	}
+	if len(next.RSVPs[slug]) >= 500 {
+		return Site{}, RSVP{}, ErrRSVPFull
+	}
+	next.RSVPs[slug] = append(next.RSVPs[slug], r)
+	if err := s.saveLocked(next); err != nil {
 		return Site{}, RSVP{}, err
 	}
-	return cloneSite(s.disk.Sites[i]), r, nil
+	s.disk = next
+	return cloneSite(next.Sites[i]), r, nil
+}
+
+// MarkRSVPFullNotified returns true exactly once per site, even over a
+// restart. It is intentionally separate from AddRSVP: a failed notification
+// should not roll back the successful earlier replies.
+func (s *Store) MarkRSVPFullNotified(slug string) (Site, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.bySlugLocked(slug)
+	if i < 0 || !s.disk.Sites[i].Published {
+		return Site{}, false, ErrNotFound
+	}
+	if s.disk.Sites[i].RSVPCapNotified {
+		return cloneSite(s.disk.Sites[i]), false, nil
+	}
+	next := cloneDisk(s.disk)
+	next.Sites[i].RSVPCapNotified = true
+	if err := s.saveLocked(next); err != nil {
+		return Site{}, false, err
+	}
+	s.disk = next
+	return cloneSite(next.Sites[i]), true, nil
 }
 
 func validateRSVP(r RSVP) error {
@@ -238,6 +311,51 @@ func (s *Store) RSVPs(owner, slug string) ([]RSVP, error) {
 	return append([]RSVP(nil), s.disk.RSVPs[slug]...), nil
 }
 
+func (s *Store) ActiveCount(owner string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for _, site := range s.disk.Sites {
+		if site.Owner == owner && site.Published {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Store) HasPhoto(slug, photoID string) (Site, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.bySlugLocked(slug)
+	if i < 0 || !s.disk.Sites[i].Published || !isPhotoID(photoID) {
+		return Site{}, false
+	}
+	for _, photo := range s.disk.Sites[i].Content.Photos {
+		if photo.URL == photoID {
+			return cloneSite(s.disk.Sites[i]), true
+		}
+	}
+	return Site{}, false
+}
+
+func (s *Store) WritePhoto(siteID, photoID string, data []byte) error {
+	if !isPhotoID(photoID) || siteID == "" {
+		return errors.New("invalid photo id")
+	}
+	dir := filepath.Join(s.mediaDir, siteID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, photoID+".jpg"), data, 0o600)
+}
+
+func (s *Store) ReadPhoto(site Site, photoID string) ([]byte, error) {
+	if !isPhotoID(photoID) {
+		return nil, ErrNotFound
+	}
+	return os.ReadFile(filepath.Join(s.mediaDir, site.ID, photoID+".jpg"))
+}
+
 func (s *Store) bySlugLocked(slug string) int {
 	for i := range s.disk.Sites {
 		if s.disk.Sites[i].Slug == slug {
@@ -247,17 +365,34 @@ func (s *Store) bySlugLocked(slug string) int {
 	return -1
 }
 
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
+func (s *Store) saveLocked(value disk) error {
+	b, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := s.writeFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	return s.rename(tmp, s.path)
 }
+
+func normalizedRSVPName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+func cloneDisk(in disk) disk {
+	out := disk{Sites: make([]Site, len(in.Sites)), RSVPs: make(map[string][]RSVP, len(in.RSVPs))}
+	for i, site := range in.Sites {
+		out.Sites[i] = cloneSite(site)
+	}
+	for slug, replies := range in.RSVPs {
+		out.RSVPs[slug] = append([]RSVP(nil), replies...)
+	}
+	return out
+}
+
+// RecoveredCorrupt reports whether Open isolated a broken sites.json. App
+// uses it to notify configured operators after a router is available.
+func (s *Store) RecoveredCorrupt() bool { return s.corrupt }
 
 func randomID(bytes int) (string, error) {
 	b := make([]byte, bytes)

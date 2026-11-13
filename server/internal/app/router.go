@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -19,10 +20,11 @@ import (
 // router delivers a message to the right channel by the recipient's handle:
 // "tg:<id>" → Telegram, plugin prefixes (e.g. "wa:") → plugin, anything else → iMessage.
 type router struct {
-	tg      *telegram.Client
-	im      *imessage.Bridge
-	plugins []Channel
-	groups  *groupManager
+	publicURL string
+	tg        *telegram.Client
+	im        *imessage.Bridge
+	plugins   []Channel
+	groups    *groupManager
 }
 
 func (r router) plugin(to string) Channel {
@@ -35,6 +37,7 @@ func (r router) plugin(to string) Channel {
 }
 
 func (r router) Send(ctx context.Context, to, text string) error {
+	text = r.expandSitePaths(text)
 	if r.groups != nil && isGroupHandle(to) {
 		return r.groups.Send(ctx, to, text)
 	}
@@ -55,6 +58,44 @@ func (r router) Send(ctx context.Context, to, text string) error {
 		return fmt.Errorf("no channel can deliver to %q", to)
 	}
 	return r.im.Send(ctx, to, text)
+}
+
+var sitePath = regexp.MustCompile(`/i/[A-Za-z0-9_-]{8,64}`)
+
+// Site tools give the model an opaque relative path. Expand it immediately
+// before channel rendering, the same server-side pattern used for OAuth start
+// links, so the model never has to reproduce a public hostname.
+func (r router) expandSitePaths(text string) string {
+	if r.publicURL == "" {
+		return text
+	}
+	indices := sitePath.FindAllStringIndex(text, -1)
+	if len(indices) == 0 {
+		return text
+	}
+	var out strings.Builder
+	last := 0
+	for _, index := range indices {
+		// Do not expand an already absolute URL (the byte before its path is
+		// part of its host). Relative Markdown/text paths have punctuation,
+		// whitespace or start-of-string before them.
+		if index[0] > 0 && isURLHostByte(text[index[0]-1]) {
+			continue
+		}
+		out.WriteString(text[last:index[0]])
+		out.WriteString(r.publicURL)
+		out.WriteString(text[index[0]:index[1]])
+		last = index[1]
+	}
+	if last == 0 {
+		return text
+	}
+	out.WriteString(text[last:])
+	return out.String()
+}
+
+func isURLHostByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '-'
 }
 
 func isGroupHandle(handle string) bool {
