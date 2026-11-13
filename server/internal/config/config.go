@@ -149,6 +149,9 @@ type Config struct {
 	// remains opt-in because a photo is sent to the configured model provider.
 	Photos     bool   // ZIZ_PHOTOS=on
 	PhotoModel string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
+	// Birthdays enables private birthday memory, gift ideas and flower-order
+	// preparation. It stays opt-in because it stores relationship details.
+	Birthdays bool // ZIZ_BIRTHDAYS=on
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -299,6 +302,14 @@ func Load(envFile string) (*Config, error) {
 		c.Photos = true
 	default:
 		return nil, errors.New("ZIZ_PHOTOS must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_BIRTHDAYS", "off")) {
+	case "", "off", "false", "0":
+		c.Birthdays = false
+	case "on", "true", "1":
+		c.Birthdays = true
+	default:
+		return nil, errors.New("ZIZ_BIRTHDAYS must be on or off")
 	}
 	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 

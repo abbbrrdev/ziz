@@ -438,7 +438,7 @@ func (a *Agent) Advance(ctx context.Context, taskID, event string) (string, erro
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(note))
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(t.Owner)) + a.computerLine(t.Owner) + a.tasksLine(t.Owner),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(t.Owner)) + a.peopleLine(t.Owner) + a.computerLine(t.Owner) + a.tasksLine(t.Owner),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 

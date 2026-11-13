@@ -22,6 +22,7 @@ import (
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
@@ -98,6 +99,7 @@ type Agent struct {
 	briefingSender       BriefingSender
 	holdCaller           HoldCaller // nil: «повиси на линии» unavailable (no telephony)
 	rfqs                 RFQActions // nil: parallel requests for proposals disabled
+	people               *people.Store
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -203,7 +205,7 @@ func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), richTools(), rfqTools(), briefingTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), richTools(), rfqTools(), briefingTools(), peopleTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}
@@ -277,7 +279,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	msgs = append(msgs, claude.UserText(text))
 
 	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.computerLine(handle) + a.tasksLine(handle),
+		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.peopleLine(handle) + a.computerLine(handle) + a.tasksLine(handle),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
 

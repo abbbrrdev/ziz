@@ -185,3 +185,16 @@ func TestLoadPhotoSettings(t *testing.T) {
 		t.Fatal("invalid photo mode accepted")
 	}
 }
+
+func TestLoadBirthdaySettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_BIRTHDAYS", "on")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Birthdays {
+		t.Fatalf("birthday config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_BIRTHDAYS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid birthday mode accepted")
+	}
+}

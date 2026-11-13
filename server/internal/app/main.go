@@ -32,6 +32,7 @@ import (
 	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/osm"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
 	"github.com/rauan/ziz/internal/rfq"
@@ -141,6 +142,7 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
+	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
 	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
@@ -243,6 +245,14 @@ func setup() (*app, error) {
 	}
 	a.shortlinks = shortlinks
 	ag.SetShortLinker(a)
+	if cfg.Birthdays {
+		peopleStore, err := people.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("people: %w", err)
+		}
+		a.people = peopleStore
+		ag.SetPeople(peopleStore)
+	}
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
 		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
