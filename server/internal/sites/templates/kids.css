@@ -1,0 +1,18 @@
+/* kids: balloon (жарқын сары + қызыл), jungle (жасыл + сары), candy (ашық қызғылт + сары) */
+
+:root[data-theme="balloon"]{--bg:#fffaf0;--surface:#fdecc8;--text:#3a2a12;--muted:#8a6e42;--accent:#e2572b;--accent-contrast:#fff;--border:#f6dca0}
+@media (prefers-color-scheme:dark){:root[data-theme="balloon"]:not([data-mode="light"]){--bg:#241a0e;--surface:#2e2213;--text:#f7ecd8;--muted:#d0b78c;--accent:#ff7a4d;--accent-contrast:#241a0e;--border:#473420}}
+:root[data-theme="balloon"][data-mode="dark"]{--bg:#241a0e;--surface:#2e2213;--text:#f7ecd8;--muted:#d0b78c;--accent:#ff7a4d;--accent-contrast:#241a0e;--border:#473420}
+
+:root[data-theme="jungle"]{--bg:#f6fbf0;--surface:#e6f2d4;--text:#213318;--muted:#5c7347;--accent:#2f8f4e;--accent-contrast:#fff;--border:#d6e8bd}
+@media (prefers-color-scheme:dark){:root[data-theme="jungle"]:not([data-mode="light"]){--bg:#111c0f;--surface:#1a2816;--text:#eef6e6;--muted:#aec79c;--accent:#54b571;--accent-contrast:#111c0f;--border:#2b3f25}}
+:root[data-theme="jungle"][data-mode="dark"]{--bg:#111c0f;--surface:#1a2816;--text:#eef6e6;--muted:#aec79c;--accent:#54b571;--accent-contrast:#111c0f;--border:#2b3f25}
+
+:root[data-theme="candy"]{--bg:#fff5fa;--surface:#fce0ed;--text:#3a1f2c;--muted:#8a5c74;--accent:#e0317f;--accent-contrast:#fff;--border:#f6cadf}
+@media (prefers-color-scheme:dark){:root[data-theme="candy"]:not([data-mode="light"]){--bg:#241320;--surface:#2e1a2a;--text:#f8e6f0;--muted:#d2a3bd;--accent:#ff5fa3;--accent-contrast:#241320;--border:#472e40}}
+:root[data-theme="candy"][data-mode="dark"]{--bg:#241320;--surface:#2e1a2a;--text:#f8e6f0;--muted:#d2a3bd;--accent:#ff5fa3;--accent-contrast:#241320;--border:#472e40}
+
+.kids h1{font-weight:800;letter-spacing:-.01em}
+.kids .hero-photo{border-radius:30px 30px 60px 60px}
+.kids .flourish{font-size:1.6rem}
+.kids section{border-top-style:dotted}

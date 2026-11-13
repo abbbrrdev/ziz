@@ -1,0 +1,17 @@
+/* birthday: confetti (бирюза + розовый), pastel (мягкий лавандовый), midnight (тёмный + золото) */
+
+:root[data-theme="confetti"]{--bg:#fdf7fb;--surface:#fbe9f2;--text:#33232c;--muted:#80697a;--accent:#2fa6a6;--accent-contrast:#fff;--border:#f3d7e6}
+@media (prefers-color-scheme:dark){:root[data-theme="confetti"]:not([data-mode="light"]){--bg:#231a20;--surface:#2d2229;--text:#f6e9f0;--muted:#cbaebe;--accent:#4fc3c3;--accent-contrast:#231a20;--border:#473440}}
+:root[data-theme="confetti"][data-mode="dark"]{--bg:#231a20;--surface:#2d2229;--text:#f6e9f0;--muted:#cbaebe;--accent:#4fc3c3;--accent-contrast:#231a20;--border:#473440}
+
+:root[data-theme="pastel"]{--bg:#f8f7fc;--surface:#ece9f7;--text:#2e2b3a;--muted:#716d87;--accent:#8c7ae6;--accent-contrast:#fff;--border:#ddd8ef}
+@media (prefers-color-scheme:dark){:root[data-theme="pastel"]:not([data-mode="light"]){--bg:#1a1826;--surface:#242032;--text:#f0edf9;--muted:#b9b2d4;--accent:#a596ec;--accent-contrast:#1a1826;--border:#36304a}}
+:root[data-theme="pastel"][data-mode="dark"]{--bg:#1a1826;--surface:#242032;--text:#f0edf9;--muted:#b9b2d4;--accent:#a596ec;--accent-contrast:#1a1826;--border:#36304a}
+
+:root[data-theme="midnight"]{--bg:#14131c;--surface:#1e1c28;--text:#f1eef8;--muted:#a7a2bd;--accent:#e0b94a;--accent-contrast:#14131c;--border:#312e40}
+@media (prefers-color-scheme:light){:root[data-theme="midnight"]:not([data-mode="dark"]){--bg:#f6f5fa;--surface:#ebe8f3;--text:#1c1a26;--muted:#5d5873;--accent:#a9791f;--accent-contrast:#fff;--border:#dcd8ea}}
+:root[data-theme="midnight"][data-mode="light"]{--bg:#f6f5fa;--surface:#ebe8f3;--text:#1c1a26;--muted:#5d5873;--accent:#a9791f;--accent-contrast:#fff;--border:#dcd8ea}
+
+.birthday h1{font-weight:700}
+.birthday .hero-photo{border-radius:28px}
+.birthday .flourish{font-size:1.5rem}

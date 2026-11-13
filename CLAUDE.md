@@ -91,6 +91,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `mail.md` — `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
 - `calendar.md` — `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
 - `store-scheduler-httpapi-config.md` — `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`
+- `sites.md` — `internal/sites/templates` — 7 HTML-шаблонов мини-сайтов (задача 23: свадьба,
+  той, день рождения, детский праздник, событие, визитка, меню), темы, ru/kk, светлая/тёмная
 - `deploy.md` — `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер)
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

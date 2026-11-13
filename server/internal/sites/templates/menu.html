@@ -1,0 +1,25 @@
+{{define "page-menu"}}{{template "head" .}}
+<body>
+<main class="menu">
+<header class="menu-hero">
+<h1>{{.C.Title}}</h1>
+{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}
+</header>
+{{if .C.Story}}<section class="intro">{{nl2p .C.Story}}</section>{{end}}
+{{range .C.MenuSections}}<section class="menu-section">
+<h2>{{.Title}}</h2>
+<ul>
+{{range .Items}}<li><span class="name">{{.Name}}</span>{{if .Note}}<span class="note">{{.Note}}</span>{{end}}<span class="price">{{.Price}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}
+{{if .C.Photos}}<section class="gallery">
+<h2>{{.UI.Gallery}}</h2>
+<div class="grid">
+{{range .C.Photos}}<figure><img src="{{.URL}}" alt="{{.Alt}}" loading="lazy"></figure>
+{{end}}</div>
+</section>{{end}}
+</main>
+</body>
+</html>
+{{end}}

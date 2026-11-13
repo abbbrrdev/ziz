@@ -1,0 +1,17 @@
+/* toi (қыз ұзату / сүндет той): shanyrak (аспан көк + алтын), saiga (дала терракоты), shelk (жібек көгілдір + қызғылт) */
+
+:root[data-theme="shanyrak"]{--bg:#f3f8fd;--surface:#e3eef9;--text:#1b2a3a;--muted:#4f6579;--accent:#c79a2e;--accent-contrast:#1b2a3a;--border:#d3e2f0}
+@media (prefers-color-scheme:dark){:root[data-theme="shanyrak"]:not([data-mode="light"]){--bg:#101823;--surface:#17212f;--text:#eef3f9;--muted:#9fb0c2;--accent:#e0b64a;--accent-contrast:#101823;--border:#273448}}
+:root[data-theme="shanyrak"][data-mode="dark"]{--bg:#101823;--surface:#17212f;--text:#eef3f9;--muted:#9fb0c2;--accent:#e0b64a;--accent-contrast:#101823;--border:#273448}
+
+:root[data-theme="saiga"]{--bg:#faf4ed;--surface:#f1e3d2;--text:#3a2a1e;--muted:#846a53;--accent:#b5502f;--accent-contrast:#fff;--border:#e6d3bb}
+@media (prefers-color-scheme:dark){:root[data-theme="saiga"]:not([data-mode="light"]){--bg:#241a12;--surface:#2f2318;--text:#f3e7da;--muted:#c7ad92;--accent:#e07a4f;--accent-contrast:#241a12;--border:#473425}}
+:root[data-theme="saiga"][data-mode="dark"]{--bg:#241a12;--surface:#2f2318;--text:#f3e7da;--muted:#c7ad92;--accent:#e07a4f;--accent-contrast:#241a12;--border:#473425}
+
+:root[data-theme="shelk"]{--bg:#f5fafa;--surface:#e3f2f1;--text:#1d3334;--muted:#4f7273;--accent:#c23f7e;--accent-contrast:#fff;--border:#d2e9e7}
+@media (prefers-color-scheme:dark){:root[data-theme="shelk"]:not([data-mode="light"]){--bg:#0e1f1f;--surface:#162b2b;--text:#e9f6f5;--muted:#9bc0bf;--accent:#e06ba0;--accent-contrast:#0e1f1f;--border:#213c3c}}
+:root[data-theme="shelk"][data-mode="dark"]{--bg:#0e1f1f;--surface:#162b2b;--text:#e9f6f5;--muted:#9bc0bf;--accent:#e06ba0;--accent-contrast:#0e1f1f;--border:#213c3c}
+
+.toi h1{font-family:Georgia,"Noto Serif",serif;font-weight:500}
+.toi .hero-photo{border-radius:50%;aspect-ratio:1;max-width:280px;margin:0 auto 18px}
+.toi .flourish{font-size:1rem}

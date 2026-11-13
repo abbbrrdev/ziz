@@ -1,0 +1,57 @@
+package templates
+
+// UI holds the static page chrome (section headers, RSVP button text, …)
+// in whatever language(s) SiteContent.Lang asks for. Free text the person
+// dictated (title, story, program items, …) is never translated here.
+type UI struct {
+	When       string
+	Venue      string
+	Address    string
+	DressCode  string
+	MapLink    string
+	Program    string
+	Gallery    string
+	Contact    string
+	RSVPHeader string
+	RSVPYes    string
+	RSVPMaybe  string
+	RSVPNo     string
+	RSVPName   string
+	RSVPGuests string
+	RSVPWish   string
+	RSVPSubmit string
+}
+
+// pick resolves one label for lang: kk alone for LangKK, "ru / kk" for
+// LangBoth, ru for everything else (including the empty default).
+func pick(ru, kk string, lang Lang) string {
+	switch lang {
+	case LangKK:
+		return kk
+	case LangBoth:
+		return ru + " / " + kk
+	default:
+		return ru
+	}
+}
+
+func newUI(lang Lang) UI {
+	return UI{
+		When:       pick("Когда", "Қашан", lang),
+		Venue:      pick("Место", "Орын", lang),
+		Address:    pick("Адрес", "Мекенжай", lang),
+		DressCode:  pick("Дресс-код", "Киім үлгісі", lang),
+		MapLink:    pick("Посмотреть на карте", "Картадан қарау", lang),
+		Program:    pick("Программа вечера", "Кеш бағдарламасы", lang),
+		Gallery:    pick("Фото", "Фотолар", lang),
+		Contact:    pick("Контакты", "Байланыс", lang),
+		RSVPHeader: pick("Вы придёте?", "Келесіз бе?", lang),
+		RSVPYes:    pick("Приду", "Келемін", lang),
+		RSVPMaybe:  pick("Пока не знаю", "Білмеймін", lang),
+		RSVPNo:     pick("Не смогу", "Келе алмаймын", lang),
+		RSVPName:   pick("Ваше имя", "Атыңыз", lang),
+		RSVPGuests: pick("Сколько гостей (с вами)", "Қанша қонақ", lang),
+		RSVPWish:   pick("Пожелание (необязательно)", "Тілек (міндетті емес)", lang),
+		RSVPSubmit: pick("Отправить", "Жіберу", lang),
+	}
+}

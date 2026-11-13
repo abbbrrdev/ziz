@@ -1,0 +1,60 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="{{.LangAttr}}" data-theme="{{.C.Theme}}"{{if .C.Mode}} data-mode="{{.C.Mode}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.C.Title}}</title>
+<meta property="og:title" content="{{.C.Title}}">
+{{if .C.Occasion}}<meta property="og:description" content="{{.C.Occasion}}">{{end}}
+{{if .FirstPhoto}}<meta property="og:image" content="{{.FirstPhoto}}">{{end}}
+<style>{{.CSS}}</style>
+</head>
+{{end}}
+
+{{define "hero"}}<header class="hero">
+{{if .FirstPhoto}}<div class="hero-photo" style="background-image:url('{{.FirstPhoto}}')" role="img" aria-label="{{.C.Title}}"></div>{{end}}
+<div class="hero-text">
+<h1>{{.C.Title}}</h1>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+{{if or .C.Date .C.Time}}<p class="when">{{.UI.When}}: {{.C.Date}}{{if .C.Time}} · {{.C.Time}}{{end}}</p>{{end}}
+</div>
+</header>
+{{end}}
+
+{{define "details"}}{{if or .C.Venue .C.Address .C.DressCode}}<section class="details">
+{{if .C.Venue}}<p><strong>{{.UI.Venue}}:</strong> {{.C.Venue}}</p>{{end}}
+{{if .C.Address}}<p><strong>{{.UI.Address}}:</strong> {{.C.Address}}{{if .MapsURL}} — <a href="{{.MapsURL}}" target="_blank" rel="noopener">{{.UI.MapLink}}</a>{{end}}</p>{{end}}
+{{if .C.DressCode}}<p><strong>{{.UI.DressCode}}:</strong> {{.C.DressCode}}</p>{{end}}
+</section>{{end}}{{end}}
+
+{{define "story"}}{{if .C.Story}}<section class="story">{{nl2p .C.Story}}</section>{{end}}{{end}}
+
+{{define "program"}}{{if .C.Program}}<section class="program">
+<h2>{{.UI.Program}}</h2>
+<ol>
+{{range .C.Program}}<li><span class="time">{{.Time}}</span><span class="title">{{.Title}}</span></li>
+{{end}}</ol>
+</section>{{end}}{{end}}
+
+{{define "gallery"}}{{if .C.Photos}}<section class="gallery">
+<h2>{{.UI.Gallery}}</h2>
+<div class="grid">
+{{range .C.Photos}}<figure><img src="{{.URL}}" alt="{{.Alt}}" loading="lazy"></figure>
+{{end}}</div>
+</section>{{end}}{{end}}
+
+{{define "rsvp"}}{{if .C.RSVP}}<section class="rsvp">
+<h2>{{.UI.RSVPHeader}}</h2>
+<form class="rsvp-form" method="post">
+<input type="text" name="name" placeholder="{{.UI.RSVPName}}" required>
+<div class="rsvp-choice">
+<label><input type="radio" name="answer" value="yes" checked> {{.UI.RSVPYes}}</label>
+<label><input type="radio" name="answer" value="maybe"> {{.UI.RSVPMaybe}}</label>
+<label><input type="radio" name="answer" value="no"> {{.UI.RSVPNo}}</label>
+</div>
+<input type="number" name="guests" min="1" max="20" placeholder="{{.UI.RSVPGuests}}">
+<textarea name="wish" placeholder="{{.UI.RSVPWish}}"></textarea>
+<button type="submit">{{.UI.RSVPSubmit}}</button>
+</form>
+</section>{{end}}{{end}}

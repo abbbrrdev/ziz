@@ -1,0 +1,17 @@
+/* wedding: ivory (cream & gold), sage (sage green & dusty rose), navy (navy & gold) */
+
+:root[data-theme="ivory"]{--bg:#fbf7f0;--surface:#f3ead9;--text:#3a322a;--muted:#7a6e5e;--accent:#a9822f;--accent-contrast:#fff;--border:#e6d9c0}
+@media (prefers-color-scheme:dark){:root[data-theme="ivory"]:not([data-mode="light"]){--bg:#241f18;--surface:#2f2920;--text:#f1e9da;--muted:#c3b49a;--accent:#d8ad5c;--accent-contrast:#241f18;--border:#453c2e}}
+:root[data-theme="ivory"][data-mode="dark"]{--bg:#241f18;--surface:#2f2920;--text:#f1e9da;--muted:#c3b49a;--accent:#d8ad5c;--accent-contrast:#241f18;--border:#453c2e}
+
+:root[data-theme="sage"]{--bg:#f6f7f1;--surface:#eceee1;--text:#333a2c;--muted:#707a5e;--accent:#c58b94;--accent-contrast:#fff;--border:#dde1cb}
+@media (prefers-color-scheme:dark){:root[data-theme="sage"]:not([data-mode="light"]){--bg:#1e2119;--surface:#272b21;--text:#eceee3;--muted:#aab398;--accent:#d9a3ab;--accent-contrast:#1e2119;--border:#3c4232}}
+:root[data-theme="sage"][data-mode="dark"]{--bg:#1e2119;--surface:#272b21;--text:#eceee3;--muted:#aab398;--accent:#d9a3ab;--accent-contrast:#1e2119;--border:#3c4232}
+
+:root[data-theme="navy"]{--bg:#f5f6f8;--surface:#e8ebf0;--text:#1c2433;--muted:#53607a;--accent:#1f3a63;--accent-contrast:#fff;--border:#d6dce6}
+@media (prefers-color-scheme:dark){:root[data-theme="navy"]:not([data-mode="light"]){--bg:#121722;--surface:#1a2130;--text:#eceff5;--muted:#a3aec4;--accent:#c7a556;--accent-contrast:#121722;--border:#2a3346}}
+:root[data-theme="navy"][data-mode="dark"]{--bg:#121722;--surface:#1a2130;--text:#eceff5;--muted:#a3aec4;--accent:#c7a556;--accent-contrast:#121722;--border:#2a3346}
+
+.wedding h1{font-family:Georgia,"Noto Serif","Times New Roman",serif;font-weight:400}
+.wedding .hero-photo{border-radius:24px 24px 120px 120px}
+.wedding .flourish{font-size:1.3rem}

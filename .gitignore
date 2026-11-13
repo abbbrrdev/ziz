@@ -8,3 +8,4 @@ build/
 .swiftpm/
 macos/Ziz.xcodeproj/
 xcuserdata/
+server/internal/sites/templates/preview/

@@ -1,0 +1,11 @@
+/* business-card: graphite (нейтральный тёмно-серый), cream (тёплый бежевый) */
+
+:root[data-theme="graphite"]{--bg:#f7f7f8;--surface:#eceeef;--text:#1c1e22;--muted:#5c6066;--accent:#2d3138;--accent-contrast:#fff;--border:#dfe1e4}
+@media (prefers-color-scheme:dark){:root[data-theme="graphite"]:not([data-mode="light"]){--bg:#15161a;--surface:#1f2024;--text:#f1f2f4;--muted:#a7abb3;--accent:#e4e6ea;--accent-contrast:#15161a;--border:#303338}}
+:root[data-theme="graphite"][data-mode="dark"]{--bg:#15161a;--surface:#1f2024;--text:#f1f2f4;--muted:#a7abb3;--accent:#e4e6ea;--accent-contrast:#15161a;--border:#303338}
+
+:root[data-theme="cream"]{--bg:#faf6ef;--surface:#f0e7d6;--text:#352c1f;--muted:#7d6f55;--accent:#a3762f;--accent-contrast:#fff;--border:#e4d8bd}
+@media (prefers-color-scheme:dark){:root[data-theme="cream"]:not([data-mode="light"]){--bg:#1e1911;--surface:#28221a;--text:#f3ebdb;--muted:#c3b399;--accent:#d7a24e;--accent-contrast:#1e1911;--border:#403527}}
+:root[data-theme="cream"][data-mode="dark"]{--bg:#1e1911;--surface:#28221a;--text:#f3ebdb;--muted:#c3b399;--accent:#d7a24e;--accent-contrast:#1e1911;--border:#403527}
+
+.business-card h1{font-weight:600}
