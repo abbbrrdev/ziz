@@ -3,12 +3,16 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/outreach"
 )
 
@@ -43,6 +47,69 @@ func TestConnectCalendarReturnsICSLink(t *testing.T) {
 	}
 	if strings.Contains(res.Content, "google_connect_url") {
 		t.Fatal("no Google configured — must not offer a google_connect_url")
+	}
+}
+
+// TestConnectCalendarAlreadyConnectedSkipsNewLink is the regression test for
+// the "подключи гугл" bug: once the calendar is already on Google, calling
+// connect_calendar again must not hand out a fresh google_connect_url (or
+// the ics_url fallback) — just say it's already connected, same shape as
+// connect_email's existing already_connected check (internal/agent/mail.go).
+func TestConnectCalendarAlreadyConnectedSkipsNewLink(t *testing.T) {
+	oauth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600,
+			"scope": google.ScopeCalendarEvents,
+		})
+	}))
+	defer oauth.Close()
+	gsvc, err := google.Open(t.TempDir(), google.Config{ClientID: "c1", ClientSecret: "s1", RedirectURL: "https://ziz.example.kz/oauth/google/callback"},
+		testSecretKey(), func(path string) string { return "https://ziz.example.kz" + path })
+	if err != nil {
+		t.Fatal(err)
+	}
+	gsvc.TokenEndpoint = oauth.URL
+
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	cal, err := calendar.NewService(t.TempDir(), loc, gsvc, func(path string) string { return "https://ziz.example.kz" + path })
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := cal.ConnectGoogle("tg:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(raw)
+	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetCalendar(cal)
+	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+		claude.Block{Type: "tool_use", ID: "x", Name: "connect_calendar", Input: json.RawMessage(`{}`)})
+	if res.IsError || !strings.Contains(res.Content, "already_connected") {
+		t.Fatalf("already-connected calendar: %+v", res)
+	}
+	if strings.Contains(res.Content, "google_connect_url") || strings.Contains(res.Content, "ics_url") {
+		t.Fatalf("already-connected calendar must not hand out a fresh link: %+v", res)
+	}
+}
+
+// TestPersonaDoesNotBundleCalendarIntoGenericGoogleConnect is the persona
+// half of the same regression: "подключи гугл" alone must read as email
+// only, with connect_calendar (and its ics_url) reserved for when the
+// person actually asked about the calendar — otherwise the model bundles a
+// second bare link (the .ics subscription) into the same message as the
+// connect_url, and iMessage/WhatsApp show neither as a preview card.
+func TestPersonaDoesNotBundleCalendarIntoGenericGoogleConnect(t *testing.T) {
+	if !strings.Contains(persona, "зови только connect_email, не connect_calendar") {
+		t.Fatal("persona must tell the model a generic Google-connect request means email only")
+	}
+	if !strings.Contains(persona, "не в ответ на общее «подключи гугл»") {
+		t.Fatal("persona must say connect_calendar is for an explicit calendar request, not a generic Google-connect one")
 	}
 }
 

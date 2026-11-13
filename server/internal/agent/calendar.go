@@ -27,13 +27,18 @@ func calendarTools() []tool {
 				Name: "connect_calendar",
 				Description: "Подключить календарь человека: Google Calendar (события сразу видны в его обычном календаре) и/или " +
 					"ссылка-подписка на встроенный календарь Ziz (.ics — добавляется в приложение «Календарь» на телефоне без входа в Google). " +
-					"Возвращает обе ссылки, если доступны — предложи что удобнее; встроенная всегда работает, Google можно вместо неё или вместе. " +
+					"Вызывай, только когда человек прямо спрашивает про календарь — не заодно с подключением почты/аккаунта Google. " +
+					"Если already_connected — календарь уже на Google, просто скажи об этом, новую ссылку не присылай. " +
+					"Иначе возвращает обе ссылки, если доступны — предложи что удобнее; встроенная всегда работает, Google можно вместо неё или вместе. " +
 					"Передавай ссылки ТОЧНО как в результате инструмента, не меняя ни одного символа.",
 				InputSchema: schema(`{"type":"object","properties":{}}`),
 			},
 			run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 				if a.calendar == nil {
 					return nil, errNoCalendar
+				}
+				if _, source := a.calendar.Provider(tc.handle); source == calendar.SourceGoogle {
+					return map[string]any{"already_connected": true}, nil
 				}
 				res := map[string]any{}
 				if url, err := a.calendar.ICSURL(tc.handle); err == nil {

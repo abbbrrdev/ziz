@@ -74,7 +74,7 @@ func (r router) Send(ctx context.Context, to, text string) error {
 		return r.groups.Send(ctx, to, text)
 	}
 	if p := r.plugin(to); p != nil {
-		return p.Send(ctx, to, text)
+		return r.sendSplittingPreviewLinks(ctx, to, text, p.Send)
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		chatID, err := strconv.ParseInt(id, 10, 64)
@@ -89,7 +89,65 @@ func (r router) Send(ctx context.Context, to, text string) error {
 	if r.im == nil {
 		return fmt.Errorf("no channel can deliver to %q", to)
 	}
-	return r.im.Send(ctx, to, text)
+	return r.sendSplittingPreviewLinks(ctx, to, text, r.im.Send)
+}
+
+// previewLinkPattern matches a trimmed line that is nothing but one of
+// Ziz's own OG-preview pages: an OAuth connect/start link (internal/google,
+// internal/connector — see internal/web.Preview) or a mini-site /i/<slug>
+// link (internal/sites). iMessage and WhatsApp only build a link-preview
+// card when a message is the bare URL — sharing the line, or even just the
+// message, with any other text makes both show a plain link instead.
+func (r router) previewLinkPattern() *regexp.Regexp {
+	host := strings.TrimRight(r.publicURL, "/")
+	if host == "" {
+		return nil // no public host configured — nothing to match, never split
+	}
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(host) + `/(?:oauth/[a-z0-9]+/start/[A-Za-z0-9_-]+|i/[A-Za-z0-9_-]{8,64})$`)
+}
+
+// sendSplittingPreviewLinks delivers text as one message per
+// splitPreviewMessages part, in order, so a line that is only a preview
+// link always goes out alone.
+func (r router) sendSplittingPreviewLinks(ctx context.Context, to, text string, send func(context.Context, string, string) error) error {
+	for _, part := range splitPreviewMessages(text, r.previewLinkPattern()) {
+		if err := send(ctx, to, part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// splitPreviewMessages breaks text into an ordered sequence of messages:
+// any line matching previewLink becomes its own message, and the text
+// before/after it (if any) stays grouped, in order, around it.
+func splitPreviewMessages(text string, previewLink *regexp.Regexp) []string {
+	if previewLink == nil {
+		return []string{text}
+	}
+	lines := strings.Split(text, "\n")
+	var out []string
+	var buf []string
+	flush := func() {
+		if joined := strings.TrimSpace(strings.Join(buf, "\n")); joined != "" {
+			out = append(out, joined)
+		}
+		buf = buf[:0]
+	}
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if previewLink.MatchString(trimmed) {
+			flush()
+			out = append(out, trimmed)
+			continue
+		}
+		buf = append(buf, line)
+	}
+	flush()
+	if len(out) == 0 {
+		return []string{text}
+	}
+	return out
 }
 
 var sitePath = regexp.MustCompile(`/i/[A-Za-z0-9_-]{8,64}`)
