@@ -42,7 +42,6 @@ type Service struct {
 	progress  ProgressNotify
 	now       func() time.Time
 	photosMu  sync.Mutex
-	photos    map[string]pendingPhoto
 }
 
 // QRNotify delivers a freshly created site's QR as a ready-made PNG. app
@@ -73,7 +72,13 @@ func NewService(store *Store, filler *Filler, publicURL string) *Service {
 	if !qrEnabled {
 		slog.Default().Warn("sites: public URL too long for QR; QR disabled", "url_length", len(publicURL))
 	}
-	return &Service{store: store, filler: filler, publicURL: publicURL, perUser: 3, qrEnabled: qrEnabled, now: time.Now, photos: map[string]pendingPhoto{}}
+	s := &Service{store: store, filler: filler, publicURL: publicURL, perUser: 3, qrEnabled: qrEnabled, now: time.Now}
+	s.photosMu.Lock()
+	if err := s.cleanPendingLocked(s.now()); err != nil {
+		slog.Default().Warn("sites: clean pending photos", "err", err)
+	}
+	s.photosMu.Unlock()
+	return s
 }
 
 func (s *Service) SetPerUserLimit(limit int) {

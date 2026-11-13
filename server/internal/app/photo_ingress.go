@@ -21,17 +21,17 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
-	// A caption asking for a site uses the same trusted messenger media path as
-	// ordinary photo handling, but keeps the re-encoded bytes private until a
-	// site tool claims its opaque photo id.
-	if a.sites != nil && looksLikeSitePhoto(caption) {
+	// Every personal upload stays available to the sites feature for a day.
+	// A site-like caption is forwarded with its opaque id right away; an
+	// uncaptioned upload can be claimed later by “добавь фото в приглашение”.
+	if a.sites != nil {
 		id, err := a.sites.RememberPhoto(handle, image, mime)
 		if err != nil {
 			_ = r.Send(d.ctx, handle, "Не смог сохранить фото для сайта: "+err.Error()+".")
+		} else if looksLikeSitePhoto(caption) {
+			a.incoming(d, r, handle, strings.TrimSpace(caption)+"\n[Фото для мини-сайта: "+id+"]", identities...)
 			return
 		}
-		a.incoming(d, r, handle, strings.TrimSpace(caption)+"\n[Фото для мини-сайта: "+id+"]", identities...)
-		return
 	}
 	if a.photos == nil {
 		return

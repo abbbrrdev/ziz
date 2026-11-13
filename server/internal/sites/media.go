@@ -2,8 +2,6 @@ package sites
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
@@ -14,7 +12,6 @@ import (
 	"math"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/rauan/ziz/internal/sites/templates"
 )
@@ -33,42 +30,6 @@ const (
 // is all that's needed since a real id is always embedded delimited
 // ("[Фото для мини-сайта: photo_xxx]" — never glued to more id characters).
 var photoToken = regexp.MustCompile(`\bphoto_[A-Za-z0-9_-]{8,64}`)
-
-type pendingPhoto struct {
-	owner   string
-	data    []byte
-	expires time.Time
-}
-
-// RememberPhoto accepts a photo only from the existing messenger ingress.
-// The original file remains in memory, while this JPEG has no EXIF/GPS and is
-// written to disk only if the person uses it on a site.
-func (s *Service) RememberPhoto(owner string, raw []byte, mime string) (string, error) {
-	if strings.TrimSpace(owner) == "" {
-		return "", errors.New("неизвестный владелец фото")
-	}
-	data, err := normalizeSitePhoto(raw, mime)
-	if err != nil {
-		return "", err
-	}
-	id, err := randomSitePhotoID()
-	if err != nil {
-		return "", err
-	}
-	s.photosMu.Lock()
-	s.forgetPhotosLocked(s.now())
-	s.photos[id] = pendingPhoto{owner: owner, data: data, expires: s.now().Add(30 * time.Minute)}
-	s.photosMu.Unlock()
-	return id, nil
-}
-
-func randomSitePhotoID() (string, error) {
-	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return "photo_" + base64.RawURLEncoding.EncodeToString(b), nil
-}
 
 func isPhotoID(id string) bool { return photoToken.MatchString(id) && photoToken.FindString(id) == id }
 
@@ -119,48 +80,6 @@ func resizeSitePhoto(src image.Image, w, h int) image.Image {
 		}
 	}
 	return dst
-}
-
-func (s *Service) attachPhotos(site Site, content templates.SiteContent, source string) (templates.SiteContent, error) {
-	ids := photoToken.FindAllString(source, -1)
-	if len(ids) == 0 {
-		return content, nil
-	}
-	content.Photos = cleanPhotos(content.Photos)
-	seen := make(map[string]bool, len(content.Photos))
-	for _, photo := range content.Photos {
-		seen[photo.URL] = true
-	}
-	s.photosMu.Lock()
-	defer s.photosMu.Unlock()
-	s.forgetPhotosLocked(s.now())
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		if len(content.Photos) == maxSitePhotos {
-			return content, fmt.Errorf("на сайте может быть не больше %d фото", maxSitePhotos)
-		}
-		photo, ok := s.photos[id]
-		if !ok || photo.owner != site.Owner {
-			continue // Models may only reference ids received with this user's chat upload.
-		}
-		if err := s.store.WritePhoto(site.ID, id, photo.data); err != nil {
-			return content, err
-		}
-		content.Photos = append(content.Photos, templates.Photo{URL: id})
-		seen[id] = true
-		delete(s.photos, id)
-	}
-	return content, nil
-}
-
-func (s *Service) forgetPhotosLocked(now time.Time) {
-	for id, photo := range s.photos {
-		if !photo.expires.After(now) {
-			delete(s.photos, id)
-		}
-	}
 }
 
 func siteContentForRender(site Site) templates.SiteContent {
