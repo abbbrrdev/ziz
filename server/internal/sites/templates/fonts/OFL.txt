@@ -1,0 +1,6 @@
+Fonts in this directory are subsets (Latin + Cyrillic incl. Kazakh letters + ₸) of families from
+Google Fonts, all licensed under the SIL Open Font License 1.1 (https://openfontlicense.org):
+Cormorant Garamond, Yeseva One, Ysabeau, Rubik, Nunito, Oswald, Golos Text, Onest, Forum.
+Copyright belongs to their respective authors; see https://github.com/google/fonts/tree/main/ofl
+for each family's full copyright notice. Subsetting and WOFF2 conversion are permitted by the OFL;
+the fonts are not sold separately and keep their original names in the font metadata.

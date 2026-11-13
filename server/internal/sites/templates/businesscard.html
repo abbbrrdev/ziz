@@ -1,25 +1,21 @@
 {{define "page-business-card"}}{{template "head" .}}
 <body>
 <main class="business-card">
-<header class="bc-hero">
-{{if .FirstPhoto}}<img class="avatar" src="{{.FirstPhoto}}" alt="{{.C.Title}}">{{end}}
+<header class="card">
+{{if .Hero}}<img class="avatar" src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high">{{else}}<div class="avatar avatar--initial" aria-hidden="true">{{initial .C.Title}}</div>{{end}}
 <h1>{{.C.Title}}</h1>
 {{if .C.Role}}<p class="role">{{.C.Role}}</p>{{end}}
+{{if .C.Venue}}<p class="place">{{.C.Venue}}</p>{{end}}
 </header>
+{{if or .C.Phone .C.Socials}}<nav class="actions" aria-label="{{.UI.Contact}}">
+{{if .C.Phone}}<a class="primary" href="{{telURL .C.Phone}}"><span>{{.UI.Call}}</span><small>{{.C.Phone}}</small></a>
+{{with waURL .C.Phone}}<a href="{{.}}" target="_blank" rel="noopener"><span>WhatsApp</span></a>{{end}}{{end}}
+{{range .C.Socials}}<a href="{{socialURL .}}" target="_blank" rel="noopener"><span>{{socialLabel .}}</span></a>
+{{end}}</nav>{{end}}
 {{if .C.Story}}<section class="bio">{{nl2p .C.Story}}</section>{{end}}
-{{if or .C.Phone .C.Socials}}<section class="contact">
-<h2>{{.UI.Contact}}</h2>
-{{if .C.Phone}}<p class="phone"><a href="tel:{{.C.Phone}}">{{.C.Phone}}</a></p>{{end}}
-{{if .C.Socials}}<ul class="socials">
-{{range .C.Socials}}<li>{{.}}</li>
-{{end}}</ul>{{end}}
-</section>{{end}}
-{{if gt (len .C.Photos) 1}}<section class="gallery">
-<h2>{{.UI.Gallery}}</h2>
-<div class="grid">
-{{range $i, $p := .C.Photos}}{{if gt $i 0}}<figure><img src="{{$p.URL}}" alt="{{$p.Alt}}" loading="lazy"></figure>
-{{end}}{{end}}</div>
-</section>{{end}}
+{{if .C.Address}}<section class="where"><h2>{{.UI.Address}}</h2><p>{{.C.Address}}</p>{{template "maplinks" .}}</section>{{end}}
+{{template "gallery" .}}
+{{template "footer" .}}
 </main>
 </body>
 </html>

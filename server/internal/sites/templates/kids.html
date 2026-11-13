@@ -1,13 +1,28 @@
 {{define "page-kids"}}{{template "head" .}}
 <body>
 <main class="kids">
-{{template "hero" .}}
-<p class="flourish">🎈🎈🎈</p>
-{{template "details" .}}
-{{template "story" .}}
+<header class="hero">
+<svg class="balloons" viewBox="0 0 220 200" aria-hidden="true">
+<g class="b b1"><path d="M60 118c-22 0-36-22-36-46s16-42 36-42 36 18 36 42-14 46-36 46z" fill="var(--accent)"/><path d="M60 118l-5 8h10z" fill="var(--accent)"/><path d="M60 126c-6 18 8 30 0 52" stroke="var(--muted)" fill="none" stroke-width="1.5"/><ellipse cx="47" cy="56" rx="7" ry="12" fill="#fff" opacity=".35"/></g>
+<g class="b b2"><path d="M118 96c-24 0-40-24-40-50S96 0 118 0s40 20 40 46-16 50-40 50z" fill="var(--a2)"/><path d="M118 96l-5 8h10z" fill="var(--a2)"/><path d="M118 104c8 20-10 36 2 72" stroke="var(--muted)" fill="none" stroke-width="1.5"/><ellipse cx="103" cy="30" rx="8" ry="13" fill="#fff" opacity=".35"/></g>
+<g class="b b3"><path d="M172 128c-20 0-32-20-32-42s14-38 32-38 32 16 32 38-12 42-32 42z" fill="var(--a3)"/><path d="M172 128l-4 7h8z" fill="var(--a3)"/><path d="M172 135c-8 14 6 26-4 46" stroke="var(--muted)" fill="none" stroke-width="1.5"/><ellipse cx="161" cy="70" rx="6" ry="10" fill="#fff" opacity=".35"/></g>
+</svg>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{.C.Title}}</h1>
+{{if or .C.Date .C.Time}}<p class="when"><span>{{.C.Date}}</span>{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+{{if .Hero}}<figure class="photo"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+</header>
+<div class="sheet">
+{{if .C.Story}}<section class="story">{{nl2p .C.Story}}</section>{{end}}
+{{if or .C.Venue .C.Address .C.DressCode}}<section class="details">
+{{if or .C.Venue .C.Address}}<div class="tile"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</div>{{end}}
+{{if .C.DressCode}}<div class="tile"><h2>{{.UI.DressCode}}</h2><p>{{.C.DressCode}}</p></div>{{end}}
+</section>{{end}}
 {{template "program" .}}
 {{template "gallery" .}}
 {{template "rsvp" .}}
+{{template "footer" .}}
+</div>
 </main>
 </body>
 </html>

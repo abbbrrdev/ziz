@@ -1,11 +1,30 @@
-/* business-card: graphite (нейтральный тёмно-серый), cream (тёплый бежевый) */
-
-:root[data-theme="graphite"]{--bg:#f7f7f8;--surface:#eceeef;--text:#1c1e22;--muted:#5c6066;--accent:#2d3138;--accent-contrast:#fff;--border:#dfe1e4}
-@media (prefers-color-scheme:dark){:root[data-theme="graphite"]:not([data-mode="light"]){--bg:#15161a;--surface:#1f2024;--text:#f1f2f4;--muted:#a7abb3;--accent:#e4e6ea;--accent-contrast:#15161a;--border:#303338}}
-:root[data-theme="graphite"][data-mode="dark"]{--bg:#15161a;--surface:#1f2024;--text:#f1f2f4;--muted:#a7abb3;--accent:#e4e6ea;--accent-contrast:#15161a;--border:#303338}
-
-:root[data-theme="cream"]{--bg:#faf6ef;--surface:#f0e7d6;--text:#352c1f;--muted:#7d6f55;--accent:#a3762f;--accent-contrast:#fff;--border:#e4d8bd}
-@media (prefers-color-scheme:dark){:root[data-theme="cream"]:not([data-mode="light"]){--bg:#1e1911;--surface:#28221a;--text:#f3ebdb;--muted:#c3b399;--accent:#d7a24e;--accent-contrast:#1e1911;--border:#403527}}
-:root[data-theme="cream"][data-mode="dark"]{--bg:#1e1911;--surface:#28221a;--text:#f3ebdb;--muted:#c3b399;--accent:#d7a24e;--accent-contrast:#1e1911;--border:#403527}
-
-.business-card h1{font-weight:600}
+/* palettes (light + dark per theme) + layout */
+:root[data-theme="graphite"]{--bg:#16171B;--surface:#212228;--ink:#F1EFEA;--muted:#9C9EA6;--accent:#A8B9FF;--accent-ink:#16171B;--line:#2E3038;--a2:#A8B9FF;--a3:#F1EFEA;color-scheme:dark}
+:root[data-theme="graphite"][data-mode="light"]{--bg:#F3F2EF;--surface:#FFFFFF;--ink:#16171B;--muted:#62646C;--accent:#3B57D9;--accent-ink:#FFFFFF;--line:#DEDCD6;--a2:#3B57D9;--a3:#16171B;color-scheme:light}
+:root[data-theme="cream"]{--bg:#F1EFEA;--surface:#FFFFFF;--ink:#1C1C1F;--muted:#66666E;--accent:#2F54EB;--accent-ink:#FFFFFF;--line:#DEDBD3;--a2:#2F54EB;--a3:#1C1C1F;color-scheme:light}
+@media (prefers-color-scheme:dark){:root[data-theme="cream"]:not([data-mode="light"]){--bg:#18181B;--surface:#222226;--ink:#F1EFEA;--muted:#A1A1AA;--accent:#8EA2FF;--accent-ink:#18181B;--line:#303036;--a2:#8EA2FF;--a3:#F1EFEA;color-scheme:dark}}
+:root[data-theme="cream"][data-mode="dark"]{--bg:#18181B;--surface:#222226;--ink:#F1EFEA;--muted:#A1A1AA;--accent:#8EA2FF;--accent-ink:#18181B;--line:#303036;--a2:#8EA2FF;--a3:#F1EFEA;color-scheme:dark}
+:root{--display:"Z Onest","Segoe UI",Arial,sans-serif;--body:"Z Onest","Segoe UI",Arial,sans-serif;--r-input:12px}
+body{font-size:17px;background:var(--bg)}
+.business-card{max-width:520px;margin:0 auto;padding:28px 18px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:28px;padding:30px 24px 26px;text-align:left;animation:in .7s cubic-bezier(.2,.7,.2,1) both}
+@keyframes in{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+.avatar{width:96px;height:96px;border-radius:24px;object-fit:cover;margin-bottom:22px}
+.avatar--initial{display:grid;place-items:center;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:44px}
+.card h1{font-family:var(--display);font-weight:700;font-size:clamp(2rem,9vw,2.6rem);line-height:1.05;letter-spacing:-.03em}
+.role{margin-top:6px;font-size:1.1em;color:var(--accent);font-weight:500}
+.place{margin-top:2px;color:var(--muted)}
+.actions{display:grid;gap:8px;margin:14px 0 6px}
+.actions a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:0 20px;background:var(--surface);border:1px solid var(--line);border-radius:18px;text-decoration:none;font-weight:600;transition:border-color .15s}
+.actions a::after{content:"";width:9px;height:9px;border-top:2px solid var(--muted);border-right:2px solid var(--muted);transform:rotate(45deg);flex:none}
+.actions a:hover{border-color:var(--accent)}
+.actions a small{font-weight:400;color:inherit;opacity:.8;margin-left:auto;font-size:.9em}
+.actions .primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.actions .primary::after{border-color:var(--accent-ink)}
+section{padding:26px 4px 0}
+section h2{font-weight:600;font-size:.9em;color:var(--muted);margin-bottom:6px}
+.bio{font-size:1.08em;line-height:1.65}
+.bio p+p{margin-top:.7em}
+.gallery .grid{grid-template-columns:repeat(3,1fr);gap:6px}
+.gallery figure{border-radius:12px}
+.gallery img{aspect-ratio:1}

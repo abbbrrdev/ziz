@@ -20,6 +20,12 @@ type UI struct {
 	RSVPGuests string
 	RSVPWish   string
 	RSVPSubmit string
+	Where      string
+	GoogleMaps string
+	TwoGIS     string
+	MadeWith   string
+	Call       string
+	RSVPNote   string
 }
 
 // pick resolves one label for lang: kk alone for LangKK, "ru / kk" for
@@ -52,6 +58,12 @@ func newUI(lang Lang) UI {
 		RSVPName:   pick("Ваше имя", "Атыңыз", lang),
 		RSVPGuests: pick("Сколько гостей (с вами)", "Қанша қонақ", lang),
 		RSVPWish:   pick("Пожелание (необязательно)", "Тілек (міндетті емес)", lang),
-		RSVPSubmit: pick("Отправить", "Жіберу", lang),
+		RSVPSubmit: pick("Отправить ответ", "Жауап жіберу", lang),
+		Where:      pick("Где", "Қайда", lang),
+		GoogleMaps: "Google Maps",
+		TwoGIS:     pick("2ГИС", "2GIS", lang),
+		MadeWith:   pick("Сайт сделан в Ziz", "Сайтты Ziz жасады", lang),
+		Call:       pick("Позвонить", "Қоңырау шалу", lang),
+		RSVPNote:   pick("Ответьте, пожалуйста, — так мы всё подготовим заранее", "Жауап беріңізші — бәрін алдын ала дайындаймыз", lang),
 	}
 }

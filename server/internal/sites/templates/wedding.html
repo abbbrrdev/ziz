@@ -1,13 +1,21 @@
 {{define "page-wedding"}}{{template "head" .}}
 <body>
 <main class="wedding">
-{{template "hero" .}}
-<p class="flourish">❦</p>
-{{template "details" .}}
-{{template "story" .}}
+<header class="hero">
+{{if .Hero}}<figure class="arch"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{else}}<div class="arch arch--empty" aria-hidden="true"><svg viewBox="0 0 120 120"><path d="M60 98C34 80 18 64 18 44c0-12 9-22 21-22 9 0 16 5 21 13 5-8 12-13 21-13 12 0 21 10 21 22 0 20-16 36-42 54z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></div>{{end}}
+{{if .C.Occasion}}<p class="kicker">{{.C.Occasion}}</p>{{end}}
+<h1>{{.C.Title}}</h1>
+{{if or .C.Date .C.Time}}<p class="date"><span>{{.C.Date}}</span>{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+</header>
+{{if .C.Story}}<section class="story">{{nl2p .C.Story}}</section>{{end}}
+{{if or .C.Venue .C.Address .C.DressCode}}<section class="details">
+{{if or .C.Venue .C.Address}}<div class="detail"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</div>{{end}}
+{{if .C.DressCode}}<div class="detail"><h2>{{.UI.DressCode}}</h2><p>{{.C.DressCode}}</p></div>{{end}}
+</section>{{end}}
 {{template "program" .}}
 {{template "gallery" .}}
 {{template "rsvp" .}}
+{{template "footer" .}}
 </main>
 </body>
 </html>

@@ -2,6 +2,7 @@ package templates
 
 import (
 	"embed"
+	"encoding/base64"
 	"fmt"
 	"html/template"
 	"io"
@@ -15,16 +16,26 @@ var pagesFS embed.FS
 //go:embed base.css wedding.css toi.css birthday.css kids.css event.css businesscard.css menu.css
 var cssFS embed.FS
 
+// fontsFS holds subsetted WOFF2 fonts (Latin + Cyrillic incl. Kazakh letters + ₸), OFL-licensed —
+// see fonts/OFL.txt. Each page inlines only the families its Kind uses, so the HTML stays a
+// single self-contained file with no requests to third-party font servers.
+//
+//go:embed fonts/*.woff2
+var fontsFS embed.FS
+
 var funcMap = template.FuncMap{
-	"nl2p": nl2p,
+	"nl2p":        nl2p,
+	"telURL":      telURL,
+	"waURL":       waURL,
+	"socialURL":   socialURL,
+	"socialLabel": socialLabel,
+	"initial":     initial,
 }
 
 var page = template.Must(template.New("base").Funcs(funcMap).ParseFS(pagesFS, "*.html"))
 
-// entryTemplate maps each Kind to the top-level {{define}} in its .html
-// file. Dispatch happens here, in Go, rather than via a dynamic
-// {{template}} action in the templates themselves — html/template requires
-// that action's name to be a literal string.
+// entryTemplate maps each Kind to the top-level {{define}} in its .html file. Dispatch happens
+// here, in Go, because html/template requires {{template}} names to be literal strings.
 var entryTemplate = map[Kind]string{
 	Wedding:      "page-wedding",
 	Toi:          "page-toi",
@@ -35,45 +46,84 @@ var entryTemplate = map[Kind]string{
 	Menu:         "page-menu",
 }
 
-// cssByKind is base.css plus the one palette/flourish file for each Kind,
-// concatenated once at package init.
+// fontFace describes one embedded family: CSS family name, file, weight range, style.
+type fontFace struct {
+	family, file, weight, style string
+}
+
+var (
+	fCormorant       = fontFace{"Z Cormorant", "cormorant", "500 600", "normal"}
+	fCormorantItalic = fontFace{"Z Cormorant", "cormorant-italic", "400 500", "italic"}
+	fYeseva          = fontFace{"Z Yeseva", "yeseva", "400", "normal"}
+	fYsabeau         = fontFace{"Z Ysabeau", "ysabeau", "400 600", "normal"}
+	fRubik           = fontFace{"Z Rubik", "rubik", "400 800", "normal"}
+	fNunito          = fontFace{"Z Nunito", "nunito", "600 900", "normal"}
+	fOswald          = fontFace{"Z Oswald", "oswald", "500 700", "normal"}
+	fGolos           = fontFace{"Z Golos", "golos", "400 600", "normal"}
+	fOnest           = fontFace{"Z Onest", "onest", "400 700", "normal"}
+	fForum           = fontFace{"Z Forum", "forum", "400", "normal"}
+)
+
+var fontsByKind = map[Kind][]fontFace{
+	Wedding:      {fCormorant, fCormorantItalic},
+	Toi:          {fYeseva, fYsabeau},
+	Birthday:     {fRubik},
+	Kids:         {fNunito},
+	Event:        {fOswald, fGolos},
+	BusinessCard: {fOnest},
+	Menu:         {fForum, fGolos},
+}
+
+var cssFiles = map[Kind]string{
+	Wedding:      "wedding.css",
+	Toi:          "toi.css",
+	Birthday:     "birthday.css",
+	Kids:         "kids.css",
+	Event:        "event.css",
+	BusinessCard: "businesscard.css",
+	Menu:         "menu.css",
+}
+
+// cssByKind is @font-face rules + base.css + the Kind's own stylesheet, built once at init.
 var cssByKind = buildCSS()
 
 func buildCSS() map[Kind]string {
-	read := func(name string) string {
-		b, err := cssFS.ReadFile(name)
+	read := func(fs embed.FS, name string) []byte {
+		b, err := fs.ReadFile(name)
 		if err != nil {
 			panic("sites/templates: " + err.Error())
 		}
-		return string(b)
+		return b
 	}
-	base := read("base.css")
-	files := map[Kind]string{
-		Wedding:      "wedding.css",
-		Toi:          "toi.css",
-		Birthday:     "birthday.css",
-		Kids:         "kids.css",
-		Event:        "event.css",
-		BusinessCard: "businesscard.css",
-		Menu:         "menu.css",
-	}
-	out := make(map[Kind]string, len(files))
-	for k, f := range files {
-		out[k] = base + "\n" + read(f)
+	base := string(read(cssFS, "base.css"))
+	out := make(map[Kind]string, len(cssFiles))
+	for k, f := range cssFiles {
+		var b strings.Builder
+		for _, ff := range fontsByKind[k] {
+			data := base64.StdEncoding.EncodeToString(read(fontsFS, "fonts/"+ff.file+".woff2"))
+			fmt.Fprintf(&b, "@font-face{font-family:%q;src:url(data:font/woff2;base64,%s) format(\"woff2\");font-weight:%s;font-style:%s;font-display:swap}\n",
+				ff.family, data, ff.weight, ff.style)
+		}
+		b.WriteString(base)
+		b.WriteString("\n")
+		b.Write(read(cssFS, f))
+		out[k] = b.String()
 	}
 	return out
 }
 
-// view is the data every template sees: the raw content, resolved i18n
-// labels, the inlined stylesheet and a couple of fields cheaper to compute
-// once in Go than to repeat in the template language.
+// view is the data every template sees: the raw content, resolved i18n labels, the inlined
+// stylesheet and a few fields cheaper to compute once in Go than in the template language.
 type view struct {
 	C          SiteContent
 	UI         UI
 	CSS        template.CSS
-	MapsURL    string
+	MapsURL    string // Google Maps
+	TwoGISURL  string // 2GIS — the map most people in Kazakhstan actually use
 	LangAttr   string
 	FirstPhoto string
+	Hero       *Photo  // first photo, shown large in the hero
+	MorePhotos []Photo // the rest, shown in the gallery
 }
 
 func langAttr(l Lang) string {
@@ -83,18 +133,29 @@ func langAttr(l Lang) string {
 	return "ru"
 }
 
+func coords(m *Coordinates) (lat, lon string) {
+	return strconv.FormatFloat(m.Lat, 'f', 6, 64), strconv.FormatFloat(m.Lon, 'f', 6, 64)
+}
+
 func mapsURL(m *Coordinates) string {
 	if m == nil {
 		return ""
 	}
-	return "https://maps.google.com/?q=" + strconv.FormatFloat(m.Lat, 'f', 6, 64) + "," + strconv.FormatFloat(m.Lon, 'f', 6, 64)
+	lat, lon := coords(m)
+	return "https://maps.google.com/?q=" + lat + "," + lon
 }
 
-// Render writes the full HTML page for c to w. Unknown Kind is the only
-// error case; an unknown/empty Theme silently falls back to
-// DefaultTheme(c.Kind) since that's a far more common mistake (an edit that
-// named a color the Kind doesn't ship) than something worth failing a
-// background job over.
+func twoGISURL(m *Coordinates) string {
+	if m == nil {
+		return ""
+	}
+	lat, lon := coords(m)
+	return "https://2gis.kz/geo/" + lon + "," + lat
+}
+
+// Render writes the full HTML page for c to w. Unknown Kind is the only error case; an
+// unknown/empty Theme silently falls back to DefaultTheme(c.Kind) since that's a far more
+// common mistake (an edit that named a color the Kind doesn't ship) than a reason to fail.
 func Render(w io.Writer, c SiteContent) error {
 	if !c.Kind.Valid() {
 		return fmt.Errorf("sites/templates: unknown kind %q", c.Kind)
@@ -106,23 +167,23 @@ func Render(w io.Writer, c SiteContent) error {
 	if !validTheme(c.Kind, c.Theme) {
 		c.Theme = DefaultTheme(c.Kind)
 	}
-	var firstPhoto string
-	if len(c.Photos) > 0 {
-		firstPhoto = c.Photos[0].URL
-	}
 	v := view{
-		C:          c,
-		UI:         newUI(c.Lang),
-		CSS:        template.CSS(cssByKind[c.Kind]),
-		MapsURL:    mapsURL(c.Map),
-		LangAttr:   langAttr(c.Lang),
-		FirstPhoto: firstPhoto,
+		C:         c,
+		UI:        newUI(c.Lang),
+		CSS:       template.CSS(cssByKind[c.Kind]),
+		MapsURL:   mapsURL(c.Map),
+		TwoGISURL: twoGISURL(c.Map),
+		LangAttr:  langAttr(c.Lang),
+	}
+	if len(c.Photos) > 0 {
+		v.FirstPhoto = c.Photos[0].URL
+		v.Hero = &c.Photos[0]
+		v.MorePhotos = c.Photos[1:]
 	}
 	return page.ExecuteTemplate(w, name, v)
 }
 
-// RenderString is Render for callers that want the page as a string (tests,
-// previews) instead of streaming it to an http.ResponseWriter.
+// RenderString is Render for callers that want the page as a string (tests, previews).
 func RenderString(c SiteContent) (string, error) {
 	var b strings.Builder
 	if err := Render(&b, c); err != nil {
@@ -131,10 +192,9 @@ func RenderString(c SiteContent) (string, error) {
 	return b.String(), nil
 }
 
-// nl2p turns freeform text (Qwen's "story" prose) into escaped <p>
-// paragraphs, blank-line-separated, with single newlines inside a paragraph
-// as <br>. It returns template.HTML — trusted content is fine here because
-// every line is escaped by hand before being joined with the literal tags.
+// nl2p turns freeform text (Qwen's "story" prose) into escaped <p> paragraphs,
+// blank-line-separated, with single newlines inside a paragraph as <br>. Every line is
+// escaped by hand before being joined with the literal tags, so template.HTML is safe here.
 func nl2p(s string) template.HTML {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	paras := strings.Split(strings.TrimSpace(s), "\n\n")

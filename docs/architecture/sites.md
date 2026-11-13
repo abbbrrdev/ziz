@@ -5,8 +5,7 @@
 - `internal/sites/templates` — 7 самодостаточных HTML-шаблонов мини-сайтов (задача 23):
   `wedding`, `toi` (қыз ұзату / сүндет той), `birthday`, `kids`, `event`, `business-card`,
   `menu`. `go:embed`, html/template (контекстное автоэкранирование — весь текст от Qwen и
-  человека безопасен), CSS встроен в `<style>`, без внешних JS и шрифтов (только системные:
-  `-apple-system`/`Segoe UI`/`Georgia`...). У каждого шаблона 2–3 цветовые темы
+  человека безопасен), CSS и шрифты встроены в страницу (`<style>` + `@font-face` с data:-URI, WOFF2-сабсеты latin+кириллица+казахские буквы+₸ из `fonts/`, OFL — `fonts/OFL.txt`; у каждого Kind свои 1–2 семейства: свадьба — Cormorant, той — Yeseva One + Ysabeau, ДР — Rubik, детский — Nunito, событие — Oswald + Golos, визитка — Onest, меню — Forum + Golos), без JS и без запросов к сторонним серверам; вес страницы ≤ 300 КБ (тест). Палитры заданы парами светлая/тёмная на тему. Ссылки: 2ГИС и Google Maps по координатам, `tel:`/WhatsApp из телефона (только цифры, `links.go`), соцсети подписываются по домену. RSVP-форма содержит honeypot-поле `website` (сервер должен отбрасывать заполненные). У каждого шаблона 2–3 цветовые темы
   (`Themes(kind)`/`DefaultTheme(kind)`), у каждой темы — светлый/тёмный вариант через
   `prefers-color-scheme` и необязательный форс `SiteContent.Mode` (`data-mode="light"/"dark"`
   на `<html>`, по шаблону Artifact: токены на `:root[data-theme=...]`, тёмный override в
@@ -22,7 +21,7 @@
   дресс-код, история, программа (`[]ProgramItem`), фото (`[]Photo` — уже обработанные
   `internal/sites`: EXIF снят, ресайз сделан), включённость RSVP-секции, для визитки —
   роль/телефон/соцсети, для меню — `[]MenuSection`.
-- RSVP-секция в `base.html` — только разметка (форма без `action`, без JS, без honeypot):
+- RSVP-секция в `base.html` — только разметка (форма без `action`, без JS, с honeypot-полем `website`):
   слой хранения/эндпоинта/антиспама — задача `internal/sites` (Store, slugs, `data/sites.json`,
   `data/sites/<slug>/`), агентских инструментов (`create_site`/`update_site`/`site_rsvps`/…)
   и Qwen-заполнения `SiteContent` — следующий шаг (Codex), этот пакет их не трогает.

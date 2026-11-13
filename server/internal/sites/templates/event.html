@@ -1,13 +1,23 @@
 {{define "page-event"}}{{template "head" .}}
 <body>
 <main class="event">
-{{template "hero" .}}
-<p class="flourish">—</p>
-{{template "details" .}}
-{{template "story" .}}
+<header class="hero">
+{{if .Hero}}<figure class="poster"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+<div class="title">
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{.C.Title}}</h1>
+</div>
+</header>
+{{if or .C.Date .C.Time .C.Venue}}<section class="ticket" aria-label="{{.UI.When}}">
+<div class="stub-a">{{if .C.Date}}<p class="date">{{.C.Date}}</p>{{end}}{{if .C.Time}}<p class="time">{{.C.Time}}</p>{{end}}</div>
+<div class="stub-b">{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</div>
+</section>{{end}}
+{{if .C.Story}}<section class="story">{{nl2p .C.Story}}</section>{{end}}
+{{if .C.DressCode}}<section class="dress"><h2>{{.UI.DressCode}}</h2><p>{{.C.DressCode}}</p></section>{{end}}
 {{template "program" .}}
 {{template "gallery" .}}
 {{template "rsvp" .}}
+{{template "footer" .}}
 </main>
 </body>
 </html>

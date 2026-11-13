@@ -1,24 +1,23 @@
 {{define "page-menu"}}{{template "head" .}}
 <body>
 <main class="menu">
-<header class="menu-hero">
+<header class="hero">
+{{if .Hero}}<figure class="cover"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
 <h1>{{.C.Title}}</h1>
-{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}
+{{if .C.Occasion}}<p class="sub">{{.C.Occasion}}</p>{{end}}
+{{if .C.Venue}}<p class="sub">{{.C.Venue}}</p>{{end}}
 </header>
 {{if .C.Story}}<section class="intro">{{nl2p .C.Story}}</section>{{end}}
 {{range .C.MenuSections}}<section class="menu-section">
 <h2>{{.Title}}</h2>
 <ul>
-{{range .Items}}<li><span class="name">{{.Name}}</span>{{if .Note}}<span class="note">{{.Note}}</span>{{end}}<span class="price">{{.Price}}</span></li>
+{{range .Items}}<li><p class="row"><span class="name">{{.Name}}</span><span class="dots" aria-hidden="true"></span><span class="price">{{.Price}}</span></p>{{if .Note}}<p class="note">{{.Note}}</p>{{end}}</li>
 {{end}}</ul>
 </section>
 {{end}}
-{{if .C.Photos}}<section class="gallery">
-<h2>{{.UI.Gallery}}</h2>
-<div class="grid">
-{{range .C.Photos}}<figure><img src="{{.URL}}" alt="{{.Alt}}" loading="lazy"></figure>
-{{end}}</div>
-</section>{{end}}
+{{if or .C.Address .C.Phone}}<section class="contacts">{{if .C.Address}}<p>{{.C.Address}}</p>{{end}}{{if .C.Phone}}<p><a href="{{telURL .C.Phone}}">{{.C.Phone}}</a></p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{template "gallery" .}}
+{{template "footer" .}}
 </main>
 </body>
 </html>

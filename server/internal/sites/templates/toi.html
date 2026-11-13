@@ -1,13 +1,25 @@
 {{define "page-toi"}}{{template "head" .}}
 <body>
 <main class="toi">
-{{template "hero" .}}
-<p class="flourish">✦ ✦ ✦</p>
-{{template "details" .}}
-{{template "story" .}}
+<div class="frame">
+<header class="hero">
+<div class="band" aria-hidden="true"></div>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{.C.Title}}</h1>
+{{if or .C.Date .C.Time}}<div class="when"><span class="rhomb" aria-hidden="true"></span><p><span class="d">{{.C.Date}}</span>{{if .C.Time}}<span class="t">{{.C.Time}}</span>{{end}}</p><span class="rhomb" aria-hidden="true"></span></div>{{end}}
+{{if .Hero}}<figure class="portrait"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+<div class="band band--bottom" aria-hidden="true"></div>
+</header>
+{{if .C.Story}}<section class="story">{{nl2p .C.Story}}</section>{{end}}
+{{if or .C.Venue .C.Address .C.DressCode}}<section class="details">
+{{if or .C.Venue .C.Address}}<div><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</div>{{end}}
+{{if .C.DressCode}}<div><h2>{{.UI.DressCode}}</h2><p>{{.C.DressCode}}</p></div>{{end}}
+</section>{{end}}
 {{template "program" .}}
 {{template "gallery" .}}
 {{template "rsvp" .}}
+</div>
+{{template "footer" .}}
 </main>
 </body>
 </html>
