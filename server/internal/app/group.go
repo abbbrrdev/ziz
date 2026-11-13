@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
-	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -390,7 +389,7 @@ func (c telegramGroupChannel) Capabilities() group.Capabilities {
 // iMessage group reading is deliberately separately gated until task 6's
 // relay is deployed. iMessage has no native mentions or polls, so text polls
 // and the start-of-message "Ziz," trigger are used instead.
-type imessageGroupChannel struct{ bridge *imessage.Bridge }
+type imessageGroupChannel struct{ bridge iMessageSender }
 
 func (c imessageGroupChannel) Reply(ctx context.Context, msg group.Message, text, _ string) error {
 	return c.bridge.SendGroup(ctx, strings.TrimPrefix(msg.GroupID, "img:"), text)

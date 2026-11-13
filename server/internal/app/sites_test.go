@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"mime"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/web"
@@ -89,11 +92,25 @@ func TestPhotoRouteServesThroughRealMux(t *testing.T) {
 	}
 }
 
-// WhatsApp/iMessage owners have no photo-send capability today; the QR must
-// be skipped for them rather than falling back to a pasted link.
-func TestSendSiteQRSkipsOwnersWithoutPhotoCapability(t *testing.T) {
+func TestSendSiteQRSendsToIMessageRelay(t *testing.T) {
+	const token = "12345678901234567890123456789012"
+	hub := imessage.NewRelayHub(sha256.Sum256([]byte(token)), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	want := []byte("png")
+	sendSiteQR(context.Background(), router{im: hub}, "+15550001111", want)
+	req := httptest.NewRequest(http.MethodPost, "/imessage/poll", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	hub.Handler().ServeHTTP(rec, req)
+	var got struct {
+		Message *imessage.Delivery `json:"message"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got.Message == nil || string(got.Message.Photo) != string(want) {
+		t.Fatalf("QR delivery = %#v, %v", got.Message, err)
+	}
+}
+
+// WhatsApp still has no photo-send capability, and must not receive a link
+// fallback merely because a QR cannot be sent as an image.
+func TestSendSiteQRSkipsWhatsAppWithoutPhotoCapability(t *testing.T) {
 	sendSiteQR(context.Background(), router{}, "wa:1@g.us", []byte("not-a-real-png-but-irrelevant-here"))
-	sendSiteQR(context.Background(), router{}, "+15550001111", []byte("irrelevant"))
-	// No panic and no attempted send is the whole contract here; there is no
-	// channel to assert delivery on since none exists yet for these owners.
 }

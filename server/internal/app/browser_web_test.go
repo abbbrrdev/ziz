@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/web"
 )
@@ -59,5 +62,23 @@ func TestSendBrowserResultUsesOnlyPhotoCaptionOnTelegram(t *testing.T) {
 	}
 	if got := strings.Join(paths, ","); got != "/bottoken/sendPhoto" {
 		t.Fatalf("requests = %s, want only sendPhoto", got)
+	}
+}
+
+func TestSendBrowserResultUsesPhotoCaptionOnIMessage(t *testing.T) {
+	const token = "12345678901234567890123456789012"
+	hub := imessage.NewRelayHub(sha256.Sum256([]byte(token)), nil)
+	if err := sendBrowserResult(t.Context(), router{im: hub}, "+15550001111", "Итог", []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/imessage/poll", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	hub.Handler().ServeHTTP(rec, req)
+	var got struct {
+		Message *imessage.Delivery `json:"message"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got.Message == nil || got.Message.Text != "Итог" || string(got.Message.Photo) != "png" {
+		t.Fatalf("delivery = %#v, %v", got.Message, err)
 	}
 }

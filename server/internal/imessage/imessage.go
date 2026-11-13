@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -114,7 +115,9 @@ func (b *Bridge) Poll(ctx context.Context, cursor int64, interval time.Duration)
 	}
 }
 
-func (b *Bridge) since(ctx context.Context, cursor int64) ([]Message, error) {
+// ReadSince reads the next batch after cursor. It is exported for the relay,
+// which must save its cursor only after the server acknowledges each message.
+func (b *Bridge) ReadSince(ctx context.Context, cursor int64) ([]Message, error) {
 	styles := "COALESCE(c.style, 45) = 45"
 	if b.IncludeGroups {
 		styles = "COALESCE(c.style, 45) IN (43, 45)"
@@ -191,6 +194,10 @@ ORDER BY m.ROWID LIMIT 50;`, cursor, styles)
 		out = append(out, message)
 	}
 	return out, nil
+}
+
+func (b *Bridge) since(ctx context.Context, cursor int64) ([]Message, error) {
+	return b.ReadSince(ctx, cursor)
 }
 
 func value(s *string) string {
@@ -308,6 +315,49 @@ func (b *Bridge) SendGroup(ctx context.Context, chatID, text string) error {
 // SendFile delivers a file (e.g. a ticket .pkpass or QR image) by absolute path.
 func (b *Bridge) SendFile(ctx context.Context, to, path string) error {
 	return osascript(ctx, sendFileScript, to, path)
+}
+
+// SendPhoto sends an image held only in memory. Messages' AppleScript API
+// needs a file URL, so it is written to a private temporary file solely for
+// the send and removed immediately afterwards. Messages has no attachment
+// captions, therefore a non-empty caption is sent as the following bubble.
+func (b *Bridge) SendPhoto(ctx context.Context, to string, image []byte, caption string) error {
+	if len(image) == 0 {
+		return errors.New("empty iMessage photo")
+	}
+	if len(image) > 12<<20 {
+		return errors.New("iMessage photo is over 12 MB")
+	}
+	ext := ".jpg"
+	switch http.DetectContentType(image) {
+	case "image/png":
+		ext = ".png"
+	case "image/gif":
+		ext = ".gif"
+	case "image/jpeg":
+	default:
+		return errors.New("iMessage photo must be JPEG, PNG or GIF")
+	}
+	f, err := os.CreateTemp("", "ziz-imessage-*"+ext)
+	if err != nil {
+		return fmt.Errorf("create temporary iMessage photo: %w", err)
+	}
+	path := f.Name()
+	defer os.Remove(path)
+	if _, err := f.Write(image); err != nil {
+		f.Close()
+		return fmt.Errorf("write temporary iMessage photo: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close temporary iMessage photo: %w", err)
+	}
+	if err := b.SendFile(ctx, to, path); err != nil {
+		return err
+	}
+	if strings.TrimSpace(caption) != "" {
+		return b.Send(ctx, to, caption)
+	}
+	return nil
 }
 
 func osascript(ctx context.Context, script string, args ...string) error {

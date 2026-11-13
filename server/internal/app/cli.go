@@ -98,9 +98,10 @@ func doctor(ctx context.Context, plugins []Channel) error {
 			ok("Telegram", err)
 		}
 	}
-	if cfg.Has(config.ChannelIMessage) {
-		bridge := &imessage.Bridge{DBPath: cfg.ChatDB, Log: newLogger()}
-		ok("доступ к Messages (chat.db)", bridge.Check(ctx))
+	if cfg.IMessage {
+		fmt.Printf("✅ iMessage relay: слушаю %s; Mac проверяй отдельно: ziz imessage-relay --server … --token …\n", cfg.IMessageAddr)
+	} else if cfg.Has(config.ChannelIMessage) {
+		fmt.Println("   iMessage выключен (добавь ZIZ_IMESSAGE=on для ретранслятора)")
 	}
 	enabled, err := enabledPlugins(cfg, plugins)
 	if err != nil {

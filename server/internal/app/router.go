@@ -22,9 +22,19 @@ import (
 type router struct {
 	publicURL string
 	tg        *telegram.Client
-	im        *imessage.Bridge
+	im        iMessageSender
+	relay     *imessage.RelayHub
 	plugins   []Channel
 	groups    *groupManager
+}
+
+// iMessageSender is implemented by the local AppleScript bridge on the Mac
+// and by RelayHub on the Linux server. The router therefore never needs to
+// know where Messages itself is running.
+type iMessageSender interface {
+	Send(context.Context, string, string) error
+	SendGroup(context.Context, string, string) error
+	SendPhoto(context.Context, string, []byte, string) error
 }
 
 func (r router) plugin(to string) Channel {
@@ -34,6 +44,28 @@ func (r router) plugin(to string) Channel {
 		}
 	}
 	return nil
+}
+
+// SendPhoto delivers an image on channels that support it. It is deliberately
+// separate from Send because the ordinary Sender interface remains text-only.
+func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption string) error {
+	if p := r.plugin(to); p != nil {
+		return fmt.Errorf("%s cannot deliver photos", p.Name())
+	}
+	if id, ok := strings.CutPrefix(to, "tg:"); ok {
+		if r.tg == nil {
+			return errors.New("telegram channel is not enabled")
+		}
+		chatID, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return fmt.Errorf("bad telegram handle %q", to)
+		}
+		return r.tg.SendPhoto(ctx, chatID, image, caption)
+	}
+	if r.im == nil {
+		return fmt.Errorf("no channel can deliver a photo to %q", to)
+	}
+	return r.im.SendPhoto(ctx, to, image, caption)
 }
 
 func (r router) Send(ctx context.Context, to, text string) error {

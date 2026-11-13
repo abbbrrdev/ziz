@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,30 @@ func TestNormalizeHandle(t *testing.T) {
 		if got := NormalizeHandle(in); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestLoadIMessageRelaySettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_CHANNEL", "telegram,imessage")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+	t.Setenv("ZIZ_IMESSAGE", "on")
+	t.Setenv("ZIZ_IMESSAGE_ADDR", "100.95.143.21:8789")
+	t.Setenv("ZIZ_IMESSAGE_RELAY_TOKEN", "12345678901234567890123456789012")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.IMessage || c.IMessageAddr != "100.95.143.21:8789" {
+		t.Fatalf("iMessage relay = %#v", c)
+	}
+	want := sha256.Sum256([]byte("12345678901234567890123456789012"))
+	if c.IMessageRelayTokenHash != want {
+		t.Fatal("relay token was not hashed")
+	}
+	t.Setenv("ZIZ_IMESSAGE", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid iMessage mode accepted")
 	}
 }
 

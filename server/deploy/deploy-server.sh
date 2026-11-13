@@ -35,16 +35,14 @@ fi
 echo "  $arch → $bin"
 
 # Конфиг для сервера: берём локальный .env, но ключи из Связки ключей
-# раскрываем (на Linux её нет); iMessage на Linux не работает — убираем его из каналов.
+# раскрываем (на Linux её нет). iMessage остаётся в каналах: Linux обслуживает
+# только защищённый relay API, а chat.db и AppleScript остаются на Mac.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 while IFS= read -r line || [[ -n $line ]]; do
   if [[ $line =~ ^([A-Z_]+)=keychain:([^/]+)/(.+)$ ]]; then
     value=$(security find-generic-password -s "${BASH_REMATCH[2]}" -a "${BASH_REMATCH[3]}" -w)
     printf '%s=%s\n' "${BASH_REMATCH[1]}" "$value"
-  elif [[ $line =~ ^ZIZ_CHANNEL=(.*)$ ]]; then
-    channels=$(echo "${BASH_REMATCH[1]}" | tr ',' '\n' | { grep -v imessage || true; } | paste -sd, -)
-    printf 'ZIZ_CHANNEL=%s\n' "${channels:-telegram}"
   else
     printf '%s\n' "$line"
   fi

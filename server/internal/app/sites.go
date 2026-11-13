@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/rauan/ziz/internal/sites"
@@ -32,20 +31,14 @@ func (a *app) registerSitesRoutes(r router) {
 }
 
 // sendSiteQR delivers the QR as an actual photo message (задача 23 review
-// item 11 — never a pasted link). Telegram is the only channel with a photo
-// send today (telegram.Client.SendPhoto); WhatsApp and iMessage have no
-// equivalent yet, so for those owners the QR silently stays unsent rather
-// than falling back to a link, which would defeat the point of this fix.
+// item 11 — never a pasted link). Telegram and the iMessage relay support
+// photo delivery; channels without a photo transport still get no link
+// fallback, because that would defeat the point of this fix.
 func sendSiteQR(ctx context.Context, r router, owner string, png []byte) {
-	id, ok := strings.CutPrefix(owner, "tg:")
-	if !ok || r.tg == nil {
+	if strings.HasPrefix(owner, "wa:") {
 		return
 	}
-	chatID, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return
-	}
-	_ = r.tg.SendPhoto(ctx, chatID, png, "QR-код вашего сайта")
+	_ = r.SendPhoto(ctx, owner, png, "QR-код вашего сайта")
 }
 
 // notifySitesRecovered runs only after a channel router exists. The corrupt

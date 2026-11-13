@@ -83,6 +83,8 @@ func Main(plugins ...Channel) {
 		err = sendOnce(ctx, plugins, os.Args[2], strings.Join(os.Args[3:], " "))
 	case "device":
 		err = deviceCmd(os.Args[2:])
+	case "imessage-relay":
+		err = imessageRelayCmd(ctx, os.Args[2:])
 	case "call":
 		if len(os.Args) < 4 {
 			err = errors.New("usage: ziz call <+7…> <что нужно, например «узнать, работаете ли вы сегодня до 23»>")
@@ -96,7 +98,7 @@ func Main(plugins ...Channel) {
 		}
 		fmt.Printf("ziz %s (channels: %s)\n", Version, strings.Join(names, ", "))
 	default:
-		err = fmt.Errorf("unknown command %q (serve | chat | doctor | send | call | device | version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve | chat | doctor | send | call | device | imessage-relay | version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ziz:", err)

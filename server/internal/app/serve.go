@@ -48,11 +48,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.telegramBot = name
 		a.log.Info("telegram connected", "bot", "@"+name)
 	}
-	if a.cfg.Has(config.ChannelIMessage) {
-		r.im = &imessage.Bridge{DBPath: a.cfg.ChatDB, Log: a.log, IncludeGroups: a.cfg.IMessageGroups}
-		if err := r.im.Check(ctx); err != nil {
-			return err
-		}
+	if a.cfg.IMessage {
+		r.relay = imessage.NewRelayHub(a.cfg.IMessageRelayTokenHash, a.log)
+		r.im = r.relay
 	}
 	a.notifySitesRecovered(ctx, r)
 
@@ -96,6 +94,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
 		a.agent.SetRFQActions(a.rfqManager)
 	}
+	a.startIMessageRelay(ctx, d, r, groups, &wg)
 
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, BriefingSender: briefingSender{a: a, r: r}, Log: a.log, Interval: 15 * time.Second,
@@ -124,9 +123,6 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 
 	a.startTelegram(ctx, d, r, groups, &wg)
-	if err := a.startIMessage(ctx, d, r, groups, &wg); err != nil {
-		return err
-	}
 
 	a.log.Info("Ziz is online 🟢", "version", Version, "channels", strings.Join(a.cfg.Channels, ","),
 		"router", a.cfg.Router, "local", a.cfg.LocalModel,
@@ -428,53 +424,6 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			a.incoming(d, r, handle, text, ids...)
 		}
 	}()
-}
-
-// startIMessage polls the local Messages database (internal/imessage) and
-// dispatches group and private messages the same way startTelegram does.
-func (a *app) startIMessage(ctx context.Context, d *dispatcher, r router, groups *groupManager, wg *sync.WaitGroup) error {
-	if r.im == nil {
-		return nil
-	}
-	cursor := a.store.Cursor()
-	if cursor == 0 { // first start: don't answer the whole history
-		var err error
-		if cursor, err = r.im.MaxRowID(ctx); err != nil {
-			return err
-		}
-		_ = a.store.SetCursor(cursor)
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for m := range r.im.Poll(ctx, cursor, a.cfg.PollInterval) {
-			if m.IsGroup {
-				if groups != nil && a.cfg.IMessageGroups {
-					groups.Incoming(group.Message{Channel: "imessage", GroupID: "img:" + m.GroupID, Author: group.Author{ID: config.NormalizeHandle(m.Handle), Name: m.Handle}, Text: m.Text, AddressedToZiz: imessageStartsWithZiz(m.Text), ReplyToZiz: m.ReplyToZiz, QuotedText: m.QuotedText, ReplyTo: m.GUID, Image: m.Image, ImageMIME: m.ImageMIME})
-				}
-				if err := a.store.SetCursor(m.RowID); err != nil {
-					a.log.Error("save cursor", "err", err)
-				}
-				continue
-			}
-			handle := config.NormalizeHandle(m.Handle)
-			switch {
-			case !a.cfg.Allowed(handle):
-				a.log.Info("imessage: not on allow-list", "from", m.Handle)
-			case len(m.Image) > 0:
-				a.incomingPhoto(d, r, handle, m.Image, m.ImageMIME, m.Text)
-			case m.Text == "":
-				a.log.Info("imessage: skipped non-text message", "from", m.Handle)
-			default:
-				a.log.Info("message", "channel", "imessage", "from", handle, "text", trim(m.Text, 80))
-				d.dispatch(m.Handle, handle, m.Text)
-			}
-			if err := a.store.SetCursor(m.RowID); err != nil {
-				a.log.Error("save cursor", "err", err)
-			}
-		}
-	}()
-	return nil
 }
 
 func nameHint(first string) string {

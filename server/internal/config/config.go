@@ -4,6 +4,7 @@ package config
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -107,6 +108,13 @@ type Config struct {
 	VisionModel   string // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
 	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
 	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
+
+	// IMessage enables the authenticated relay API. It is deliberately a
+	// separate opt-in from ZIZ_CHANNEL: without it neither the listener nor
+	// an iMessage sender is created on the Linux server.
+	IMessage               bool              // ZIZ_IMESSAGE=on
+	IMessageAddr           string            // ZIZ_IMESSAGE_ADDR, Tailscale listener
+	IMessageRelayTokenHash [sha256.Size]byte // SHA-256(ZIZ_IMESSAGE_RELAY_TOKEN), never plaintext
 
 	// Public HTTPS endpoint (OAuth callbacks, webhooks, one-time links),
 	// separate from the unauthenticated local panel. See docs/tasks/00-public-url.md.
@@ -381,6 +389,31 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.DesktopToken, err = resolveSecret(os.Getenv("ZIZ_DESKTOP_TOKEN")); err != nil {
 		return nil, fmt.Errorf("ZIZ_DESKTOP_TOKEN: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_IMESSAGE", "off")) {
+	case "", "off", "false", "0":
+		c.IMessage = false
+	case "on", "true", "1":
+		c.IMessage = true
+	default:
+		return nil, errors.New("ZIZ_IMESSAGE must be on or off")
+	}
+	if c.IMessage {
+		if !c.Has(ChannelIMessage) {
+			return nil, errors.New("ZIZ_IMESSAGE=on requires ZIZ_CHANNEL to include imessage")
+		}
+		c.IMessageAddr = strings.TrimSpace(get("ZIZ_IMESSAGE_ADDR", ""))
+		if c.IMessageAddr == "" {
+			return nil, errors.New("ZIZ_IMESSAGE=on requires ZIZ_IMESSAGE_ADDR (a Tailscale listener such as 100.x.x.x:8789)")
+		}
+		token, tokenErr := resolveSecret(os.Getenv("ZIZ_IMESSAGE_RELAY_TOKEN"))
+		if tokenErr != nil {
+			return nil, fmt.Errorf("ZIZ_IMESSAGE_RELAY_TOKEN: %w", tokenErr)
+		}
+		if len(token) < 32 {
+			return nil, errors.New("ZIZ_IMESSAGE_RELAY_TOKEN: use a random secret of at least 32 characters")
+		}
+		c.IMessageRelayTokenHash = sha256.Sum256([]byte(token))
 	}
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
