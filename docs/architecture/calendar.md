@@ -30,4 +30,6 @@
   `address`/`duration_minutes`/`people` — структурированный итог брони) и из
   `app.scheduleCallEvent` после звонка (`voice.Result.StartsAt/Address/People`,
   заполняет голосовая модель через расширенный `finish_call`). `agent.Agent.Briefing`
-  добавляет события дня той же логикой, что почта.
+  добавляет события дня той же логикой, что почта. `GoogleClient.ListBirthdays` читает только
+  `eventTypes=birthday`; `Service.ImportBirthdays` вызывается однократно и только после согласия
+  через функцию дней рождения (`docs/architecture/people.md`).

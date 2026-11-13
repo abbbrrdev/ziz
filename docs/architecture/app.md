@@ -13,7 +13,8 @@
   startTelegram/startIMessage), tasks.go (advanceTask, watch/tickTasks,
   followup*), outreach.go, google.go (ICS, Google OAuth, почта), cloudbrowser.go
   (startWebBrowser), desktop.go (startDesktop, computers), calls.go,
-  dispatcher.go, cli.go (chat | doctor | send). Новую функциональность — в
+  dispatcher.go, cli.go (chat | doctor | send), birthday.go (проактивные напоминания о днях рождения).
+  Новую функциональность — в
   свой файл, не дописывать в существующий: `internal/lint` проваливает тесты,
   если не-тестовый .go-файл в server/ вырастет за 500 строк (кроме короткого
   allowlist для файлов, которые были такими ещё до этого правила).

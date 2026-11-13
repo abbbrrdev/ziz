@@ -25,6 +25,23 @@ func TestUpsertMergesWithoutDuplicate(t *testing.T) {
 	}
 }
 
+func TestGoogleImportDoesNotReplaceManuallySavedBirthday(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Upsert(Person{Owner: "tg:1", Name: "Дана", Birthday: "03-14", Source: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Upsert(Person{Owner: "tg:1", Name: "Дана", Birthday: "03-15", Source: "google"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Birthday != "03-14" || p.Source != "chat" {
+		t.Fatalf("Google import overwrote manual memory: %+v", p)
+	}
+}
+
 func TestDueSevenAndOneDayAndNoRepeat(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

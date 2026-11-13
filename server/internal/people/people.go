@@ -97,7 +97,10 @@ func (s *Store) Upsert(p Person) (Person, error) {
 	defer s.mu.Unlock()
 	if i := s.indexLocked(p.Owner, p.Name); i >= 0 {
 		r := &s.disk.People[i]
-		if p.Birthday != "" {
+		// A date the person supplied themselves is more trustworthy than the
+		// opaque all-day date Google exposes for a contact birthday. Importing
+		// must fill gaps, never silently replace that manual memory.
+		if p.Birthday != "" && (p.Source != "google" || r.Source == "" || r.Source == "google") {
 			r.Birthday, r.BirthYear = p.Birthday, p.BirthYear
 		}
 		r.Likes = mergeLikes(r.Likes, p.Likes)
