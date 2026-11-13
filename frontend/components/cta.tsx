@@ -1,23 +1,23 @@
-import { PixelMark } from "./pixel-mark";
-import { SendIcon } from "./icons";
+import { ArrowRightIcon } from "./icons";
 import { Reveal } from "./reveal";
 
 const telegramLink = "https://t.me/Act1on1Bot?start=landing";
 
 export function Cta() {
   return (
-    <section className="shell">
-      <Reveal className="cta">
-        <div className="cta__mark"><PixelMark size={30} /></div>
-        <p className="eyebrow">самое простое начало</p>
+    <div className="cta-section">
+      <Reveal className="cta-inner">
+        <div className="cta-tag">Начать</div>
         <h2>
-          Просто напиши <em>«привет».</em>
+          Готов начать?
         </h2>
-        <a className="btn btn--telegram" href={telegramLink} rel="noreferrer" target="_blank">
-          <SendIcon /> открыть Telegram
+        <p>Напиши «привет» — Ziz сам подскажет, с чего начать.</p>
+        <a className="btn-cta-dark" href={telegramLink} rel="noreferrer" target="_blank">
+          Написать в Telegram
+          <ArrowRightIcon />
         </a>
-        <small>сейчас в закрытом тесте · Казахстан</small>
+        <div className="cta-note">сейчас закрытый бесплатный тест · Казахстан</div>
       </Reveal>
-    </section>
+    </div>
   );
 }
