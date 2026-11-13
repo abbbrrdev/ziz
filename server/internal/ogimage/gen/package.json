@@ -1,0 +1,12 @@
+{
+  "name": "ogimage-gen",
+  "private": true,
+  "type": "module",
+  "description": "Renders internal/ogimage/assets/*.png from internal/ogimage/src/*.svg via headless Chrome. Not part of the Go build.",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.61.0"
+  }
+}

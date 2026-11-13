@@ -1,0 +1,60 @@
+package web
+
+import (
+	"html/template"
+	"net/http"
+)
+
+// Preview is a self-contained, OG-tagged landing page shown instead of an
+// immediate redirect for links Ziz sends in chat (e.g. OAuth start links):
+// chat apps build their link preview from a GET on the URL itself, so that
+// GET must render Ziz's own title/image rather than 302 straight to the
+// destination — see internal/app/google.go and connector.go.
+type Preview struct {
+	Title       string        // <title> and og:title
+	Description string        // one line, og:description and visible text
+	ImageURL    string        // absolute URL, og:image
+	ImageWidth  int           // og:image:width
+	ImageHeight int           // og:image:height
+	ButtonLabel string        // visible button text
+	TargetURL   string        // button href and meta-refresh target
+	Note        template.HTML // optional extra paragraph of trusted HTML
+}
+
+var previewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:site_name" content="Ziz">
+<meta property="og:image" content="{{.ImageURL}}">
+<meta property="og:image:width" content="{{.ImageWidth}}">
+<meta property="og:image:height" content="{{.ImageHeight}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url={{.TargetURL}}">
+<style>
+body{font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:18vh auto 0;padding:0 24px;text-align:center;color:#15142a}
+p{line-height:1.6;color:#55536e}
+a.btn{display:inline-block;margin-top:24px;padding:13px 28px;border-radius:100px;background:#15142a;color:#fff;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+<p>{{.Description}}</p>
+{{.Note}}
+<p><a class="btn" href="{{.TargetURL}}">{{.ButtonLabel}}</a></p>
+</body>
+</html>`))
+
+// WritePreview renders p. CSP matches the mini-sites pages (internal/sites):
+// no scripts, no externally-fetched resources, inline styles only.
+func WritePreview(w http.ResponseWriter, p Preview) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_ = previewTmpl.Execute(w, p)
+}

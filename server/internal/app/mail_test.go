@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/weather"
+	"github.com/rauan/ziz/internal/web"
 )
 
 func testMailSecretKey() []byte {
@@ -87,7 +89,7 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 
 	ag.SetMail(gsvc, mailClient, "off", "")
 	a := &app{cfg: &config.Config{Location: loc, MailNotifyLimit: 5}, log: log, store: st, agent: ag,
-		google: gsvc, mail: mailClient, mailWatch: watch,
+		google: gsvc, mail: mailClient, mailWatch: watch, web: web.New("https://ziz.example.kz", log),
 		clock: func() time.Time { return time.Date(2026, time.January, 1, 12, 0, 0, 0, loc) }}
 	return a, st, gsvc, mailClient, mux
 }
@@ -214,7 +216,16 @@ func TestPollMailRespectsQuietHours(t *testing.T) {
 	a.pollMail(context.Background(), d, "tg:1")
 }
 
-func TestHandleGoogleStartRedirectsToFullURL(t *testing.T) {
+// TestHandleGoogleStartIsAnOGPreviewThatNeverSpendsState: a chat app's link
+// preview is a GET on the very link Ziz sends, so that GET must render
+// Ziz's own og:title/og:image instead of 302ing straight to Google (where
+// the preview would show Google's page, not Ziz's) — and, since the GET is
+// all a preview fetcher ever does, repeating it must never spend the
+// one-time pending auth. The visible button and <meta refresh> carry the
+// real Google URL directly: ResolveStart never deletes it, only Callback
+// does, so there is no separate "/go" hop to add here the way the
+// cookie-binding connector flow needs one.
+func TestHandleGoogleStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 	a, _, gsvc, _, _ := newMailTestApp(t, &judgingLLM{})
 	raw, err := gsvc.Connect("tg:1", []string{google.ScopeGmailReadonly, google.ScopeGmailCompose})
 	if err != nil {
@@ -228,29 +239,50 @@ func TestHandleGoogleStartRedirectsToFullURL(t *testing.T) {
 	mux.HandleFunc("GET /oauth/google/start/{state}", a.handleGoogleStart)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 	u, _ := url.Parse(raw)
-	resp, err := client.Get(srv.URL + u.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d, want 302", resp.StatusCode)
-	}
-	loc := resp.Header.Get("Location")
-	if !strings.HasPrefix(loc, "https://accounts.google.com/") {
-		t.Fatalf("should redirect to Google, got %q", loc)
-	}
-	// the actual bug: scopes must survive intact, not merged into each other
-	lu, err := url.Parse(loc)
-	if err != nil {
-		t.Fatal(err)
-	}
 	wantScope := google.ScopeGmailReadonly + " " + google.ScopeGmailCompose
+	var googleURL string
+	for i := 0; i < 2; i++ { // repeat the GET a preview fetcher would make
+		resp, err := http.Get(srv.URL + u.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		text := string(body)
+		if resp.StatusCode != http.StatusOK ||
+			!strings.Contains(text, `<meta property="og:title" content="Подключить Google к Ziz">`) ||
+			!strings.Contains(text, `<meta property="og:image" content="https://ziz.example.kz/og/google.png">`) ||
+			!strings.Contains(text, `<meta property="og:image:width" content="1200">`) ||
+			!strings.Contains(text, `<meta name="twitter:card" content="summary_large_image">`) {
+			t.Fatalf("preview GET %d: status=%d body=%q", i, resp.StatusCode, text)
+		}
+		i0 := strings.Index(text, `content="0;url=`)
+		if i0 < 0 {
+			t.Fatalf("no meta refresh in body: %q", text)
+		}
+		i0 += len(`content="0;url=`)
+		googleURL = html.UnescapeString(text[i0 : strings.Index(text[i0:], `"`)+i0])
+		if !strings.HasPrefix(googleURL, "https://accounts.google.com/") {
+			t.Fatalf("meta refresh should target Google, got %q", googleURL)
+		}
+	}
+
+	// the actual original bug: scopes must survive intact, not merged into each other
+	lu, err := url.Parse(googleURL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := lu.Query().Get("scope"); got != wantScope {
 		t.Fatalf("scope = %q, want %q", got, wantScope)
+	}
+
+	// the GETs above (like a preview fetcher's) must not have spent the
+	// pending auth: the real callback still succeeds afterward.
+	state := stateFromStart(t, raw)
+	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+		t.Fatalf("callback after repeated preview GETs: %v", err)
 	}
 }
 

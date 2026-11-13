@@ -3,15 +3,20 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/rauan/ziz/internal/connector"
-	"github.com/rauan/ziz/internal/mcp"
-	"github.com/rauan/ziz/internal/store"
-	"github.com/rauan/ziz/internal/web"
 	"html"
+	"html/template"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/connector"
+	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/ogimage"
+	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/web"
 )
+
+const githubScopeNote template.HTML = `<p>GitHub запросит scope <code>repo</code> для приватных репозиториев и <code>read:org</code> для списка репозиториев организации. Если GitHub покажет 404, проверь Client ID: нужен OAuth App, не GitHub App.</p>`
 
 // handleConnectorForm keeps bearer tokens out of chat history and model input.
 // The one-time token is consumed only on POST, so a user may safely view the form first.
@@ -94,18 +99,45 @@ func (a *app) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request, 
 	web.WriteHTML(w, 200, "GitHub подключён", "<p>GitHub подключён. Вернитесь в чат с Ziz.</p>")
 }
 
+// handleConnectorOAuthStart renders an OG-tagged preview page instead of
+// redirecting straight to the provider: iMessage/Telegram/WhatsApp build
+// their chat link preview from a GET on the link Ziz sends, so that GET must
+// see Ziz's own title/image, not the provider's. StartAuthorization is a
+// read-only lookup (see internal/connector.OAuth) — repeating this GET, as a
+// preview fetcher does, never spends the one-time pending auth; only
+// Callback does. The visible button and meta refresh continue to
+// /oauth/<provider>/go/<state>, not straight to the provider, because that
+// step must also set the HttpOnly binding cookie Callback checks.
 func (a *app) handleConnectorOAuthStart(w http.ResponseWriter, r *http.Request, oauth *connector.OAuth, provider string) {
-	authorizationURL, binding, owner, name, ok := oauth.StartAuthorization(r.PathValue("state"))
+	_, _, owner, name, ok := oauth.StartAuthorization(r.PathValue("state"))
 	if !ok {
 		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела", "<p>Эта ссылка уже использована или устарела. Вернись в чат к Ziz и попроси новую.</p>")
 		return
 	}
-	if r.Method == http.MethodGet {
-		note := "<p>Продолжая, ты откроешь официальный вход сервиса.</p>"
-		if provider == "github" {
-			note = "<p>GitHub запросит scope <code>repo</code> для приватных репозиториев и <code>read:org</code> для списка репозиториев организации. Если GitHub покажет 404, проверь Client ID: нужен OAuth App, не GitHub App.</p>"
-		}
-		web.WriteHTML(w, http.StatusOK, "Подтвердить подключение", `<p>Подключаем сервис <strong>`+html.EscapeString(name)+`</strong> для аккаунта `+html.EscapeString(maskedOwner(owner))+`.</p><form method="post"><button>Продолжить к входу</button></form>`+note)
+	displayName, image, note := name, "mcp", template.HTML("")
+	if provider == "github" {
+		displayName, image, note = "GitHub", "github", githubScopeNote
+	}
+	web.WritePreview(w, web.Preview{
+		Title:       "Подключить " + displayName + " к Ziz",
+		Description: "Для аккаунта " + maskedOwner(owner) + ". Продолжая, ты откроешь официальный вход " + displayName + ".",
+		ImageURL:    a.web.URL("/og/" + image + ".png"),
+		ImageWidth:  ogimage.Width,
+		ImageHeight: ogimage.Height,
+		ButtonLabel: "Продолжить в " + displayName,
+		TargetURL:   a.web.URL("/oauth/" + provider + "/go/" + r.PathValue("state")),
+		Note:        note,
+	})
+}
+
+// handleConnectorOAuthGo is the one step that actually leaves Ziz: it sets
+// the binding cookie Callback verifies and 302s to the provider's real
+// authorization URL. Reached only via the start page's button or its meta
+// refresh — never linked anywhere a preview fetcher would see it.
+func (a *app) handleConnectorOAuthGo(w http.ResponseWriter, r *http.Request, oauth *connector.OAuth, provider string) {
+	authorizationURL, binding, _, _, ok := oauth.StartAuthorization(r.PathValue("state"))
+	if !ok {
+		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела", "<p>Эта ссылка уже использована или устарела. Вернись в чат к Ziz и попроси новую.</p>")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{

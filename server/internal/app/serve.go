@@ -155,6 +155,7 @@ func (a *app) startHTTP(ctx context.Context, r router, wg *sync.WaitGroup) {
 // ICS feed, connector/GitHub forms, recipe sharing, the browser live view)
 // and then starts the public web server (ZIZ_PUBLIC_ADDR) that serves them.
 func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
+	a.web.Handle("GET /og/{name}", a.handleOGImage) // link-preview images for OAuth start pages below
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
@@ -168,8 +169,8 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.web.Handle("GET /oauth/mcp/start/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthStart(w, r, a.connectorOAuth, "mcp")
 		})
-		a.web.Handle("POST /oauth/mcp/start/{state}", func(w http.ResponseWriter, r *http.Request) {
-			a.handleConnectorOAuthStart(w, r, a.connectorOAuth, "mcp")
+		a.web.Handle("GET /oauth/mcp/go/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthGo(w, r, a.connectorOAuth, "mcp")
 		})
 		a.web.Handle("GET /oauth/mcp/callback", func(w http.ResponseWriter, r *http.Request) { a.handleConnectorOAuthCallback(w, r, d) })
 	}
@@ -177,8 +178,8 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.web.Handle("GET /oauth/github/start/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthStart(w, r, a.githubOAuth, "github")
 		})
-		a.web.Handle("POST /oauth/github/start/{state}", func(w http.ResponseWriter, r *http.Request) {
-			a.handleConnectorOAuthStart(w, r, a.githubOAuth, "github")
+		a.web.Handle("GET /oauth/github/go/{state}", func(w http.ResponseWriter, r *http.Request) {
+			a.handleConnectorOAuthGo(w, r, a.githubOAuth, "github")
 		})
 		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
 	}
