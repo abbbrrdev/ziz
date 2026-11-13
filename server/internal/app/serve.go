@@ -215,6 +215,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
+	a.startBirthdays(ctx, d, wg)
 	if a.rfqManager != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchRFQ(ctx) }()
