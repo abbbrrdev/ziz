@@ -88,6 +88,10 @@ func (s *Server) logged(next http.Handler) http.Handler {
 
 func safeLogPath(path string) string {
 	parts := strings.Split(path, "/")
+	if len(parts) >= 3 && parts[1] == "i" {
+		parts[2] = "[redacted]" // mini-site slug is an invitation secret
+		return strings.Join(parts, "/")
+	}
 	if len(parts) >= 3 && parts[1] == "s" && parts[2] != "redeem" && parts[2] != "view" {
 		return "/s/[redacted]"
 	}

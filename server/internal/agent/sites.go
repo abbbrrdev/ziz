@@ -1,0 +1,156 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/rich"
+	"github.com/rauan/ziz/internal/sites"
+)
+
+// SitesActions is implemented by internal/sites.Service. It has no messenger
+// knowledge; rich buttons remain at the agent/app boundary.
+type SitesActions interface {
+	Create(context.Context, string, string, string) (sites.Result, error)
+	Update(context.Context, string, string, string) (sites.Result, error)
+	List(string) []sites.Result
+	Hide(string, string) (sites.Result, error)
+	RSVPs(string, string) ([]sites.RSVP, error)
+}
+
+func (a *Agent) SetSitesActions(actions SitesActions) { a.sites = actions }
+
+var errNoSites = errors.New("мини-сайты выключены (нужен ZIZ_SITES=on)")
+
+func siteTools() []tool {
+	return []tool{
+		{
+			def: claude.Tool{Name: "site_create", Description: "Создать мини-сайт: приглашение, визитку или меню. kind: wedding, toi, birthday, kids, event, business-card, menu. text — все факты, которые человек уже сообщил, без догадок. После результата отправь только url, который вернул инструмент: не придумывай и не перепечатывай длинную ссылку. Если missing не пустой, коротко спроси только эти данные.", InputSchema: schema(`{"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Kind, Text string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.sites == nil {
+					return nil, errNoSites
+				}
+				return a.sites.Create(ctx, tc.handle, p.Kind, p.Text)
+			},
+		},
+		{
+			def: claude.Tool{Name: "site_update", Description: "Частично изменить свой мини-сайт по slug: цвет, стиль, текст, программа, RSVP и т.п. change — дословная просьба человека. URL бери только из результата инструмента.", InputSchema: schema(`{"type":"object","required":["slug","change"],"properties":{"slug":{"type":"string"},"change":{"type":"string"}}}`)},
+			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Slug, Change string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.sites == nil {
+					return nil, errNoSites
+				}
+				return a.sites.Update(ctx, tc.handle, strings.TrimSpace(p.Slug), p.Change)
+			},
+		},
+		{
+			def: claude.Tool{Name: "site_list", Description: "Список только своих мини-сайтов с их состоянием и серверными короткими ссылками.", InputSchema: schema(`{"type":"object","properties":{}}`)},
+			run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
+				if a.sites == nil {
+					return nil, errNoSites
+				}
+				return a.sites.List(tc.handle), nil
+			},
+		},
+		{
+			def: claude.Tool{Name: "site_preview_styles", Description: "Показать кнопки выбора дизайна/палитры для сайта. Сначала вызови без style: получишь дизайны; после выбора вызови с выбранным style: получишь палитры. slug нужен, чтобы выбор было легко применить следующей командой site_update.", InputSchema: schema(`{"type":"object","required":["slug","kind"],"properties":{"slug":{"type":"string"},"kind":{"type":"string"},"style":{"type":"string"}}}`)},
+			run: runSitePreviewStyles,
+		},
+		{
+			def: claude.Tool{Name: "site_rsvp_list", Description: "Сводка приватных RSVP-ответов гостей для владельца сайта. Никогда не вызывай в группе.", InputSchema: schema(`{"type":"object","required":["slug"],"properties":{"slug":{"type":"string"}}}`)},
+			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Slug string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.sites == nil {
+					return nil, errNoSites
+				}
+				rsvps, err := a.sites.RSVPs(tc.handle, strings.TrimSpace(p.Slug))
+				if err != nil {
+					return nil, err
+				}
+				return rsvpSummary(rsvps), nil
+			},
+		},
+		{
+			def: claude.Tool{Name: "site_hide", Description: "Скрыть свой мини-сайт по slug. Страница и RSVP сразу перестают быть доступны публично, данные остаются у владельца.", InputSchema: schema(`{"type":"object","required":["slug"],"properties":{"slug":{"type":"string"}}}`)},
+			run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+				var p struct{ Slug string }
+				if err := json.Unmarshal(in, &p); err != nil {
+					return nil, err
+				}
+				if a.sites == nil {
+					return nil, errNoSites
+				}
+				return a.sites.Hide(tc.handle, strings.TrimSpace(p.Slug))
+			},
+		},
+	}
+}
+
+func runSitePreviewStyles(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+	var p struct{ Slug, Kind, Style string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if a.sites == nil {
+		return nil, errNoSites
+	}
+	options := sites.StyleOptions(strings.TrimSpace(p.Kind), strings.TrimSpace(p.Style))
+	if p.Style == "" && len(options) == 1 {
+		// Kinds without alternative layouts still need a palette picker.
+		p.Style = options[0].Style
+		options = sites.StyleOptions(strings.TrimSpace(p.Kind), p.Style)
+	}
+	if len(options) == 0 {
+		return nil, fmt.Errorf("для этого вида нет такого стиля")
+	}
+	if a.rich == nil || len(options) == 1 {
+		return options, nil
+	}
+	items := make([]rich.Option, 0, len(options))
+	for _, option := range options {
+		choice := fmt.Sprintf("site_update %s: стиль %s", strings.TrimSpace(p.Slug), option.Style)
+		if option.Theme != "" {
+			choice += ", палитра " + option.Theme
+		}
+		items = append(items, rich.Option{Title: option.Label, Choice: choice})
+	}
+	title := "Выбери стиль"
+	if p.Style != "" {
+		title = "Выбери палитру"
+	}
+	if err := a.rich.ShowOptions(ctx, tc.handle, tc.group, rich.Options{Title: title, Items: items}); err != nil {
+		if errors.Is(err, rich.ErrAlreadyShown) {
+			return map[string]any{"shown": false, "note": "карточка уже показана; жди выбора"}, nil
+		}
+		return nil, err
+	}
+	return map[string]any{"shown": true, "next": "получи выбор человека и вызови site_update с его slug и change"}, nil
+}
+
+func rsvpSummary(in []sites.RSVP) map[string]any {
+	counts := map[string]int{"yes": 0, "maybe": 0, "no": 0}
+	guests := 0
+	items := make([]map[string]any, 0, len(in))
+	for _, v := range in {
+		counts[v.Answer]++
+		if v.Answer == "yes" || v.Answer == "maybe" {
+			guests += v.Guests
+		}
+		items = append(items, map[string]any{"name": v.Name, "answer": v.Answer, "guests": v.Guests, "wish": v.Wish})
+	}
+	return map[string]any{"total": len(in), "yes": counts["yes"], "maybe": counts["maybe"], "no": counts["no"], "guests_yes_or_maybe": guests, "responses": items}
+}

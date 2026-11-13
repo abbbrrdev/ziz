@@ -38,6 +38,7 @@ import (
 	"github.com/rauan/ziz/internal/rfq"
 	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/shortlink"
+	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/speech"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
@@ -143,6 +144,7 @@ type app struct {
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
 	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
+	sites          *sites.Service   // nil unless ZIZ_SITES=on
 	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
@@ -252,6 +254,21 @@ func setup() (*app, error) {
 		}
 		a.people = peopleStore
 		ag.SetPeople(peopleStore)
+	}
+	if cfg.Sites {
+		siteStore, err := sites.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("sites: %w", err)
+		}
+		var localModel agent.LLM
+		if cfg.LocalURL != "" && cfg.LocalModel != "" {
+			lc := local.New(cfg.LocalURL, cfg.LocalModel)
+			lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
+			localModel = lc
+		}
+		siteService := sites.NewService(siteStore, sites.NewFiller(localModel, cloudLLM(cfg)), cfg.PublicURL)
+		a.sites = siteService
+		ag.SetSitesActions(siteService)
 	}
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
 		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)

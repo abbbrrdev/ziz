@@ -108,7 +108,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
 	a.startWebBrowser(ctx, d, r, &wg)
 
-	a.registerRoutes(ctx, d, &wg)
+	a.registerRoutes(ctx, d, r, &wg)
 
 	if err := a.startWatchers(ctx, d, r, &wg); err != nil {
 		return err
@@ -155,7 +155,7 @@ func (a *app) startHTTP(ctx context.Context, r router, wg *sync.WaitGroup) {
 // registerRoutes wires every public route onto a.web (OAuth callbacks, the
 // ICS feed, connector/GitHub forms, recipe sharing, the browser live view)
 // and then starts the public web server (ZIZ_PUBLIC_ADDR) that serves them.
-func (a *app) registerRoutes(ctx context.Context, d *dispatcher, wg *sync.WaitGroup) {
+func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
@@ -185,6 +185,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, wg *sync.WaitGr
 	}
 	a.web.Handle("GET /r/{code}", a.handleRecipeShare)
 	a.web.Handle("GET /l/{id}", a.handleShortlink)
+	a.registerSitesRoutes(r)
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
 	}

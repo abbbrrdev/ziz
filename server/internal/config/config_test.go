@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -196,5 +197,25 @@ func TestLoadBirthdaySettings(t *testing.T) {
 	t.Setenv("ZIZ_BIRTHDAYS", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid birthday mode accepted")
+	}
+}
+
+func TestLoadSitesSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_SITES", "on")
+	if _, err := Load("does-not-exist.env"); err == nil || !strings.Contains(err.Error(), "ZIZ_PUBLIC_URL") {
+		t.Fatalf("sites without public URL: %v", err)
+	}
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz/")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Sites || c.PublicURL != "https://ziz.example.kz" {
+		t.Fatalf("sites config = %#v", c)
+	}
+	t.Setenv("ZIZ_SITES", "maybe")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("invalid ZIZ_SITES must fail")
 	}
 }

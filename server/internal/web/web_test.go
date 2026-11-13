@@ -81,7 +81,7 @@ func TestURL(t *testing.T) {
 }
 
 func TestSafeLogPathRedactsBrowserSecrets(t *testing.T) {
-	for in, want := range map[string]string{"/s/bearer-token": "/s/[redacted]", "/s/view/session-secret/shot": "/s/view/[redacted]/shot", "/s/redeem": "/s/redeem"} {
+	for in, want := range map[string]string{"/s/bearer-token": "/s/[redacted]", "/s/view/session-secret/shot": "/s/view/[redacted]/shot", "/s/redeem": "/s/redeem", "/i/secret-slug/qr.svg": "/i/[redacted]/qr.svg"} {
 		if got := safeLogPath(in); got != want {
 			t.Fatalf("safeLogPath(%q)=%q want %q", in, got, want)
 		}

@@ -152,6 +152,9 @@ type Config struct {
 	// Birthdays enables private birthday memory, gift ideas and flower-order
 	// preparation. It stays opt-in because it stores relationship details.
 	Birthdays bool // ZIZ_BIRTHDAYS=on
+	// Sites enables private mini-sites (invitations, business cards and menus)
+	// and their public RSVP endpoint.
+	Sites bool // ZIZ_SITES=on
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -311,6 +314,14 @@ func Load(envFile string) (*Config, error) {
 	default:
 		return nil, errors.New("ZIZ_BIRTHDAYS must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_SITES", "off")) {
+	case "", "off", "false", "0":
+		c.Sites = false
+	case "on", "true", "1":
+		c.Sites = true
+	default:
+		return nil, errors.New("ZIZ_SITES must be on or off")
+	}
 	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 
 	c.Calls = strings.ToLower(get("ZIZ_CALLS", "test"))
@@ -460,6 +471,9 @@ func Load(envFile string) (*Config, error) {
 
 	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")
 	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
+	if c.Sites && c.PublicURL == "" {
+		return nil, errors.New("ZIZ_SITES=on, но нет ZIZ_PUBLIC_URL (нужна ссылка для гостей)")
+	}
 
 	secretKeyRaw, err := resolveSecret(os.Getenv("ZIZ_SECRET_KEY"))
 	if err != nil {
