@@ -1,0 +1,36 @@
+{{define "page-wedding-scrapbook"}}{{template "head" .}}
+<body>
+<main class="sb">
+<header class="hero">
+{{if .Hero}}<figure class="polaroid p-main"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+<div class="title-card torn">
+{{if .C.Occasion}}<p class="type">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}{{.Names.First}} <i>&amp;</i> {{.Names.Second}}{{else}}{{.Names.First}}{{end}}</h1>
+</div>
+{{if .DP}}<p class="stamp" aria-label="{{.C.Date}}"><span>{{.DP.Day}}.{{.DP.Month}}</span><small>{{.DP.Year}}</small></p>{{end}}
+</header>
+{{if .C.Story}}<section class="letter"><h2 class="hand">{{.UI.DearGuests}}</h2><div class="type">{{nl2p .C.Story}}</div></section>{{end}}
+<section class="ticket" aria-label="{{.UI.Where}}">
+<div class="t-main">
+<p class="t-label">{{.UI.Where}}</p>
+{{if .C.Venue}}<p class="t-venue">{{.C.Venue}}</p>{{end}}
+{{if .C.Address}}<p class="t-addr">{{.C.Address}}</p>{{end}}
+{{template "maplinks" .}}
+</div>
+<div class="t-stub">{{if .C.Date}}<p>{{.C.Date}}</p>{{end}}{{if .C.Time}}<p class="t-time">{{.C.Time}}</p>{{end}}</div>
+</section>
+{{if .Cal}}<section class="cal-card taped">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{if .C.Program}}<section class="program"><h2 class="hand">{{.UI.Program}}</h2>
+<ol class="film">{{range .C.Program}}<li><time>{{.Time}}</time><span>{{.Title}}</span></li>{{end}}</ol></section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress note-card"><h2 class="hand">{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p class="type">{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{if .MorePhotos}}<section class="gallery board" aria-label="{{.UI.Gallery}}"><h2 class="hand">{{.UI.Gallery}}</h2>
+<div class="pile">{{range .MorePhotos}}<figure class="polaroid"><img src="{{.URL}}" alt="{{.Alt}}" loading="lazy" decoding="async"></figure>{{end}}</div></section>{{end}}
+{{template "rsvp" .}}
+<footer class="closing"><p class="hand">{{.UI.Waiting}}</p><p class="type">{{.UI.WithLove}} {{.C.Title}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

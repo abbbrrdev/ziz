@@ -10,10 +10,10 @@ import (
 	"strings"
 )
 
-//go:embed base.html wedding.html toi.html birthday.html kids.html event.html businesscard.html menu.html
+//go:embed *.html
 var pagesFS embed.FS
 
-//go:embed base.css wedding.css toi.css birthday.css kids.css event.css businesscard.css menu.css
+//go:embed *.css
 var cssFS embed.FS
 
 // fontsFS holds subsetted WOFF2 fonts (Latin + Cyrillic incl. Kazakh letters + ₸), OFL-licensed —
@@ -30,6 +30,9 @@ var funcMap = template.FuncMap{
 	"socialURL":   socialURL,
 	"socialLabel": socialLabel,
 	"initial":     initial,
+	"icon":        icon,
+	"programIcon": programIcon,
+	"firstUpper":  firstUpper,
 }
 
 var page = template.Must(template.New("base").Funcs(funcMap).ParseFS(pagesFS, "*.html"))
@@ -62,7 +65,21 @@ var (
 	fGolos           = fontFace{"Z Golos", "golos", "400 600", "normal"}
 	fOnest           = fontFace{"Z Onest", "onest", "400 700", "normal"}
 	fForum           = fontFace{"Z Forum", "forum", "400", "normal"}
+	fBadScript       = fontFace{"Z Script", "badscript", "400", "normal"}
+	fPlayfair        = fontFace{"Z Playfair", "playfair", "400 700", "normal"}
+	fPlayfairItalic  = fontFace{"Z Playfair", "playfair-italic", "400 500", "italic"}
+	fPlexMono        = fontFace{"Z Mono", "plexmono", "400", "normal"}
+	fCaveat          = fontFace{"Z Hand", "caveat", "600", "normal"}
+	fAlice           = fontFace{"Z Alice", "alice", "400", "normal"}
 )
+
+// styleFonts / styleCSS describe the non-classic designs, keyed "kind/style".
+var styleFonts = map[string][]fontFace{
+	"wedding/bordeaux":  {fBadScript, fCormorant},
+	"wedding/editorial": {fPlayfair, fPlayfairItalic, fBadScript},
+	"wedding/scrapbook": {fPlexMono, fBadScript, fCormorant},
+	"wedding/sketch":    {fCaveat, fAlice},
+}
 
 var fontsByKind = map[Kind][]fontFace{
 	Wedding:      {fCormorant, fCormorantItalic},
@@ -84,10 +101,18 @@ var cssFiles = map[Kind]string{
 	Menu:         "menu.css",
 }
 
-// cssByKind is @font-face rules + base.css + the Kind's own stylesheet, built once at init.
-var cssByKind = buildCSS()
+// cssByKey is @font-face rules + base.css + the design's stylesheet, keyed "kind/style",
+// built once at init. Classic files are named after the Kind; styles are "<kind>-<style>.css".
+var cssByKey = buildCSS()
 
-func buildCSS() map[Kind]string {
+func styleKey(k Kind, style string) string {
+	if style == "" {
+		style = StyleClassic
+	}
+	return string(k) + "/" + style
+}
+
+func buildCSS() map[string]string {
 	read := func(fs embed.FS, name string) []byte {
 		b, err := fs.ReadFile(name)
 		if err != nil {
@@ -96,18 +121,27 @@ func buildCSS() map[Kind]string {
 		return b
 	}
 	base := string(read(cssFS, "base.css"))
-	out := make(map[Kind]string, len(cssFiles))
-	for k, f := range cssFiles {
+	build := func(fonts []fontFace, file string) string {
 		var b strings.Builder
-		for _, ff := range fontsByKind[k] {
+		for _, ff := range fonts {
 			data := base64.StdEncoding.EncodeToString(read(fontsFS, "fonts/"+ff.file+".woff2"))
 			fmt.Fprintf(&b, "@font-face{font-family:%q;src:url(data:font/woff2;base64,%s) format(\"woff2\");font-weight:%s;font-style:%s;font-display:swap}\n",
 				ff.family, data, ff.weight, ff.style)
 		}
 		b.WriteString(base)
 		b.WriteString("\n")
-		b.Write(read(cssFS, f))
-		out[k] = b.String()
+		b.Write(read(cssFS, file))
+		return b.String()
+	}
+	out := map[string]string{}
+	for k, f := range cssFiles {
+		out[styleKey(k, StyleClassic)] = build(fontsByKind[k], f)
+	}
+	for k, list := range styles {
+		for _, st := range list {
+			key := styleKey(k, st.Name)
+			out[key] = build(styleFonts[key], string(k)+"-"+st.Name+".css")
+		}
 	}
 	return out
 }
@@ -124,6 +158,13 @@ type view struct {
 	FirstPhoto string
 	Hero       *Photo  // first photo, shown large in the hero
 	MorePhotos []Photo // the rest, shown in the gallery
+
+	Cal       *Calendar  // month grid when DateISO is set
+	DP        *DateParts // DateISO as big numerals
+	Countdown string     // RFC 3339 target for the countdown, "" without DateISO
+	Names     Names      // Title split into the two names, if it is a couple
+	Monogram  string     // "А&А"
+	Colors    []string   // validated DressColors
 }
 
 func langAttr(l Lang) string {
@@ -164,16 +205,28 @@ func Render(w io.Writer, c SiteContent) error {
 	if !ok {
 		return fmt.Errorf("sites/templates: no template wired for kind %q", c.Kind)
 	}
-	if !validTheme(c.Kind, c.Theme) {
-		c.Theme = DefaultTheme(c.Kind)
+	if c.Style == "" || !validStyle(c.Kind, c.Style) {
+		c.Style = StyleClassic
+	}
+	if c.Style != StyleClassic {
+		name += "-" + c.Style
+	}
+	if !validTheme(c.Kind, c.Style, c.Theme) {
+		c.Theme = ThemesFor(c.Kind, c.Style)[0]
 	}
 	v := view{
 		C:         c,
 		UI:        newUI(c.Lang),
-		CSS:       template.CSS(cssByKind[c.Kind]),
+		CSS:       template.CSS(cssByKey[styleKey(c.Kind, c.Style)]),
 		MapsURL:   mapsURL(c.Map),
 		TwoGISURL: twoGISURL(c.Map),
 		LangAttr:  langAttr(c.Lang),
+		Cal:       newCalendar(c.DateISO, c.Lang),
+		DP:        dateParts(c.DateISO),
+		Countdown: countdownTarget(c.DateISO, c.Time),
+		Names:     splitNames(c.Title),
+		Monogram:  monogram(c.Title),
+		Colors:    cleanColors(c.DressColors),
 	}
 	if len(c.Photos) > 0 {
 		v.FirstPhoto = c.Photos[0].URL

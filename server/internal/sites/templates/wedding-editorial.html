@@ -1,0 +1,27 @@
+{{define "page-wedding-editorial"}}{{template "head" .}}
+<body>
+<main class="ed">
+<header class="cover">
+<p class="masthead"><span>{{if .C.Occasion}}{{.C.Occasion}}{{else}}{{.UI.DearGuests}}{{end}}</span>{{if .DP}}<span>{{.DP.Year}}</span>{{end}}</p>
+<h1 aria-label="{{.C.Title}}" style="--n:{{.Names.Longest}}"><span class="n1">{{.Names.First}}</span>{{if .Names.Second}}<span class="amp" aria-hidden="true">&amp;</span><span class="n2">{{.Names.Second}}</span>{{end}}</h1>
+{{if .Hero}}<figure class="cover-photo"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+<div class="dateline">
+{{if .DP}}<p class="dnum"><span>{{.DP.Day}}</span><span>{{.DP.Month}}</span></p>{{else if .C.Date}}<p class="dtext">{{.C.Date}}</p>{{end}}
+<div class="dmeta">{{if .C.Date}}<p>{{.C.Date}}</p>{{end}}{{if .C.Time}}<p>{{.C.Time}}</p>{{end}}{{if .C.Venue}}<p>{{.C.Venue}}</p>{{end}}</div>
+</div>
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2><div class="cols">{{nl2p .C.Story}}</div></section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}{{template "countdown" .}}</section>{{else}}{{template "countdown" .}}{{end}}
+{{if .C.Program}}<section class="program"><h2>{{.UI.Program}}</h2>
+<ol class="road">{{range .C.Program}}<li><time>{{.Time}}</time><span>{{firstUpper .Title}}</span></li>{{end}}</ol></section>{{end}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{template "gallery" .}}
+{{template "rsvp" .}}
+<footer class="closing"><p class="big" aria-hidden="true">{{.Monogram}}</p><p class="script">{{.UI.Waiting}}</p></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

@@ -76,8 +76,52 @@ var themes = map[Kind][]string{
 	Menu:         {"bistro", "chaihana", "mono"},
 }
 
-// Themes returns the palette names k supports.
+// Themes returns the palette names of k's classic style.
 func Themes(k Kind) []string { return themes[k] }
+
+// StyleClassic is the original layout every Kind has. Other styles are separate designs
+// (layout + fonts + ornaments), each with its own palettes.
+const StyleClassic = "classic"
+
+// styles lists the extra designs per Kind with their palettes; the first palette is the default.
+// Order matters: it is the order a picker offers them.
+var styles = map[Kind][]styleDef{
+	Wedding: {
+		{"bordeaux", []string{"wine", "cocoa"}},
+		{"editorial", []string{"rouge", "noir"}},
+		{"scrapbook", []string{"sepia", "olive"}},
+		{"sketch", []string{"cherry", "ink"}},
+	},
+}
+
+type styleDef struct {
+	Name   string
+	Themes []string
+}
+
+// Styles returns every design available for k, StyleClassic first.
+func Styles(k Kind) []string {
+	out := []string{StyleClassic}
+	for _, s := range styles[k] {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// ThemesFor returns the palettes of one style of k (nil for an unknown style).
+func ThemesFor(k Kind, style string) []string {
+	if style == "" || style == StyleClassic {
+		return themes[k]
+	}
+	for _, s := range styles[k] {
+		if s.Name == style {
+			return s.Themes
+		}
+	}
+	return nil
+}
+
+func validStyle(k Kind, style string) bool { return ThemesFor(k, style) != nil }
 
 // DefaultTheme returns the first (and generally the most neutral) palette
 // for k, used when SiteContent.Theme is empty or not one of Themes(k).
@@ -89,8 +133,8 @@ func DefaultTheme(k Kind) string {
 	return t[0]
 }
 
-func validTheme(k Kind, theme string) bool {
-	for _, t := range themes[k] {
+func validTheme(k Kind, style, theme string) bool {
+	for _, t := range ThemesFor(k, style) {
 		if t == theme {
 			return true
 		}
@@ -108,6 +152,12 @@ type Coordinates struct {
 type ProgramItem struct {
 	Time  string
 	Title string
+}
+
+// Note is a free-form info block: «Подарки», «Пожелания», «Дети», «Трансфер»…
+type Note struct {
+	Title string
+	Text  string
 }
 
 // Photo is one already-processed (EXIF stripped, resized, re-encoded by
@@ -137,21 +187,26 @@ type MenuSection struct {
 // page. Fields unused by a given Kind are simply ignored.
 type SiteContent struct {
 	Kind  Kind
-	Theme string // one of Themes(Kind); DefaultTheme(Kind) if empty/unknown
+	Style string // one of Styles(Kind); StyleClassic if empty/unknown
+	Theme string // one of ThemesFor(Kind, Style); the style's first palette if empty/unknown
 	Mode  Mode
 	Lang  Lang
 
 	Title    string // headline, e.g. "Айгерим и Арман"
 	Occasion string // subtitle under the title: "Қыз ұзату", "Юбилей, 55 лет", "Тұсаукесер"
 	Date     string // already formatted for display, e.g. "14 марта 2026"
+	DateISO  string // optional "2026-03-14": enables the month calendar and the countdown
 	Time     string
 	Venue    string
 	Address  string
 	Map      *Coordinates
 
-	DressCode string
-	Story     string // short free text: how they met, a welcome note, a bio
-	Program   []ProgramItem
+	DressCode   string
+	DressColors []string // optional palette for guests, "#7B1E2B"; invalid values are dropped
+	Story       string   // short free text: how they met, a welcome note, a bio
+	Program     []ProgramItem
+
+	Notes []Note // extra blocks: gifts, wishes, kids, transfer…
 
 	RSVP bool // render the RSVP section; the form target is internal/sites's job
 

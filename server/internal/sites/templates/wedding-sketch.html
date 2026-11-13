@@ -1,0 +1,30 @@
+{{define "page-wedding-sketch"}}{{template "head" .}}
+<body>
+<svg width="0" height="0" class="sr" aria-hidden="true"><defs>
+<symbol id="sk-branch" viewBox="0 0 220 60"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 40c40-8 90-22 140-20s60 8 72 10"/><path d="M40 33c-4-10 2-20 12-22-2 10-6 17-12 22zM40 33c8-6 18-6 24 0-9 4-17 3-24 0z"/><path d="M84 25c-2-11 6-19 16-19-3 9-8 15-16 19zM84 25c9-4 19-2 24 5-10 2-18 0-24-5z"/><path d="M130 21c0-10 8-17 18-16-4 9-10 14-18 16zM130 21c9-2 18 2 22 9-10 1-17-3-22-9z"/><path d="M176 24c3-9 12-13 21-10-5 7-12 11-21 10z"/><circle cx="62" cy="44" r="2.4"/><circle cx="118" cy="38" r="2.4"/><circle cx="164" cy="36" r="2.4"/></g></symbol>
+<symbol id="sk-rings" viewBox="0 0 120 80"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M47 30c-15-2-28 9-28 23s11 22 25 21 27-12 26-26c-1-9-9-17-23-18z"/><path d="M73 32c-14 0-26 10-25 23 1 12 13 20 26 18s23-12 22-25c-1-10-10-16-23-16z"/><path d="M42 29l5-9 6 9M47 20l-1-6M41 16l-3-4M53 16l3-4"/></g></symbol>
+<symbol id="sk-heart" viewBox="0 0 60 56"><path d="M30 50C16 40 5 31 6 18c1-8 8-13 15-12 5 1 8 5 9 9 1-5 5-9 11-9 8 0 14 7 13 15-1 12-12 20-24 29z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 18c1-3 3-5 6-6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+</defs></svg>
+<main class="sk">
+<header class="hero">
+<svg class="doodle branch top" aria-hidden="true"><use href="#sk-branch"/></svg>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+<h1>{{if .Names.Second}}<span>{{.Names.First}}</span><svg class="doodle rings" aria-hidden="true"><use href="#sk-rings"/></svg><span>{{.Names.Second}}</span>{{else}}{{.Names.First}}{{end}}</h1>
+{{if .C.Date}}<p class="date">{{.C.Date}}{{if .C.Time}}<span>{{.C.Time}}</span>{{end}}</p>{{end}}
+{{if .Hero}}<figure class="frame"><img src="{{.Hero.URL}}" alt="{{.Hero.Alt}}" fetchpriority="high"></figure>{{end}}
+</header>
+{{if .C.Story}}<section class="story"><h2>{{.UI.DearGuests}}</h2>{{nl2p .C.Story}}</section>{{end}}
+{{if .Cal}}<section class="when">{{template "calendar" .}}</section>{{end}}
+{{template "countdown" .}}
+{{template "program-icons" .}}
+{{if or .C.Venue .C.Address}}<section class="where"><h2>{{.UI.Where}}</h2>{{if .C.Venue}}<p class="venue">{{.C.Venue}}</p>{{end}}{{if .C.Address}}<p class="address">{{.C.Address}}</p>{{end}}{{template "maplinks" .}}</section>{{end}}
+{{if or .C.DressCode .Colors}}<section class="dress"><h2>{{.UI.DressCode}}</h2>{{if .C.DressCode}}<p>{{.C.DressCode}}</p>{{end}}{{template "colors" .}}</section>{{end}}
+{{template "notes" .}}
+{{template "gallery" .}}
+{{template "rsvp" .}}
+<footer class="closing"><svg class="doodle heart" aria-hidden="true"><use href="#sk-heart"/></svg><p class="wait">{{.UI.Waiting}}</p><p class="sign">{{.C.Title}}</p><svg class="doodle branch bottom" aria-hidden="true"><use href="#sk-branch"/></svg></footer>
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}

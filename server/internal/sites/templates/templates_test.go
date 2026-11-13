@@ -30,7 +30,10 @@ func fixture(k Kind) SiteContent {
 			{Time: "18:00", Title: "Сбор гостей " + xss},
 			{Time: "19:00", Title: "Тосты"},
 		},
-		RSVP: true,
+		DateISO:     "2026-03-14",
+		DressColors: []string{"#7A1424", "#F6EEE3", "red;background:url(x)", "javascript:alert(1)"},
+		Notes:       []Note{{Title: "Подарки " + xss, Text: "Конверт " + xss}},
+		RSVP:        true,
 		Photos: []Photo{
 			{URL: "https://example.com/a.jpg", Alt: "Фото 1 " + xss},
 			{URL: "https://example.com/b.jpg", Alt: "Фото 2"},
@@ -53,31 +56,60 @@ func fixture(k Kind) SiteContent {
 	return base
 }
 
+// allStyles is classic plus every extra style of k (Styles already lists classic first).
+func allStyles(k Kind) []string { return Styles(k) }
+
 func TestRenderAllKindsNoPanicAndEscaped(t *testing.T) {
 	for _, k := range Kinds {
-		for _, theme := range Themes(k) {
-			for _, mode := range []Mode{ModeAuto, ModeLight, ModeDark} {
-				for _, lang := range []Lang{LangRU, LangKK, LangBoth} {
-					c := fixture(k)
-					c.Theme = theme
-					c.Mode = mode
-					c.Lang = lang
-					out, err := RenderString(c)
-					if err != nil {
-						t.Fatalf("%s/%s/%s/%s: %v", k, theme, mode, lang, err)
-					}
-					if strings.Contains(out, "<script>") {
-						t.Fatalf("%s/%s/%s/%s: unescaped <script> in output", k, theme, mode, lang)
-					}
-					if !strings.Contains(out, "&lt;script&gt;") {
-						t.Fatalf("%s/%s/%s/%s: expected escaped xss marker in output", k, theme, mode, lang)
-					}
-					if !strings.Contains(out, "<!DOCTYPE html>") {
-						t.Fatalf("%s/%s/%s/%s: missing doctype", k, theme, mode, lang)
+		for _, style := range allStyles(k) {
+			for _, theme := range ThemesFor(k, style) {
+				for _, mode := range []Mode{ModeAuto, ModeLight, ModeDark} {
+					for _, lang := range []Lang{LangRU, LangKK, LangBoth} {
+						c := fixture(k)
+						c.Style, c.Theme, c.Mode, c.Lang = style, theme, mode, lang
+						id := string(k) + "/" + style + "/" + theme + "/" + string(mode) + "/" + string(lang)
+						out, err := RenderString(c)
+						if err != nil {
+							t.Fatalf("%s: %v", id, err)
+						}
+						// The countdown adds one trusted inline <script>; user text must never.
+						if strings.Contains(out, "<script>alert") || strings.Contains(out, "javascript:alert") || strings.Contains(out, "url(x)") {
+							t.Fatalf("%s: unescaped user input in output", id)
+						}
+						if !strings.Contains(out, "&lt;script&gt;") {
+							t.Fatalf("%s: expected escaped xss marker in output", id)
+						}
+						if !strings.Contains(out, "<!DOCTYPE html>") || !strings.Contains(out, `data-theme="`+theme+`"`) {
+							t.Fatalf("%s: missing doctype or theme", id)
+						}
 					}
 				}
 			}
 		}
+	}
+}
+
+func TestStylesHaveOwnPageAndThemes(t *testing.T) {
+	for _, k := range Kinds {
+		for _, style := range Styles(k) {
+			if len(ThemesFor(k, style)) == 0 {
+				t.Fatalf("%s/%s: no themes", k, style)
+			}
+			out, err := RenderString(SiteContent{Kind: k, Style: style, Title: "А и Б"})
+			if err != nil {
+				t.Fatalf("%s/%s: %v", k, style, err)
+			}
+			if !strings.Contains(out, `data-theme="`+ThemesFor(k, style)[0]+`"`) {
+				t.Fatalf("%s/%s: default theme not applied", k, style)
+			}
+		}
+	}
+	out, err := RenderString(SiteContent{Kind: Wedding, Style: "no-such-style", Theme: "wine", Title: "Т"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `data-theme="`+DefaultTheme(Wedding)+`"`) {
+		t.Fatal("unknown style must fall back to classic with its default theme")
 	}
 }
 
@@ -102,15 +134,20 @@ func TestRenderUnknownThemeFallsBackToDefault(t *testing.T) {
 
 func TestRenderMinimalContentHasNoPanicsAndSkipsOptionalSections(t *testing.T) {
 	for _, k := range Kinds {
-		out, err := RenderString(SiteContent{Kind: k, Title: "X"})
-		if err != nil {
-			t.Fatalf("%s: %v", k, err)
-		}
-		if strings.Contains(out, `class="rsvp"`) {
-			t.Fatalf("%s: rsvp section rendered without RSVP=true", k)
-		}
-		if strings.Contains(out, `class="gallery"`) {
-			t.Fatalf("%s: gallery rendered without photos", k)
+		for _, style := range allStyles(k) {
+			out, err := RenderString(SiteContent{Kind: k, Style: style, Title: "X"})
+			if err != nil {
+				t.Fatalf("%s/%s: %v", k, style, err)
+			}
+			if strings.Contains(out, `class="rsvp"`) {
+				t.Fatalf("%s: rsvp section rendered without RSVP=true", k)
+			}
+			if strings.Contains(out, `class="gallery"`) {
+				t.Fatalf("%s: gallery rendered without photos", k)
+			}
+			if strings.Contains(out, `class="countdown"`) {
+				t.Fatalf("%s: countdown rendered without DateISO", k)
+			}
 		}
 	}
 }

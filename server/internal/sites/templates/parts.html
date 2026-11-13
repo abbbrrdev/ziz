@@ -1,0 +1,23 @@
+{{define "calendar"}}{{with .Cal}}<div class="cal" role="table" aria-label="{{.Month}}">
+<p class="cal-month">{{.Month}}</p>
+<div class="cal-grid" role="row">{{range .Weekdays}}<span class="cal-wd" role="columnheader">{{.}}</span>{{end}}</div>
+{{range .Weeks}}<div class="cal-grid" role="row">{{range .}}{{if .Day}}<span role="cell"{{if .Marked}} class="cal-mark" aria-current="date"{{end}}>{{.Day}}</span>{{else}}<span role="cell"></span>{{end}}{{end}}</div>
+{{end}}</div>{{end}}{{end}}
+
+{{define "countdown"}}{{if .Countdown}}<div class="countdown" data-target="{{.Countdown}}" aria-label="{{.UI.Countdown}}">
+<p class="cd-title">{{.UI.Countdown}}</p>
+<div class="cd-cells"><span><b data-u="d">—</b><small>{{.UI.Days}}</small></span><span><b data-u="h">—</b><small>{{.UI.Hours}}</small></span><span><b data-u="m">—</b><small>{{.UI.Minutes}}</small></span><span><b data-u="s">—</b><small>{{.UI.Seconds}}</small></span></div>
+</div>
+<script>(function(){var e=document.querySelector('.countdown');if(!e)return;var t=Date.parse(e.dataset.target);function p(n){return(n<10?'0':'')+n}function u(){var s=Math.max(0,Math.floor((t-Date.now())/1e3));var v={d:Math.floor(s/86400),h:p(Math.floor(s%86400/3600)),m:p(Math.floor(s%3600/60)),s:p(s%60)};e.querySelectorAll('[data-u]').forEach(function(b){b.textContent=v[b.dataset.u]})}u();setInterval(u,1000)})();</script>{{end}}{{end}}
+
+{{define "colors"}}{{if .Colors}}<ul class="swatches" aria-label="{{.UI.Colors}}">{{range .Colors}}<li style="background:{{.}}"></li>{{end}}</ul>{{end}}{{end}}
+
+{{define "notes"}}{{range .C.Notes}}<section class="note"><h2>{{.Title}}</h2>{{nl2p .Text}}</section>
+{{end}}{{end}}
+
+{{define "program-icons"}}{{if .C.Program}}<section class="program">
+<h2>{{.UI.Program}}</h2>
+<ol>
+{{range .C.Program}}<li>{{icon (programIcon .Title)}}<time>{{.Time}}</time><span>{{.Title}}</span></li>
+{{end}}</ol>
+</section>{{end}}{{end}}
