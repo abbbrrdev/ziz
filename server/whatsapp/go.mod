@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/rauan/ziz v0.0.0
-	go.mau.fi/whatsmeow v0.0.0-20261110152934-c88388f983b4
+	go.mau.fi/whatsmeow v0.0.0-20261113220833-ecc39170bc14
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.62.0
 )

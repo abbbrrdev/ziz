@@ -72,7 +72,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `rich.md` — `internal/rich` — канало-нейтральная модель карточки: `Options{Title, Items, Note}` (валидация —
 - `widget.md` — `internal/widget` — 4 самодостаточных HTML-шаблона Telegram-виджета (options/confirm/status/
 - `task.md` — `internal/task` — долгие дела (Task, Advance, NextCheck/Deadline), ссылки на треды/звонки/виджеты
-- `imessage.md` — `internal/imessage` — macOS: читает ~/Library/Messages/chat.db через sqlite3
+- `imessage.md` — `internal/imessage` — macOS relay: chat.db/AppleScript через Tailscale, `ZIZ_IMESSAGE=on`
 - `group.md` — `internal/group` — нейтральные типы групп и атомарный data/groups.json: нативные и
 - `weather.md` — `internal/weather` — Open-Meteo (без ключа): Forecast (мин/макс температура
 - `rates.md` — `internal/rates` — курсы НБ РК из nationalbank.kz/rss/rates_all.xml (USD
@@ -91,9 +91,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `mail.md` — `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
 - `calendar.md` — `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
 - `people.md` — `internal/people` — приватные дни рождения, предпочтения подарков и проактивные напоминания (`ZIZ_BIRTHDAYS=on`)
+- `recipe.md` — `internal/recipe` + каталог: личные автоматизации, публичные проверенные шаблоны и модерация (`ZIZ_RECIPE_GALLERY=on`)
 - `store-scheduler-httpapi-config.md` — `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`
-- `sites.md` — `internal/sites/templates` — 7 HTML-шаблонов мини-сайтов (задача 23: свадьба,
-  той, день рождения, детский праздник, событие, визитка, меню), темы, ru/kk, светлая/тёмная
+- `sites.md` — `internal/sites` + `templates`: 7 HTML-шаблонов мини-сайтов, JSON-хранилище,
+  публичные `/i/<slug>`, RSVP, QR и агентские инструменты (`ZIZ_SITES=on`)
 - `deploy.md` — `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер)
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
