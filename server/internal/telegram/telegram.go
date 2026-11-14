@@ -66,6 +66,9 @@ type Message struct {
 	// Photo is set for an incoming Telegram photo or image document. Its bytes
 	// are fetched only after the app has accepted the sender/group message.
 	Photo *Photo
+	// Document is a non-image upload. It remains metadata-only until a feature
+	// that explicitly supports it accepts both the sender and the MIME type.
+	Document *Document
 	// Joined is delivered for my_chat_member updates when this bot is added to
 	// a group. It has no ordinary text message.
 	Joined bool
@@ -94,6 +97,14 @@ type Photo struct {
 	FileID  string
 	MIME    string
 	Caption string
+}
+
+// Document is a non-image Telegram upload, not yet downloaded.
+type Document struct {
+	FileID   string
+	MIME     string
+	FileName string
+	Caption  string
 }
 
 type apiError struct {
@@ -477,7 +488,7 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				}
 				m := u.Message
 				if m == nil || (m.Chat.Type != "private" && (!c.IncludeGroups || (m.Chat.Type != "group" && m.Chat.Type != "supergroup"))) || m.From.IsBot ||
-					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil && len(m.Photo) == 0 && (m.Document == nil || !strings.HasPrefix(m.Document.MIME, "image/"))) {
+					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil && len(m.Photo) == 0 && m.Document == nil) {
 					continue
 				}
 				date := time.Unix(m.Date, 0)
@@ -507,6 +518,9 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				case m.Document != nil && strings.HasPrefix(m.Document.MIME, "image/"):
 					msg.Text = m.Caption
 					msg.Photo = &Photo{FileID: m.Document.FileID, MIME: m.Document.MIME, Caption: m.Caption}
+				case m.Document != nil:
+					msg.Text = m.Caption
+					msg.Document = &Document{FileID: m.Document.FileID, MIME: m.Document.MIME, FileName: m.Document.FileName, Caption: m.Caption}
 				}
 				if !yield(msg) {
 					return

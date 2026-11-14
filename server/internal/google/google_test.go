@@ -140,7 +140,7 @@ func TestConnectCallbackRoundTrip(t *testing.T) {
 	}
 	state := stateFromStart(t, raw)
 
-	handle, err := s.Callback(context.Background(), "the-code", state)
+	handle, _, err := s.Callback(context.Background(), "the-code", state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,17 +170,17 @@ func TestCallbackUnknownOrReusedState(t *testing.T) {
 	defer oauth.Close()
 	s := newTestService(t, t.TempDir(), oauth.URL)
 
-	if _, err := s.Callback(context.Background(), "code", "nonsense-state"); err == nil {
+	if _, _, err := s.Callback(context.Background(), "code", "nonsense-state"); err == nil {
 		t.Fatal("expected error for unknown state")
 	}
 
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	// state must not be reusable (CSRF / replay protection)
-	if _, err := s.Callback(context.Background(), "code", state); err == nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err == nil {
 		t.Fatal("expected error reusing a consumed state")
 	}
 }
@@ -191,7 +191,7 @@ func TestTokenRefreshesWhenExpired(t *testing.T) {
 	s := newTestService(t, t.TempDir(), oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,7 +212,7 @@ func TestDisconnect(t *testing.T) {
 	s := newTestService(t, t.TempDir(), oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Disconnect(context.Background(), "tg:1"); err != nil {
@@ -236,7 +236,7 @@ func TestOpenRejectsWrongKey(t *testing.T) {
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -254,7 +254,7 @@ func TestGoogleJSONFileIsEncrypted(t *testing.T) {
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "google.json"))

@@ -38,6 +38,14 @@ const (
 	// scopes (task 1's OAuth client) — see docs/tasks/02-calendar.md.
 	ScopeCalendarEvents = "https://www.googleapis.com/auth/calendar.events"
 
+	// ScopeTasks and the Classroom scopes are requested incrementally too
+	// (task 26, docs/tasks/26-google-tasks-classroom.md). Classroom is
+	// read-only on purpose — Ziz only reports assignments and deadlines, it
+	// never submits work or touches rosters.
+	ScopeTasks                 = "https://www.googleapis.com/auth/tasks"
+	ScopeClassroomCourses      = "https://www.googleapis.com/auth/classroom.courses.readonly"
+	ScopeClassroomCourseWorkMe = "https://www.googleapis.com/auth/classroom.coursework.me.readonly"
+
 	defaultAuthEndpoint   = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultTokenEndpoint  = "https://oauth2.googleapis.com/token"
 	defaultRevokeEndpoint = "https://oauth2.googleapis.com/revoke"
@@ -235,15 +243,19 @@ func (s *Service) ResolveStart(state string) (string, bool) {
 }
 
 // Callback completes the flow: exchanges the authorization code for tokens
-// and saves them for the person who started it. Returns their handle.
-func (s *Service) Callback(ctx context.Context, code, state string) (string, error) {
+// and saves them for the person who started it. Returns their handle and the
+// scopes that particular Connect call requested — callers with several
+// products behind the same OAuth client (mail, calendar, tasks, Classroom)
+// use that to tell which one just finished, since Google's token response
+// itself only reports the full accumulated grant.
+func (s *Service) Callback(ctx context.Context, code, state string) (string, []string, error) {
 	s.mu.Lock()
 	s.sweepPendingLocked()
 	p, ok := s.pending[state]
 	delete(s.pending, state) // single use
 	s.mu.Unlock()
 	if !ok {
-		return "", errors.New("ссылка устарела или уже использована — попробуй подключить почту заново")
+		return "", nil, errors.New("ссылка устарела или уже использована — попробуй подключить почту заново")
 	}
 
 	form := url.Values{
@@ -256,7 +268,7 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, err
 	}
 	var raw tokenResponse
 	if err := s.postForm(ctx, s.TokenEndpoint, form, &raw); err != nil {
-		return "", fmt.Errorf("обмен кода на токен: %w", err)
+		return "", nil, fmt.Errorf("обмен кода на токен: %w", err)
 	}
 
 	s.mu.Lock()
@@ -267,7 +279,7 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, err
 		t.RefreshToken = raw.RefreshToken
 	}
 	if t.RefreshToken == "" {
-		return "", errors.New("Google не выдал refresh-токен — убедись, что это первое подключение или сними доступ в myaccount.google.com/permissions и попробуй снова")
+		return "", nil, errors.New("Google не выдал refresh-токен — убедись, что это первое подключение или сними доступ в myaccount.google.com/permissions и попробуй снова")
 	}
 	t.Expiry = s.now().Add(time.Duration(raw.ExpiresIn) * time.Second)
 	if raw.Scope != "" {
@@ -275,9 +287,9 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, err
 	}
 	s.tokens[p.handle] = t
 	if err := s.save(); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return p.handle, nil
+	return p.handle, p.scopes, nil
 }
 
 // Token returns a valid access token for handle, refreshing it first if it

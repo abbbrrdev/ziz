@@ -82,7 +82,7 @@ func TestConnectCalendarAlreadyConnectedSkipsNewLink(t *testing.T) {
 	}
 	u, _ := url.Parse(raw)
 	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
-	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 

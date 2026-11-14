@@ -57,7 +57,8 @@ func TestHandleICSFeedUnknownToken(t *testing.T) {
 
 func TestHandleICSFeedKnownToken(t *testing.T) {
 	a, _ := newCalendarTestApp(t)
-	start := time.Date(2026, 11, 13, 19, 0, 0, 0, a.cfg.Location)
+	// Keep the fixture in the future: ICS feeds intentionally omit past events.
+	start := time.Now().In(a.cfg.Location).AddDate(0, 0, 7).Truncate(time.Minute)
 	if _, err := a.calendar.Local.Create("tg:1", calendar.Event{Title: "Стрижка", Start: start, End: start.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

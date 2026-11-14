@@ -11,3 +11,11 @@
   `data/google.json`, зашифрованы `internal/crypt`. `prompt=consent` ставится
   только при первом подключении или расширении скоупов — иначе Google не всегда
   выдаёт refresh-токен повторно.
+- Задача 26 добавила `google.ScopeTasks` (Google Tasks) и `google.ScopeClassroomCourses`/
+  `google.ScopeClassroomCourseWorkMe` (Classroom, только чтение) — тем же клиентом,
+  инкрементально, см. `docs/architecture/gtasks.md`/`classroom.md`. `Service.Callback`
+  возвращает вторым значением список скоупов, которые запрашивал именно этот
+  `Connect` (а не весь накопленный грант) — `app.handleGoogleCallback` по нему решает,
+  какое из писем/календаря/задач/Classroom только что подключилось, и шлёт
+  соответствующее подтверждение в чат (один общий `/oauth/google/callback` на все
+  четыре продукта).

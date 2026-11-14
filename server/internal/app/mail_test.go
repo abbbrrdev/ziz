@@ -101,7 +101,7 @@ func connectHandle(t *testing.T, gsvc *google.Service, handle string) {
 		t.Fatal(err)
 	}
 	state := stateFromStart(t, raw)
-	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -281,7 +281,7 @@ func TestHandleGoogleStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 	// the GETs above (like a preview fetcher's) must not have spent the
 	// pending auth: the real callback still succeeds afterward.
 	state := stateFromStart(t, raw)
-	if _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
 		t.Fatalf("callback after repeated preview GETs: %v", err)
 	}
 }

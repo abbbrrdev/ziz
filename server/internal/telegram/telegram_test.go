@@ -188,6 +188,35 @@ func TestPollParsesPhotoAndImageDocument(t *testing.T) {
 	}
 }
 
+func TestPollParsesPDFDocumentWithoutDownloadingIt(t *testing.T) {
+	now := time.Now().Unix()
+	called := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			w.Write([]byte(`{"ok":true,"result":{}}`))
+			return
+		}
+		called++
+		if called > 1 {
+			w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		w.Write([]byte(`{"ok":true,"result":[{"update_id":1,"message":{"date":` + itoa(now) + `,"caption":"за квартал","document":{"file_id":"pdf","mime_type":"application/pdf","file_name":"kaspi.pdf"},"chat":{"id":1,"type":"private"},"from":{"id":1}}}]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for got := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		if got.Document == nil || got.Document.FileID != "pdf" || got.Document.FileName != "kaspi.pdf" || got.Text != "за квартал" {
+			t.Fatalf("document = %#v", got)
+		}
+		return
+	}
+	t.Fatal("PDF document was not delivered")
+}
+
 func TestPollParsesGroupReplyAndPollAnswer(t *testing.T) {
 	now := time.Now().Unix()
 	var calls int

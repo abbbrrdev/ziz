@@ -25,6 +25,18 @@
     cookie отклоняется. `GET /go` тоже можно безопасно повторить (двойной тап, reload, prefetch) —
     `StartAuthorization` сам не тратит pending state, только `Callback` после реального кода от
     провайдера. Pending state очищаются через 10 минут, не более трёх на owner.
+- Классификация Google OAuth-скоупов, которые сейчас запрашивает Ziz (console.cloud.google.com →
+  OAuth consent screen → Data Access показывает это для каждого скоупа): `gmail.readonly`,
+  `gmail.compose` и `gmail.send` — **restricted** (нужна ежегодная верификация + CASA security
+  assessment при публикации для пользователей вне списка тестировщиков); `calendar.events`,
+  `tasks` (Google Задачи, задача 26) и `classroom.courses.readonly`/`classroom.coursework.me.readonly`
+  (Classroom, задача 26) — **sensitive** (нужна верификация Google, но без CASA). Любой
+  restricted/sensitive скоуп в режиме Testing работает без верификации для до 100 явно
+  добавленных тестовых пользователей (тот же список, что `ZIZ_ALLOWED_HANDLES` на практике) —
+  поэтому закрытый тест Ziz не требует верификации вообще. Публикация для >100 пользователей
+  (режим In production) требует пройти верификацию Google по всем restricted/sensitive скоупам
+  сразу — отдельной верификации на каждый новый скоуп (Tasks/Classroom добавились к уже
+  restricted почте) не предусмотрено, но она переоценивает полный список скоупов проекта.
 - GitHub OAuth использует только официальные authorize/token endpoints и scope `repo read:org`;
   `ZIZ_GITHUB_OAUTH_CLIENT_ID`/`ZIZ_GITHUB_OAUTH_CLIENT_SECRET` нужны только на сервере. В OAuth App
   callback должен быть `https://<ZIZ_PUBLIC_URL>/oauth/github/callback`.

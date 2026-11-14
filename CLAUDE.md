@@ -50,6 +50,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `entrypoints.md` — `cmd/ziz` (бинарник без WhatsApp) и `whatsapp/` (отдельный модуль с whatsmeow)
 - `app.md` — `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла
 - `photo.md` — `internal/photo` и фото-действия: одноразовая классификация, приватность, подтверждённые действия
+- `photo-shop.md` — поиск вещи по фото: видимые признаки, Search MCP и варианты покупки в Казахстане
 - `agent.md` — `internal/agent` — мозг: persona.go (характер Ziz), tools.go (инструменты)
 - `models.md` — `internal/claude`, `internal/openai` — клиенты моделей
 - `kino.md` — `internal/kino` — внутренний tRPC kino.kz: sessions.findMovies
@@ -77,8 +78,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `google.md` — `internal/google` — OAuth 2.0 (authorization code + PKCE) на чистом net/http для
 - `mail.md` — `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
 - `calendar.md` — `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
+- `gtasks.md` — `internal/gtasks` — Google Задачи (List/Add/Complete), тем же OAuth-клиентом (`ZIZ_GTASKS=on`, задача 26)
+- `classroom.md` — `internal/classroom` — Google Classroom только для чтения: курсы, задания, дедлайны
+  с напоминанием за день (`ZIZ_CLASSROOM=on`, задача 26)
 - `people.md` — `internal/people` — приватные дни рождения, предпочтения подарков и проактивные напоминания (`ZIZ_BIRTHDAYS=on`)
 - `gov.md` — `internal/gov` — локальные сроки документов/авто и только официальные гайды без входа в сервисы (`ZIZ_GOV=on`)
+- `statements.md` — `internal/statements` — локальный разбор PDF-выписок: регулярные списания без хранения PDF/операций; итог сохраняется только по явному согласию (`ZIZ_STATEMENTS=on`)
 - `recipe.md` — `internal/recipe` + каталог: личные автоматизации, публичные проверенные шаблоны и модерация (`ZIZ_RECIPE_GALLERY=on`)
 - `store-scheduler-httpapi-config.md` — `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`
 - `sites.md` — `internal/sites` + `templates`: 7 HTML-шаблонов мини-сайтов, JSON-хранилище,
@@ -86,6 +91,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `watch.md` — `internal/watch` — RSS/Atom-наблюдатели и пороги курса НБ РК (`ZIZ_WATCHERS=on`)
 - `elder.md` — `internal/elder` — режим для старших: звонок/чат с простой персоной, антимошенничество
   и отчёты доверенным близким (`ZIZ_ELDER=on`, задача 19)
+- `helpers.md` — `internal/helpers` — мини-помощники (питание/зал/фокус/свой): расписание чек-инов,
+  журнал, страница прогресса `/h/<slug>` (`ZIZ_HELPERS=on`, задача 24)
 - `deploy.md` — `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер)
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

@@ -223,6 +223,10 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchMail(ctx, d) }()
 	}
+	if a.classroomWatch != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchClassroom(ctx) }()
+	}
 
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
@@ -432,7 +436,33 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.incomingPhoto(d, r, handle, image, m.Photo.MIME, m.Photo.Caption, ids...)
 				continue
 			}
+			// A statement is the one non-image document Ziz currently accepts.
+			// It is downloaded only after the sender is allow-listed and never
+			// written to disk (internal/statements parses the bytes in memory).
+			if m.Document != nil {
+				if !a.cfg.Statements {
+					continue
+				}
+				if !a.cfg.Allowed(append([]string{handle}, ids...)...) {
+					continue
+				}
+				if !isStatementPDF(m.Document.MIME, m.Document.FileName) {
+					_ = r.Send(ctx, handle, "Для разбора пришли PDF-выписку из банка.")
+					continue
+				}
+				pdf, err := r.tg.DownloadFile(ctx, m.Document.FileID)
+				if err != nil {
+					a.log.Error("telegram: download statement", "err", err)
+					_ = r.Send(ctx, handle, "Не смог скачать PDF-выписку. Пришли её ещё раз, пожалуйста.")
+					continue
+				}
+				a.incomingStatement(ctx, d, r, handle, pdf, ids...)
+				continue
+			}
 			text := m.Text
+			if a.statements != nil && a.statements.HandleText(ctx, r, handle, text) {
+				continue
+			}
 			if strings.HasPrefix(text, "/start") {
 				parts := strings.Fields(text)
 				if len(parts) == 2 && strings.HasPrefix(parts[1], "recipe_") {
@@ -444,6 +474,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			a.incoming(d, r, handle, text, ids...)
 		}
 	}()
+}
+
+func isStatementPDF(mime, filename string) bool {
+	return strings.EqualFold(strings.TrimSpace(mime), "application/pdf") || strings.HasSuffix(strings.ToLower(strings.TrimSpace(filename)), ".pdf")
 }
 
 func nameHint(first string) string {

@@ -4,17 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/ogimage"
 	"github.com/rauan/ziz/internal/web"
 )
 
-// handleGoogleCallback finishes a connect_email flow: exchanges the code for
-// tokens, seeds the mail-polling cursor so the person isn't flooded with old
-// mail, and tells them in chat that it worked.
 // handleICSFeed serves the built-in calendar's secret subscription link
 // (ZIZ_PUBLIC_URL/cal/<token>.ics). Unknown tokens 404 — no other auth here,
 // same trust model as any calendar subscription URL.
@@ -29,8 +28,9 @@ func (a *app) handleICSFeed(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(a.calendar.Feed(handle)))
 }
 
-// handleGoogleStart is the short link connect_email/connect_calendar actually
-// hand the person (see internal/google.Service.Connect). It used to 302
+// handleGoogleStart is the short link connect_email/connect_calendar/
+// connect_tasks/connect_classroom actually hand the person (see
+// internal/google.Service.Connect). It used to 302
 // straight to Google's real, long authorization URL — but chat apps build
 // their link preview from a GET on that same link, so the person saw a
 // Google-branded preview instead of Ziz's. It now renders an OG-tagged page
@@ -44,12 +44,12 @@ func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	authURL, ok := a.google.ResolveStart(r.PathValue("state"))
 	if !ok {
 		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела",
-			"<p>Эта ссылка уже использована или устарела. Попроси Ziz прислать новую — напиши в чат «подключи почту» (или «календарь») ещё раз.</p>")
+			"<p>Эта ссылка уже использована или устарела. Попроси Ziz прислать новую — напиши в чат, что хочешь подключить, ещё раз.</p>")
 		return
 	}
 	web.WritePreview(w, web.Preview{
 		Title:       "Подключить Google к Ziz",
-		Description: "Доступ к почте и календарю Google, чтобы Ziz мог их показывать и использовать по твоей просьбе.",
+		Description: "Доступ к сервису Google, который ты запросил — почте, календарю, задачам или Classroom.",
 		ImageURL:    a.web.URL("/og/google.png"),
 		ImageWidth:  ogimage.Width,
 		ImageHeight: ogimage.Height,
@@ -61,19 +61,41 @@ func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
 	q := r.URL.Query()
 	if msg := q.Get("error"); msg != "" {
-		web.WriteHTML(w, http.StatusOK, "Не получилось подключить почту", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
+		web.WriteHTML(w, http.StatusOK, "Не получилось подключить Google", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
 		return
 	}
-	handle, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
+	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
 	if err != nil {
 		a.log.Warn("google oauth callback", "err", err)
-		web.WriteHTML(w, http.StatusBadRequest, "Не получилось подключить почту", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
+		web.WriteHTML(w, http.StatusBadRequest, "Не получилось подключить Google", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
 		return
 	}
 
+	// Each connect_* tool requests exactly one product's scopes, so exactly
+	// one branch below matches — this is how the shared /oauth/google/*
+	// endpoints know which confirmation to send back.
+	switch {
+	case slices.Contains(scopes, google.ScopeGmailReadonly):
+		a.finishMailConnect(r.Context(), d, handle)
+	case slices.Contains(scopes, google.ScopeCalendarEvents):
+		a.log.Info("calendar connected", "handle", handle)
+		d.dispatch(handle, handle, "[Google Calendar подключён. Коротко подтверди человеку.]")
+	case slices.Contains(scopes, google.ScopeTasks):
+		a.log.Info("tasks connected", "handle", handle)
+		d.dispatch(handle, handle, "[Google Задачи подключены. Коротко подтверди человеку.]")
+	case slices.Contains(scopes, google.ScopeClassroomCourseWorkMe):
+		a.log.Info("classroom connected", "handle", handle)
+		d.dispatch(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
+	}
+	web.WriteHTML(w, http.StatusOK, "Google подключён", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+}
+
+// finishMailConnect seeds the mail-polling cursor so the person isn't
+// flooded with old mail, then confirms the connection in chat.
+func (a *app) finishMailConnect(ctx context.Context, d *dispatcher, handle string) {
 	addr := "аккаунт Google"
-	if token, err := a.google.Token(r.Context(), handle); err == nil {
-		if hid, email, err := a.mail.Profile(r.Context(), token); err == nil {
+	if token, err := a.google.Token(ctx, handle); err == nil {
+		if hid, email, err := a.mail.Profile(ctx, token); err == nil {
 			_ = a.mailWatch.Seed(handle, hid)
 			if email != "" {
 				_ = a.google.SetEmail(handle, email)
@@ -89,7 +111,6 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 	a.log.Info("mail connected", "handle", handle)
 	d.dispatch(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
 		"(можно выключить фразой).]", addr))
-	web.WriteHTML(w, http.StatusOK, "Почта подключена", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
 }
 
 // watchMail polls every connected mailbox for new mail and tells the person

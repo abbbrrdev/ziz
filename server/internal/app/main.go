@@ -19,6 +19,7 @@ import (
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
+	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
@@ -27,6 +28,7 @@ import (
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/gtasks"
 	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
@@ -43,6 +45,7 @@ import (
 	"github.com/rauan/ziz/internal/shortlink"
 	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/speech"
+	"github.com/rauan/ziz/internal/statements"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
@@ -140,6 +143,8 @@ type app struct {
 	mail           *mail.Client      // nil alongside google
 	mailWatch      *mail.Watch       // nil alongside google
 	calendar       *calendar.Service // always set: the built-in calendar works without Google
+	classroom      *classroom.Client // nil unless ZIZ_CLASSROOM=on
+	classroomWatch *classroom.Watch  // nil alongside classroom
 	tasks          *task.Store       // always set: long-running tasks need no external configuration
 	recipes        *recipe.Store
 	connectors     *connector.Store
@@ -156,11 +161,12 @@ type app struct {
 	elders         *elder.Store   // nil unless ZIZ_ELDER=on
 	helpers        *helpers.Store // nil unless ZIZ_HELPERS=on
 	helperMeal     *helpers.MealClassifier
-	sites          *sites.Service   // nil unless ZIZ_SITES=on
-	sitesRecovered bool             // corrupt sites.json was isolated at startup
-	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
-	photoShop      photoShopper     // nil unless the configured search MCP exposes web_search
-	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
+	sites          *sites.Service    // nil unless ZIZ_SITES=on
+	sitesRecovered bool              // corrupt sites.json was isolated at startup
+	photos         photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
+	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
+	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
+	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
 	groupMu        sync.Mutex
@@ -224,6 +230,17 @@ func setup() (*app, error) {
 		}
 		a.google, a.mail, a.mailWatch = gsvc, mail.New(), mailWatch
 		ag.SetMail(gsvc, a.mail, cfg.Outreach, cfg.MailTestTo)
+		if cfg.GTasks {
+			ag.SetGTasks(gtasks.New())
+		}
+		if cfg.Classroom {
+			classWatch, err := classroom.OpenWatch(cfg.DataDir)
+			if err != nil {
+				return nil, fmt.Errorf("classroom: %w", err)
+			}
+			a.classroom, a.classroomWatch = classroom.New(), classWatch
+			ag.SetClassroom(a.classroom)
+		}
 	}
 
 	// The built-in calendar works without Google at all; a.google (possibly
@@ -285,6 +302,13 @@ func setup() (*app, error) {
 		}
 		a.govDocs = govStore
 		ag.SetGov(govStore)
+	}
+	if cfg.Statements {
+		statementStore, err := statements.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("statements: %w", err)
+		}
+		a.statements = newStatementManager(statementStore, cfg.Location)
 	}
 	if cfg.Sites {
 		siteStore, err := sites.Open(cfg.DataDir)

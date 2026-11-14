@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/calendar"
+	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/elder"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/gtasks"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
@@ -121,6 +123,14 @@ type Agent struct {
 	// Mini-helpers (задача 24): nil helperActions means it is fully off.
 	helperActions         HelperActions
 	helperToolsRegistered bool
+
+	// Google Tasks and Classroom (задача 26): both ride a.google above, just
+	// with their own incremental scopes — nil clients mean the corresponding
+	// flag (ZIZ_GTASKS/ZIZ_CLASSROOM) is off.
+	gtasks                   *gtasks.Client
+	gtasksToolsRegistered    bool
+	classroom                *classroom.Client
+	classroomToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to

@@ -158,6 +158,9 @@ type Config struct {
 	Photos     bool   // ZIZ_PHOTOS=on
 	PhotoShop  bool   // ZIZ_PHOTO_SHOP=on: identify a purchasable item and search KZ stores
 	PhotoModel string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
+	// Statements enables local parsing of PDF bank statements. The source PDF
+	// is never stored; a subscription summary is saved only after consent.
+	Statements bool // ZIZ_STATEMENTS=on
 	// Birthdays enables private birthday memory, gift ideas and flower-order
 	// preparation. It stays opt-in because it stores relationship details.
 	Birthdays bool // ZIZ_BIRTHDAYS=on
@@ -195,6 +198,14 @@ type Config struct {
 	Helpers        bool // ZIZ_HELPERS=on
 	HelpersPerUser int  // ZIZ_HELPERS_PER_USER, active helpers per owner, default 5
 	HelpersMaxDay  int  // ZIZ_HELPERS_MAX_DAY, proactive check-ins per owner per day, default 6
+
+	// GTasks and Classroom add two more incremental Google scopes on top of
+	// the same OAuth client (задача 26): Google Tasks (read/write) and
+	// Google Classroom (read-only — courses and coursework deadlines only).
+	// GTasks is also implied by Classroom=on, since "что задали" naturally
+	// comes with "добавь задачу" in the same conversation.
+	GTasks    bool // ZIZ_GTASKS=on
+	Classroom bool // ZIZ_CLASSROOM=on
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -353,6 +364,15 @@ func Load(envFile string) (*Config, error) {
 		c.PhotoShop = true
 	default:
 		return nil, errors.New("ZIZ_PHOTO_SHOP must be on or off")
+	}
+	// Bank-statement PDFs are parsed locally and only on an explicit opt-in.
+	switch strings.ToLower(get("ZIZ_STATEMENTS", "off")) {
+	case "", "off", "false", "0":
+		c.Statements = false
+	case "on", "true", "1":
+		c.Statements = true
+	default:
+		return nil, errors.New("ZIZ_STATEMENTS must be on or off")
 	}
 	switch strings.ToLower(get("ZIZ_BIRTHDAYS", "off")) {
 	case "", "off", "false", "0":
@@ -637,6 +657,24 @@ func Load(envFile string) (*Config, error) {
 	c.MailTestTo = strings.TrimSpace(get("ZIZ_MAIL_TEST_TO", ""))
 	if c.MailNotifyLimit, err = strconv.Atoi(get("ZIZ_MAIL_NOTIFY_LIMIT", "5")); err != nil {
 		return nil, fmt.Errorf("ZIZ_MAIL_NOTIFY_LIMIT: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_CLASSROOM", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Classroom = true
+	default:
+		return nil, errors.New("ZIZ_CLASSROOM must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_GTASKS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.GTasks = true
+	default:
+		return nil, errors.New("ZIZ_GTASKS must be on or off")
+	}
+	c.GTasks = c.GTasks || c.Classroom
+	if (c.GTasks || c.Classroom) && c.GoogleClientID == "" {
+		return nil, errors.New("ZIZ_GTASKS или ZIZ_CLASSROOM включён, но нет ZIZ_GOOGLE_CLIENT_ID")
 	}
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)

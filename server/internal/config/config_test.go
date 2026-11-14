@@ -235,6 +235,19 @@ func TestLoadPhotoSettings(t *testing.T) {
 	}
 }
 
+func TestLoadStatementsSetting(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_STATEMENTS", "on")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Statements {
+		t.Fatalf("statements config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_STATEMENTS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid statements mode accepted")
+	}
+}
+
 func TestLoadBirthdaySettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_BIRTHDAYS", "on")
@@ -245,6 +258,35 @@ func TestLoadBirthdaySettings(t *testing.T) {
 	t.Setenv("ZIZ_BIRTHDAYS", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid birthday mode accepted")
+	}
+}
+
+func TestLoadGTasksAndClassroomSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_GTASKS", "on")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("ZIZ_GTASKS=on without ZIZ_GOOGLE_CLIENT_ID must fail")
+	}
+	t.Setenv("ZIZ_GOOGLE_CLIENT_ID", "client-1")
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz")
+	t.Setenv("ZIZ_SECRET_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.GTasks || c.Classroom {
+		t.Fatalf("gtasks-only config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_GTASKS", "off")
+	t.Setenv("ZIZ_CLASSROOM", "on")
+	if c, err = Load("x"); err != nil || !c.GTasks || !c.Classroom {
+		t.Fatalf("ZIZ_CLASSROOM=on should imply GTasks: %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_CLASSROOM", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid classroom mode accepted")
+	}
+	t.Setenv("ZIZ_CLASSROOM", "off")
+	t.Setenv("ZIZ_GTASKS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid gtasks mode accepted")
 	}
 }
 
