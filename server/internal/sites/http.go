@@ -47,12 +47,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	siteHeaders(w)
 	slug := r.PathValue("slug")
 	if slug == "" || strings.Contains(slug, "/") {
-		http.NotFound(w, r)
+		writeNotFound(w)
 		return
 	}
 	site, ok := h.service.Public(slug)
 	if !ok {
-		http.NotFound(w, r)
+		writeNotFound(w)
 		return
 	}
 	switch r.Method {
@@ -61,7 +61,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		// A non-RSVP page is indistinguishable from an unknown slug to scanners.
 		if !site.Content.RSVP {
-			http.NotFound(w, r)
+			writeNotFound(w)
 			return
 		}
 		h.submit(w, r, site)

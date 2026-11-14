@@ -2,11 +2,12 @@ package ogimage
 
 import "embed"
 
-//go:embed assets/google.png assets/github.png assets/mcp.png assets/bank.png
+//go:embed assets/google.png assets/github.png assets/mcp.png assets/bank.png assets/helper-meal.png assets/helper-gym.png assets/helper-focus.png assets/helper-custom.png
 var assets embed.FS
 
 // Asset returns the pre-generated PNG bytes for provider ("google", "github",
-// "mcp" or "bank"). Regenerate with:
+// "mcp", "bank" or one of the mini-helper kinds "helper-meal"/"helper-gym"/
+// "helper-focus"/"helper-custom"). Regenerate with:
 //
 //	cd internal/ogimage/gen && npm install && npm run generate
 func Asset(provider string) ([]byte, bool) {

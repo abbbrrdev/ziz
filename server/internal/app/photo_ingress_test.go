@@ -38,3 +38,12 @@ func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T)
 		t.Fatalf("uncaptioned photo was not saved as pending: %v (%v)", pending, err)
 	}
 }
+
+func TestIncomingPhotoRejectsUnsupportedMIMEBeforeVision(t *testing.T) {
+	wa := &fakeChannel{}
+	a := &app{cfg: &config.Config{}}
+	a.incomingPhoto(&dispatcher{ctx: context.Background()}, router{plugins: []Channel{wa}}, "wa:1", []byte("heic"), "image/heic", "")
+	if len(wa.sent) != 1 || wa.sent[0] != "wa:1|Этот формат фото пока не поддерживаю. Пришли JPEG, PNG или GIF; фото с iPhone в HEIC iMessage преобразует сам." {
+		t.Fatalf("unsupported-image reply = %#v", wa.sent)
+	}
+}

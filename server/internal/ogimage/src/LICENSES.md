@@ -11,6 +11,10 @@
 | `github.svg`    | GitHub (Octocat, монохром) | Simple Icons — simpleicons.org, npm `simple-icons` | CC0 1.0  | simple-icons@16.37.0 |
 | `link.svg`      | link (generic-коннектор) | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
 | `landmark.svg`  | landmark (банк)  | Lucide — lucide.dev, npm `lucide-static`               | ISC      | lucide-static@1.72.0 |
+| `utensils.svg`  | utensils (трекер питания) | Lucide — lucide.dev, npm `lucide-static`      | ISC      | lucide-static@1.72.0 |
+| `dumbbell.svg`  | dumbbell (напарник по залу) | Lucide — lucide.dev, npm `lucide-static`    | ISC      | lucide-static@1.72.0 |
+| `timer.svg`     | timer (фокус-спринты) | Lucide — lucide.dev, npm `lucide-static`          | ISC      | lucide-static@1.72.0 |
+| `star.svg`      | star (свой помощник) | Lucide — lucide.dev, npm `lucide-static`           | ISC      | lucide-static@1.72.0 |
 
 CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 ISC License: https://opensource.org/license/isc-license-txt

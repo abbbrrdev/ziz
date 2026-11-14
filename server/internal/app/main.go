@@ -165,6 +165,7 @@ type app struct {
 	sitesRecovered bool              // corrupt sites.json was isolated at startup
 	photos         photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
 	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
+	photoPairs     *photoPairer      // joins a bare photo and its following text for up to one minute
 	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
 	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
@@ -202,6 +203,7 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv}
+	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)
 	}

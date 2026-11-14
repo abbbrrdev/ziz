@@ -29,7 +29,7 @@ func TestNormalizeShrinksAndDoesNotKeepSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf, _, err := image.DecodeConfig(bytes.NewReader(out.Bytes))
-	if err != nil || conf.Width != 1600 || conf.Height != 800 || out.MIME != "image/jpeg" || out.Caption != "чек" {
+	if err != nil || conf.Width != 1024 || conf.Height != 512 || out.MIME != "image/jpeg" || out.Caption != "чек" {
 		t.Fatalf("out=%+v conf=%+v err=%v", out, conf, err)
 	}
 }

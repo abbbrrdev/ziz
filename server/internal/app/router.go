@@ -98,16 +98,17 @@ func (r router) Send(ctx context.Context, to, text string) error {
 
 // previewLinkPattern matches a trimmed line that is nothing but one of
 // Ziz's own OG-preview pages: an OAuth connect/start link (internal/google,
-// internal/connector — see internal/web.Preview) or a mini-site /i/<slug>
-// link (internal/sites). iMessage and WhatsApp only build a link-preview
-// card when a message is the bare URL — sharing the line, or even just the
+// internal/connector — see internal/web.Preview), a mini-site /i/<slug>
+// link (internal/sites) or a mini-helper progress /h/<slug> link
+// (internal/helpers). iMessage and WhatsApp only build a link-preview card
+// when a message is the bare URL — sharing the line, or even just the
 // message, with any other text makes both show a plain link instead.
 func (r router) previewLinkPattern() *regexp.Regexp {
 	host := strings.TrimRight(r.publicURL, "/")
 	if host == "" {
 		return nil // no public host configured — nothing to match, never split
 	}
-	return regexp.MustCompile(`^` + regexp.QuoteMeta(host) + `/(?:oauth/[a-z0-9]+/start/[A-Za-z0-9_-]+|i/[A-Za-z0-9_-]{8,64})$`)
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(host) + `/(?:oauth/[a-z0-9]+/start/[A-Za-z0-9_-]+|i/[A-Za-z0-9_-]{8,64}|h/[A-Za-z0-9_-]{8,64})$`)
 }
 
 // sendSplittingPreviewLinks delivers text as one message per

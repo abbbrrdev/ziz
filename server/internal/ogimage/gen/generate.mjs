@@ -61,6 +61,13 @@ const providers = {
   github: { icon: brandIcon(readSrc("github.svg"), "#181717"), color: INK },
   mcp: { icon: strokeIcon(readSrc("link.svg")), color: INK },
   bank: { icon: strokeIcon(readSrc("landmark.svg")), color: INK },
+  // Mini-helper progress pages (/h/<slug>, задача 24/26): one card per Kind —
+  // internal/helpers.Kind (meal/gym/focus/custom) — the helper's own name
+  // goes in og:title, not here, same as every other provider's card below.
+  "helper-meal": { icon: strokeIcon(readSrc("utensils.svg")), color: INK },
+  "helper-gym": { icon: strokeIcon(readSrc("dumbbell.svg")), color: INK },
+  "helper-focus": { icon: strokeIcon(readSrc("timer.svg")), color: INK },
+  "helper-custom": { icon: strokeIcon(readSrc("star.svg")), color: INK },
 };
 
 function pageHTML(iconSvg, iconColor) {

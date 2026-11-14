@@ -50,6 +50,9 @@ type Bridge struct {
 	DBPath        string
 	Log           *slog.Logger
 	IncludeGroups bool // false until the task-6 relay is available
+	// runImageCommand is test-only injection for the macOS sips conversion.
+	// Nil uses the real executable.
+	runImageCommand func(context.Context, string, ...string) error
 }
 
 // appleEpoch is 2001-01-01, the zero point of chat.db timestamps.
@@ -185,10 +188,11 @@ ORDER BY m.ROWID LIMIT 50;`, cursor, styles)
 			message.QuotedText = *r.QuotedText
 		}
 		if r.ImagePath != nil && isImageAttachment(*r.ImagePath, value(r.ImageMIME)) {
-			if image, err := readImageAttachment(*r.ImagePath); err == nil {
-				message.Image, message.ImageMIME = image, imageMIME(value(r.ImageMIME), *r.ImagePath)
+			message.ImageMIME = imageMIME(value(r.ImageMIME), *r.ImagePath)
+			if image, mime, err := b.readIncomingImage(ctx, *r.ImagePath, message.ImageMIME); err == nil {
+				message.Image, message.ImageMIME = image, mime
 			} else {
-				b.Log.Warn("imessage: read image attachment", "message", r.ID, "err", err)
+				b.Log.Warn("imessage: read image attachment", "message", r.ID, "mime", message.ImageMIME, "err", err)
 			}
 		}
 		out = append(out, message)
@@ -212,7 +216,7 @@ func isImageAttachment(raw, mime string) bool {
 		return true
 	}
 	switch strings.ToLower(filepath.Ext(raw)) {
-	case ".jpg", ".jpeg", ".png", ".gif":
+	case ".jpg", ".jpeg", ".png", ".gif", ".heic", ".heif":
 		return true
 	default:
 		return false
@@ -229,16 +233,19 @@ func imageMIME(mime, path string) string {
 	if strings.EqualFold(filepath.Ext(path), ".gif") {
 		return "image/gif"
 	}
+	if strings.EqualFold(filepath.Ext(path), ".heic") {
+		return "image/heic"
+	}
+	if strings.EqualFold(filepath.Ext(path), ".heif") {
+		return "image/heif"
+	}
 	return "image/jpeg"
 }
 
 func readImageAttachment(raw string) ([]byte, error) {
-	path := raw
-	if u, err := url.Parse(raw); err == nil && u.Scheme == "file" {
-		path, err = url.PathUnescape(u.Path)
-		if err != nil {
-			return nil, err
-		}
+	path, err := imageAttachmentPath(raw)
+	if err != nil {
+		return nil, err
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -248,6 +255,17 @@ func readImageAttachment(raw string) ([]byte, error) {
 		return nil, errors.New("image attachment is over 12 MB")
 	}
 	return os.ReadFile(path)
+}
+
+func imageAttachmentPath(raw string) (string, error) {
+	path := raw
+	if u, err := url.Parse(raw); err == nil && u.Scheme == "file" {
+		path, err = url.PathUnescape(u.Path)
+		if err != nil {
+			return "", err
+		}
+	}
+	return path, nil
 }
 
 func appleTime(v int64) time.Time {

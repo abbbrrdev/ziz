@@ -68,6 +68,16 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
+	if a.photoPairs != nil {
+		paired, stale := a.photoPairs.take(handle)
+		if stale != nil {
+			stale("")
+		}
+		if paired != nil {
+			paired(strings.TrimSpace(text))
+			return
+		}
+	}
 	if a.routeTicketOwner(d.ctx, r, handle, text) {
 		return
 	}

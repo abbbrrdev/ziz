@@ -21,6 +21,23 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
+	if unsupportedPhotoMIME(mime) {
+		_ = r.Send(d.ctx, handle, "Этот формат фото пока не поддерживаю. Пришли JPEG, PNG или GIF; фото с iPhone в HEIC iMessage преобразует сам.")
+		return
+	}
+	if a.photos != nil && strings.TrimSpace(caption) == "" && a.photoPairs != nil {
+		previous := a.photoPairs.hold(handle, func(joinedText string) {
+			a.processIncomingPhoto(d, r, handle, image, mime, joinedText, identities...)
+		})
+		if previous != nil {
+			previous("")
+		}
+		return
+	}
+	a.processIncomingPhoto(d, r, handle, image, mime, caption, identities...)
+}
+
+func (a *app) processIncomingPhoto(d *dispatcher, r router, handle string, image []byte, mime, caption string, identities ...string) {
 	// Every personal upload stays available to the sites feature for a day.
 	// A site-like caption is forwarded with its opaque id right away; an
 	// uncaptioned upload can be claimed later by “добавь фото в приглашение”.
@@ -44,4 +61,17 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 		return
 	}
 	a.photos.Incoming(d.ctx, handle, image, mime, caption)
+}
+
+func unsupportedPhotoMIME(mime string) bool {
+	mime = strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+	if mime == "" {
+		return false // the decoder makes the final decision when a channel omitted MIME
+	}
+	switch mime {
+	case "image/jpeg", "image/jpg", "image/png", "image/gif":
+		return false
+	default:
+		return true
+	}
 }

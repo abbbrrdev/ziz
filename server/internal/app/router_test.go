@@ -54,6 +54,23 @@ func TestSplitPreviewMessagesMatchesSiteLinks(t *testing.T) {
 	}
 }
 
+// TestSplitPreviewMessagesMatchesHelperLinks checks the mini-helper progress
+// /h/<slug> link (internal/helpers) gets the same treatment as /i/<slug>.
+func TestSplitPreviewMessagesMatchesHelperLinks(t *testing.T) {
+	r := router{publicURL: "https://ziz.example"}
+	text := "Готово! Вот твоя страница прогресса:\nhttps://ziz.example/h/abcdef1234"
+	got := splitPreviewMessages(text, r.previewLinkPattern())
+	want := []string{"Готово! Вот твоя страница прогресса:", "https://ziz.example/h/abcdef1234"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d parts, want %d: %q", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("part %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 // TestSplitPreviewMessagesIgnoresLinkMixedWithText checks the "только из
 // URL" rule: a line that pairs the link with any other text on the same
 // line is not split out — it already won't get a preview card either way,

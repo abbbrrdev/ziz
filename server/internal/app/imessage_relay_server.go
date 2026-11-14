@@ -63,6 +63,14 @@ func (a *app) routeIMessageRelay(d *dispatcher, r router, groups *groupManager, 
 	}
 	handle := config.NormalizeHandle(m.Handle)
 	switch {
+	case m.ImageMIME != "" && len(m.Image) == 0:
+		_ = r.Send(d.ctx, handle, "Не смог получить фото из iMessage. Попробуй прислать его ещё раз как JPEG или PNG.")
+		return
+	case len(m.Image) > 0 && unsupportedPhotoMIME(m.ImageMIME):
+		// The relay can carry metadata for a failed HEIC conversion, but raw
+		// formats this server cannot decode never reach the vision model.
+		_ = r.Send(d.ctx, handle, "Этот формат фото пока не поддерживаю. Пришли JPEG или PNG; HEIC из iMessage обычно преобразуется на Mac автоматически.")
+		return
 	case len(m.Image) > 0:
 		a.incomingPhoto(d, r, handle, m.Image, m.ImageMIME, m.Text)
 	case m.Text != "":

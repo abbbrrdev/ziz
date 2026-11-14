@@ -221,4 +221,7 @@ func TestHandleHelperPageServesAndReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown slug status = %d, want 404", rec.Code)
 	}
+	if body := rec.Body.String(); !strings.Contains(body, "Этот помощник удалён") || strings.Contains(body, "404 page not found") {
+		t.Fatalf("expected our own branded 404 page, got: %s", body)
+	}
 }

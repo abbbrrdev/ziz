@@ -21,7 +21,7 @@ import (
 const (
 	maxBytes  = 12 << 20
 	maxPixels = 30_000_000
-	maxSide   = 1600
+	maxSide   = 1024
 )
 
 // Kind is deliberately a short, closed vocabulary. A classifier must not
@@ -96,7 +96,8 @@ type Classification struct {
 }
 
 // Normalize verifies an image, bounds decode work, shrinks its long side to
-// 1600 pixels and produces JPEG. The returned bytes are owned by the caller.
+// 1024 pixels and produces JPEG at quality 85 before the vision request. The
+// returned bytes are owned by the caller.
 func Normalize(in Input) (Input, error) {
 	if len(in.Bytes) == 0 {
 		return Input{}, errors.New("пустое изображение")
@@ -106,7 +107,7 @@ func Normalize(in Input) (Input, error) {
 	}
 	conf, _, err := image.DecodeConfig(bytes.NewReader(in.Bytes))
 	if err != nil {
-		return Input{}, errors.New("поддерживаются JPEG, PNG и GIF")
+		return Input{}, errors.New("поддерживаются JPEG, PNG и GIF; HEIC из iMessage преобразуется мостом")
 	}
 	if conf.Width < 1 || conf.Height < 1 || conf.Width > maxPixels/conf.Height {
 		return Input{}, errors.New("слишком большое изображение")
@@ -123,7 +124,7 @@ func Normalize(in Input) (Input, error) {
 		src = resizeNearest(src, w, h)
 	}
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, src, &jpeg.Options{Quality: 84}); err != nil {
+	if err := jpeg.Encode(&out, src, &jpeg.Options{Quality: 85}); err != nil {
 		return Input{}, fmt.Errorf("сжать изображение: %w", err)
 	}
 	return Input{Bytes: out.Bytes(), MIME: "image/jpeg", Caption: strings.TrimSpace(in.Caption)}, nil

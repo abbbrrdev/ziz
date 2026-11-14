@@ -24,20 +24,33 @@ func (a *app) handleHelperPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	slug := r.PathValue("slug")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", helperPageCSP)
+	w.Header().Set("Cache-Control", "no-store")
 	if slug == "" {
-		http.NotFound(w, r)
+		a.writeHelperGone(w)
 		return
 	}
 	h, ok := a.helpers.FindBySlug(slug)
 	if !ok {
-		http.NotFound(w, r)
+		a.writeHelperGone(w)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", helperPageCSP)
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	if err := helpers.RenderProgressPage(w, h, a.now()); err != nil {
+	// cfg.PublicURL directly, not a.web.URL — same as helperManager.URL,
+	// since nothing here needs a.web's routing, just the public host.
+	imageURL := a.cfg.PublicURL + "/og/" + helpers.OGImageName(h.Kind)
+	if err := helpers.RenderProgressPage(w, h, a.now(), imageURL); err != nil {
 		a.log.Warn("helpers: render progress page", "slug", slug, "err", err)
+	}
+}
+
+// writeHelperGone is the pretty 404 for an unknown or deleted /h/<slug> —
+// "наш стиль", not a bare "404 page not found" (see internal/sites for the
+// mini-site equivalent, internal/helpers.RenderDeletedPage for the markup).
+func (a *app) writeHelperGone(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusNotFound)
+	if err := helpers.RenderDeletedPage(w); err != nil {
+		a.log.Warn("helpers: render deleted page", "err", err)
 	}
 }

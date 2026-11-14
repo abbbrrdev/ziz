@@ -192,6 +192,27 @@ func TestHiddenAndUnknownSitesAreNotPublic(t *testing.T) {
 	}
 }
 
+// TestUnknownSiteShowsBrandedNotFoundPage checks the pretty 404 (задача 24/26
+// review): a visitor must see Ziz's own styled "страница не найдена" page,
+// never Go's bare "404 page not found".
+func TestUnknownSiteShowsBrandedNotFoundPage(t *testing.T) {
+	h := NewHandler(testService(t, nil), nil)
+	r := httptest.NewRequest(http.MethodGet, "/i/does-not-exist", nil)
+	r.SetPathValue("slug", "does-not-exist")
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, r)
+	if out.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404", out.Code)
+	}
+	body := out.Body.String()
+	if strings.Contains(body, "404 page not found") {
+		t.Fatalf("expected our own branded page, got Go's bare 404: %s", body)
+	}
+	if !strings.Contains(body, "Ziz") {
+		t.Fatalf("expected the Ziz brand footer: %s", body)
+	}
+}
+
 // A page without RSVP enabled must answer POST exactly like an unknown slug
 // (задача 23 review item 3) — a scanner must not be able to tell RSVP-off
 // sites apart from sites that don't exist.
