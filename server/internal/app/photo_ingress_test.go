@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/sites"
 )
 
@@ -98,6 +99,51 @@ func TestIncomingPairsPhotoWithFollowingText(t *testing.T) {
 	if receiver.calls != 1 || len(receiver.captions) != 1 || receiver.captions[0] != text {
 		t.Fatalf("following text was not paired with photo: calls=%d captions=%q", receiver.calls, receiver.captions)
 	}
+}
+
+// Live-test regression (точный репро): a photo of someone in a Tommy
+// Hilfiger t-shirt plus "Где купить такую футболку" arriving as two separate
+// messages (bare photo, then the pointer phrase) must still reach photo-shop
+// — not the active meal tracker — once photo_pair.go joins them.
+func TestIncomingPhotoWithActiveMealHelperAndShopPhraseReachesGenericPipeline(t *testing.T) {
+	receiver := &recordingPhotoReceiver{}
+	store, err := helpers.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(helpers.Helper{Owner: "tg:1", Kind: helpers.Meal, Name: "Трекер питания", Icon: "🍽️", Goal: "есть осознанно"}, 5); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{
+		cfg:        &config.Config{},
+		photos:     receiver,
+		photoPairs: newPhotoPairerWithAfter(time.Now, func(_ time.Duration, _ func()) func() bool { return func() bool { return true } }),
+		helpers:    store,
+		helperMeal: helpers.NewMealClassifier(&stubLLM{text: `{"is_food":true,"note":"еда"}`}), // must never be called
+	}
+	d := &dispatcher{ctx: context.Background()}
+	text := "Где купить такую футболку"
+
+	a.incomingPhoto(d, router{}, "tg:1", photoFixture(t), "image/png", "")
+	if receiver.calls != 0 {
+		t.Fatalf("bare photo must wait for the following text: calls=%d", receiver.calls)
+	}
+	a.incoming(d, router{}, "tg:1", text)
+	if receiver.calls != 1 || len(receiver.captions) != 1 || receiver.captions[0] != text {
+		t.Fatalf("shop-phrase caption must reach the generic pipeline, not the meal tracker: calls=%d captions=%q", receiver.calls, receiver.captions)
+	}
+	if h, ok := store.Get("tg:1", mealHelperID(t, store)); ok && len(h.Entries) != 0 {
+		t.Fatalf("the meal tracker must not log anything for this request: %+v", h.Entries)
+	}
+}
+
+func mealHelperID(t *testing.T, s *helpers.Store) string {
+	t.Helper()
+	list := s.List("tg:1")
+	if len(list) != 1 {
+		t.Fatalf("expected exactly one helper, got %+v", list)
+	}
+	return list[0].ID
 }
 
 func TestIncomingSendsOrdinaryTextToPhotoHandlerImmediately(t *testing.T) {

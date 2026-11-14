@@ -40,17 +40,28 @@ func (s *scriptedLLM) Create(_ context.Context, r claude.Request) (*claude.Respo
 
 func TestMealClassifierEstimateUsesOneImageRequest(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn",
-		Content: []claude.Block{{Type: "text", Text: `{"note":"Тарелка с курицей и овощами — выглядит сбалансированно"}`}}}}}
+		Content: []claude.Block{{Type: "text", Text: `{"is_food":true,"note":"Тарелка с курицей и овощами — выглядит сбалансированно"}`}}}}}
 	got, err := NewMealClassifier(llm).Estimate(context.Background(), jpegImage(t, 800, 600), "image/jpeg", "обед")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Note == "" || len(llm.reqs) != 1 {
+	if !got.IsFood || got.Note == "" || len(llm.reqs) != 1 {
 		t.Fatalf("result=%+v requests=%d", got, len(llm.reqs))
 	}
 	blocks := llm.reqs[0].Messages[0].Content
 	if len(blocks) != 2 || blocks[1].Type != "image" || blocks[1].Source == nil || blocks[1].Source.Data == "" {
 		t.Fatalf("image blocks=%+v", blocks)
+	}
+}
+
+func TestMealClassifierNotConfidentlyFoodReturnsNoError(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: `{"is_food":false}`}}}}}
+	got, err := NewMealClassifier(llm).Estimate(context.Background(), jpegImage(t, 400, 300), "image/jpeg", "где купить такую футболку")
+	if err != nil {
+		t.Fatalf("not-food is not an error: %v", err)
+	}
+	if got.IsFood || got.Note != "" {
+		t.Fatalf("expected empty non-food result, got %+v", got)
 	}
 }
 
@@ -62,7 +73,7 @@ func TestMealClassifierRejectsInvalidImage(t *testing.T) {
 }
 
 func TestMealClassifierRejectsEmptyNote(t *testing.T) {
-	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: `{"note":""}`}}}}}
+	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: `{"is_food":true,"note":""}`}}}}}
 	if _, err := NewMealClassifier(llm).Estimate(context.Background(), jpegImage(t, 400, 300), "image/jpeg", ""); err == nil {
 		t.Fatal("expected an error for an empty note")
 	}

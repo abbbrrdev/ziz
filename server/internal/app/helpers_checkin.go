@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,11 +68,14 @@ func (a *app) tickHelperCheckins(ctx context.Context, d *dispatcher) {
 }
 
 // helperMealPhotoCheckIn is photo_ingress.go's hook: if the owner has an
-// active meal-tracker helper, classify the photo once (never written to
-// disk, see internal/helpers.MealClassifier), log the result and reply —
-// all without the model ever seeing the raw image. Reports whether it
-// handled the photo at all, so photo_ingress.go knows whether to fall back
-// to the generic ZIZ_PHOTOS classifier.
+// active meal-tracker helper, it gets first look at the photo. It only takes
+// over when it is confident the photo is actually about food — the model's
+// own {"is_food":...} signal from the one vision call, see
+// internal/helpers.MealClassifier — and the caption is not an explicit
+// request of another kind (a question, "где купить", "что это" and
+// similar — see photoShopRequest/photoIdentityRequest). Otherwise it
+// reports false without logging anything or replying, so photo_ingress.go
+// falls back to the generic ZIZ_PHOTOS/ZIZ_PHOTO_SHOP classifier.
 func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle string, image []byte, mime, caption string) bool {
 	if a.helpers == nil || a.helperMeal == nil {
 		return false
@@ -91,11 +95,17 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] %s", active.Icon, active.Name, helpers.SupportReply("ru")))
 		return true
 	}
+	if captionRequestsSomethingElse(caption) {
+		return false
+	}
 	est, err := a.helperMeal.Estimate(ctx, image, mime, caption)
 	if err != nil {
 		a.log.Warn("helpers: meal photo estimate", "owner", handle, "err", err)
 		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] Не получилось распознать фото — можешь написать пару слов текстом?", active.Icon, active.Name))
 		return true
+	}
+	if !est.IsFood {
+		return false
 	}
 	now := a.now()
 	if _, err := a.helpers.AddEntry(handle, active.ID, est.Note, false, now); err != nil {
@@ -105,4 +115,19 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	_ = r.Send(ctx, handle, text)
 	_ = a.store.AppendHistory(handle, store.Turn{Role: "assistant", Text: text, At: now})
 	return true
+}
+
+// captionRequestsSomethingElse reports an explicit non-food request riding
+// along with the photo — a question, or the same "где купить"/"что это"
+// phrases photo_shop.go already recognizes — so the meal tracker steps
+// aside even when the photo happens to contain food.
+func captionRequestsSomethingElse(caption string) bool {
+	caption = strings.TrimSpace(caption)
+	if caption == "" {
+		return false
+	}
+	if strings.Contains(caption, "?") {
+		return true
+	}
+	return photoShopRequest(caption) || photoIdentityRequest(caption)
 }

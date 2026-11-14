@@ -144,7 +144,7 @@ func TestTickHelperCheckinsRespectsDailyLimit(t *testing.T) {
 
 func TestHelperMealPhotoCheckInLogsEntryAndReplies(t *testing.T) {
 	a, _, _, s := newHelperTestApp(t)
-	llm := &stubLLM{text: `{"note":"Тарелка с курицей и овощами — выглядит сбалансированно"}`}
+	llm := &stubLLM{text: `{"is_food":true,"note":"Тарелка с курицей и овощами — выглядит сбалансированно"}`}
 	a.helperMeal = helpers.NewMealClassifier(llm)
 	h, err := s.Create(helpers.Helper{Owner: "tg:1", Kind: helpers.Meal, Name: "Трекер питания", Icon: "🍽️", Goal: "есть осознанно"}, 5)
 	if err != nil {
@@ -157,6 +157,62 @@ func TestHelperMealPhotoCheckInLogsEntryAndReplies(t *testing.T) {
 	got, ok := s.Get("tg:1", h.ID)
 	if !ok || len(got.Entries) != 1 || got.Entries[0].Text == "" {
 		t.Fatalf("entry not logged: %+v, ok=%v", got, ok)
+	}
+}
+
+// Live-test regression: a photo of a person wearing a Tommy Hilfiger t-shirt
+// with the caption "Где купить такую футболку" must not be swallowed by an
+// active meal tracker — it has to reach photo-shop instead. The caption
+// alone is enough to step aside, before any vision call happens.
+func TestHelperMealPhotoCheckInOtherIntentCaptionFallsThrough(t *testing.T) {
+	a, _, _, s := newHelperTestApp(t)
+	llm := &stubLLM{text: `{"is_food":true,"note":"еда"}`} // must never be reached
+	a.helperMeal = helpers.NewMealClassifier(llm)
+	h, err := s.Create(helpers.Helper{Owner: "tg:1", Kind: helpers.Meal, Name: "Трекер питания", Icon: "🍽️", Goal: "есть осознанно"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.helperMealPhotoCheckIn(context.Background(), router{}, "tg:1", photoFixture(t), "image/png", "Где купить такую футболку") {
+		t.Fatal("an explicit shop-style request must fall through to the generic photo pipeline, not the meal tracker")
+	}
+	if len(llm.reqs) != 0 {
+		t.Fatalf("the vision call must not run once the caption already signals another intent, calls=%d", len(llm.reqs))
+	}
+	got, ok := s.Get("tg:1", h.ID)
+	if ok && len(got.Entries) != 0 {
+		t.Fatalf("nothing should be logged: %+v", got.Entries)
+	}
+}
+
+func TestHelperMealPhotoCheckInQuestionCaptionFallsThrough(t *testing.T) {
+	a, _, _, s := newHelperTestApp(t)
+	a.helperMeal = helpers.NewMealClassifier(&stubLLM{text: `{"is_food":true,"note":"еда"}`})
+	if _, err := s.Create(helpers.Helper{Owner: "tg:1", Kind: helpers.Meal, Name: "Трекер питания", Icon: "🍽️", Goal: "есть осознанно"}, 5); err != nil {
+		t.Fatal(err)
+	}
+	if a.helperMealPhotoCheckIn(context.Background(), router{}, "tg:1", photoFixture(t), "image/png", "Что это такое?") {
+		t.Fatal("a question caption must fall through even if the photo happens to contain food")
+	}
+}
+
+// Not confidently food: the tracker must not log "еды не видно" and must not
+// reply at all — the photo continues to the generic ZIZ_PHOTOS/photo-shop path.
+func TestHelperMealPhotoCheckInNotFoodFallsThroughSilently(t *testing.T) {
+	a, _, _, s := newHelperTestApp(t)
+	a.helperMeal = helpers.NewMealClassifier(&stubLLM{text: `{"is_food":false}`})
+	h, err := s.Create(helpers.Helper{Owner: "tg:1", Kind: helpers.Meal, Name: "Трекер питания", Icon: "🍽️", Goal: "есть осознанно"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// router{} has no telegram client and no plugins: a reply attempt to
+	// "tg:1" would error. Since the call below reports unhandled without
+	// panicking or logging an entry, no reply (e.g. "еды не видно") was sent.
+	if a.helperMealPhotoCheckIn(context.Background(), router{}, "tg:1", photoFixture(t), "image/png", "") {
+		t.Fatal("expected a non-food photo to fall through to the generic classifier")
+	}
+	got, ok := s.Get("tg:1", h.ID)
+	if ok && len(got.Entries) != 0 {
+		t.Fatalf("nothing should be logged for a non-food photo: %+v", got.Entries)
 	}
 }
 
