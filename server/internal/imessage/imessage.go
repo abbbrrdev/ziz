@@ -260,10 +260,28 @@ func readImageAttachment(raw string) ([]byte, error) {
 func imageAttachmentPath(raw string) (string, error) {
 	path := raw
 	if u, err := url.Parse(raw); err == nil && u.Scheme == "file" {
-		path, err = url.PathUnescape(u.Path)
+		path, err = url.PathUnescape(u.EscapedPath())
 		if err != nil {
 			return "", err
 		}
+		// chat.db normally uses a bare ~/… path, but older rows and tools may
+		// turn it into file://~/… or file:///~/…. Preserve the leading tilde
+		// in either form before expanding it below.
+		if u.Host == "~" {
+			path = "~" + path
+		} else if strings.HasPrefix(path, "/~/") {
+			path = path[1:]
+		}
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		if path == "~" {
+			return home, nil
+		}
+		path = filepath.Join(home, path[2:])
 	}
 	return path, nil
 }

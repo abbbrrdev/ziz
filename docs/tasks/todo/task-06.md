@@ -30,20 +30,31 @@
 1. Войди именно в отдельного пользователя macOS `ziz` (быстрая смена
    пользователей), войди в **Messages** под отдельным Apple ID Ziz вручную.
    Никакой пароль Apple ID в Ziz не вводится и не сохраняется.
-2. В этом пользователе собери бинарник из `server/`:
+2. Один раз создай стабильный локальный сертификат именно под этим пользователем:
+
+   **Связка ключей → Ассистент сертификации → Создать сертификат** → имя,
+   например, `Ziz iMessage Relay`; тип сертификата — **«Подписание кода»**.
+   Не создавай новый сертификат при каждом обновлении: Full Disk Access связан
+   со стабильной подписью. Затем в корне репозитория собери, подпиши и проверь
+   бинарник:
 
    ```sh
-   make build
+   make imessage-relay-update IMESSAGE_RELAY_SIGN_IDENTITY='Ziz iMessage Relay'
    ```
 
+   Цель кладёт бинарник в постоянный путь `/Users/Shared/ziz/ziz`, проверяет
+   его подпись и пробует прочитать `chat.db`. Если launchd уже установлен,
+   relay перезапустится сам.
+
 3. В **System Settings → Privacy & Security → Full Disk Access** добавь
-   собранный `server/bin/ziz` (через `+`, при необходимости `⌘⇧G` к папке
-   проекта) и включи переключатель. Это требуется для read-only доступа к
+   `/Users/Shared/ziz/ziz` (через `+`, при необходимости `⌘⇧G`) и включи
+   переключатель. После этого повтори `make imessage-relay-update`: команда
+   `imessage-relay --check` должна подтвердить read-only доступ к
    `~/Library/Messages/chat.db`.
 4. До установки агента один раз запусти relay в Terminal пользователя `ziz`:
 
    ```sh
-   ./bin/ziz imessage-relay --server http://100.95.143.21:8789 --token '<токен>'
+   /Users/Shared/ziz/ziz imessage-relay --server http://100.95.143.21:8789 --token '<токен>'
    ```
 
    В логе не должно быть ошибки `chat.db`; останови `Ctrl-C`. При первой
@@ -74,6 +85,14 @@
 
    ```sh
    sudo pmset -a sleep 0
+   ```
+
+7. После каждого обновления relay не пересобирай/не подписывай `server/bin/ziz`
+   вручную. Используй одну команду — стабильная подпись и постоянный путь
+   сохраняют Full Disk Access:
+
+   ```sh
+   make imessage-relay-update IMESSAGE_RELAY_SIGN_IDENTITY='Ziz iMessage Relay'
    ```
 
 ## Проверка руками

@@ -24,9 +24,17 @@ if [[ -z $token ]]; then
 fi
 
 root=${0:A:h:h}
-binary=${ZIZ_IMESSAGE_BINARY:-$root/bin/ziz}
+binary=${ZIZ_IMESSAGE_BINARY:-/Users/Shared/ziz/ziz}
 if [[ ! -x $binary ]]; then
-  print -u2 "Нет исполняемого файла $binary. Сначала в server/: make build"
+  print -u2 "Нет подписанного relay $binary. В корне проекта выполни: make imessage-relay-update"
+  exit 1
+fi
+if ! codesign --verify --strict "$binary" 2>/dev/null; then
+  print -u2 "Relay не имеет корректной подписи. В корне проекта выполни: make imessage-relay-update"
+  exit 1
+fi
+if ! "$binary" imessage-relay --check; then
+  print -u2 "Нет Full Disk Access для $binary. Добавь этот стабильный путь в System Settings → Privacy & Security → Full Disk Access и повтори make imessage-relay-update."
   exit 1
 fi
 

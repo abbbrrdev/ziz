@@ -169,4 +169,3 @@ func TestHelperLogNormalEntry(t *testing.T) {
 		t.Fatalf("logged = %v", fa.logged)
 	}
 }
-

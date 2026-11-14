@@ -266,6 +266,9 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 	if a.cfg.DesktopAddr != "" {
 		a.startDesktop(ctx, d, wg)
 	}
+	if a.cfg.CodeAgents {
+		a.startCodeAgents(ctx, d, wg)
+	}
 
 	if svc := newCalls(a.cfg, a.log); svc != nil {
 		if err := svc.Enabled(); err != nil {

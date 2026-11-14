@@ -21,6 +21,11 @@
   `sips -s format jpeg` в краткий private temp-файл, читает JPEG в память и
   удаляет файл до отправки на сервер. Если преобразование не вышло, сервер не
   отдаёт HEIC vision-модели и просит человека прислать JPEG/PNG.
+- Relay живёт по постоянному пути `/Users/Shared/ziz/ziz` и подписывается
+  одним локальным code-signing сертификатом. `make imessage-relay-update`
+  пересобирает, подписывает, проверяет `imessage-relay --check` (реальный
+  read-only доступ к `chat.db`) и перезапускает launchd; это сохраняет Full
+  Disk Access между обновлениями.
 - Группы style 43 проходят только с `--groups` на Mac и
   `ZIZ_IMESSAGE_GROUPS=on` на сервере; до модели доходят лишь «Ziz, …»/«Зиз,
   …» и ответы на Ziz. `img:<chat-guid>` — хэндл группы. Тапбеки и typing

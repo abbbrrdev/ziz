@@ -26,6 +26,14 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 		return
 	}
 	if a.photos != nil && strings.TrimSpace(caption) == "" && a.photoPairs != nil {
+		text, deliverText, freshText := a.photoPairs.takeText(handle)
+		if deliverText != nil {
+			if freshText {
+				a.processIncomingPhoto(d, r, handle, image, mime, text, identities...)
+				return
+			}
+			deliverText()
+		}
 		previous := a.photoPairs.hold(handle, func(joinedText string) {
 			a.processIncomingPhoto(d, r, handle, image, mime, joinedText, identities...)
 		})

@@ -21,6 +21,7 @@ import (
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/codeagent"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
@@ -132,6 +133,7 @@ type app struct {
 	calls       *voice.Service    // nil when phone calls are off or not configured
 	callcenters []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
 	desktop     *desktop.Hub      // nil when Ziz Desktop is off
+	devices     *desktop.Registry // nil alongside desktop
 	webBrowser  *browser.Manager
 
 	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
@@ -151,6 +153,9 @@ type app struct {
 	connectorLinks *web.OneTimeLink
 	connectorOAuth *connector.OAuth
 	githubOAuth    *connector.OAuth
+	codeTasks      *codeagent.Store         // nil unless ZIZ_CODE_AGENTS=on
+	codeGitHub     *codeagent.GitHubRunner  // nil unless ZIZ_CODE_AGENTS=on
+	codeDesktop    *codeagent.DesktopRunner // nil unless ZIZ_CODE_AGENTS=on and Ziz Desktop is on
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
@@ -165,7 +170,7 @@ type app struct {
 	sitesRecovered bool              // corrupt sites.json was isolated at startup
 	photos         photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
 	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
-	photoPairs     *photoPairer      // joins a bare photo and its following text for up to one minute
+	photoPairs     *photoPairer      // joins a bare photo with its adjacent reference text
 	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
 	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
@@ -363,6 +368,29 @@ func setup() (*app, error) {
 			}
 			return a.connectorOAuth.Refresh(ctx, x, force)
 		})
+		if cfg.CodeAgents {
+			codeTasks, err := codeagent.OpenStore(cfg.DataDir)
+			if err != nil {
+				return nil, fmt.Errorf("code agents: %w", err)
+			}
+			a.codeTasks = codeTasks
+			a.codeGitHub = &codeagent.GitHubRunner{
+				Store: codeTasks,
+				Token: func(ctx context.Context, owner string) (string, error) {
+					x, err := cs.Get(owner, "github")
+					if err != nil {
+						return "", errors.New("GitHub не подключён: скажи «подключи github»")
+					}
+					if a.githubOAuth != nil {
+						if x, err = a.githubOAuth.Refresh(ctx, x, false); err != nil {
+							return "", err
+						}
+					}
+					return x.Token, nil
+				},
+			}
+			ag.SetCodeAgents(codeAgentsAdapter{a})
+		}
 	}
 	if cfg.Watchers {
 		watchStore, err := watch.Open(cfg.DataDir)

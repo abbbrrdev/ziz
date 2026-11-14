@@ -77,7 +77,24 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 			paired(strings.TrimSpace(text))
 			return
 		}
+		_, delayedText, _ := a.photoPairs.takeText(handle)
+		if delayedText != nil {
+			delayedText()
+		}
+		if a.photos != nil && photoReferenceText(text) {
+			previous := a.photoPairs.holdText(handle, text, func() {
+				a.processIncomingText(d, r, handle, text, identities...)
+			})
+			if previous != nil {
+				previous()
+			}
+			return
+		}
 	}
+	a.processIncomingText(d, r, handle, text, identities...)
+}
+
+func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, identities ...string) {
 	if a.routeTicketOwner(d.ctx, r, handle, text) {
 		return
 	}

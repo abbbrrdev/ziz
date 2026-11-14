@@ -173,6 +173,11 @@ type Config struct {
 	SitesPerUser int  // ZIZ_SITES_PER_USER, active sites per owner
 	// RecipeGallery enables the public, operator-moderated recipe catalog.
 	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
+	// CodeAgents enables code_agents/code_task and friends (задача 28):
+	// handing coding tasks to Codex/Claude Code/Cursor via GitHub mention or
+	// via their CLI on a Ziz Desktop computer. Needs the GitHub connector
+	// (ZIZ_SECRET_KEY + ZIZ_PUBLIC_URL) for GitHub mode.
+	CodeAgents bool // ZIZ_CODE_AGENTS=on
 	// Watchers enables "следи за этим для меня" standing checks
 	// (watch_create/watch_list/watch_cancel, internal/watch). Opt-in: it
 	// polls third-party URLs in the background on the person's behalf.
@@ -405,6 +410,14 @@ func Load(envFile string) (*Config, error) {
 		c.RecipeGallery = true
 	default:
 		return nil, errors.New("ZIZ_RECIPE_GALLERY must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_CODE_AGENTS", "off")) {
+	case "", "off", "false", "0":
+		c.CodeAgents = false
+	case "on", "true", "1":
+		c.CodeAgents = true
+	default:
+		return nil, errors.New("ZIZ_CODE_AGENTS must be on or off")
 	}
 	if c.SitesPerUser, err = strconv.Atoi(get("ZIZ_SITES_PER_USER", "3")); err != nil || c.SitesPerUser < 1 {
 		return nil, errors.New("ZIZ_SITES_PER_USER must be a positive integer")

@@ -30,14 +30,23 @@ func imessageRelayCmd(ctx context.Context, args []string) error {
 	state := fs.String("state", "", "relay state path (default: ~/Library/Application Support/Ziz)")
 	groups := fs.Bool("groups", false, "read iMessage groups (also requires ZIZ_IMESSAGE_GROUPS=on on the server)")
 	interval := fs.Duration("interval", time.Second, "chat.db polling interval")
+	check := fs.Bool("check", false, "only check signed binary access to chat.db and Messages, then exit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *server == "" || (*token == "" && *tokenFile == "") || (*token != "" && *tokenFile != "") {
-		return errors.New("usage: ziz imessage-relay --server http://100.x.x.x:8789 (--token <secret> | --token-file <path>) [--groups]")
-	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	bridge := &imessage.Bridge{DBPath: *db, Log: newLogger(), IncludeGroups: *groups}
+	if *check {
+		if err := bridge.Check(ctx); err != nil {
+			return err
+		}
+		fmt.Println("✅ iMessage: доступ к chat.db и Messages есть")
+		return nil
+	}
+	if *server == "" || (*token == "" && *tokenFile == "") || (*token != "" && *tokenFile != "") {
+		return errors.New("usage: ziz imessage-relay --server http://100.x.x.x:8789 (--token <secret> | --token-file <path>) [--groups], or --check")
 	}
 	if *tokenFile != "" {
 		b, err := os.ReadFile(*tokenFile)
@@ -46,7 +55,6 @@ func imessageRelayCmd(ctx context.Context, args []string) error {
 		}
 		*token = strings.TrimSpace(string(b))
 	}
-	bridge := &imessage.Bridge{DBPath: *db, Log: newLogger(), IncludeGroups: *groups}
 	return imessage.RunRelay(ctx, imessage.RelayConfig{
 		Bridge: bridge, Server: *server, Token: *token, StatePath: *state,
 		Interval: *interval, Log: newLogger(),

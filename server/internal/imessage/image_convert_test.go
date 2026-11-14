@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,6 +43,32 @@ func TestBridgeConvertsHEICWithSIPSBeforeRelay(t *testing.T) {
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
 		t.Fatalf("temporary JPEG was not removed: %v", err)
+	}
+}
+
+func TestReadImageAttachmentExpandsTildeAndFileURL(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	relative := filepath.Join("Library", "Messages", "Attachments", "фото\u00a0футболки.jpg")
+	path := filepath.Join(home, relative)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("image-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []string{
+		"~/" + relative,
+		(&url.URL{Scheme: "file", Host: "~", Path: "/" + relative}).String(),
+		(&url.URL{Scheme: "file", Path: "/~/" + relative}).String(),
+	}
+	for _, raw := range cases {
+		t.Run(raw[:min(8, len(raw))], func(t *testing.T) {
+			got, err := readImageAttachment(raw)
+			if err != nil || string(got) != "image-bytes" {
+				t.Fatalf("readImageAttachment(%q) = %q, %v", raw, got, err)
+			}
+		})
 	}
 }
 

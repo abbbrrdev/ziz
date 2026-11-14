@@ -75,6 +75,7 @@ type Agent struct {
 	caller     Caller            // nil: Ziz can't phone businesses
 	computer   Computers         // nil: no Ziz Desktop
 	browser    BrowserTasks      // nil: cloud browser disabled
+	codeAgents CodeAgents        // nil: ИИ-программисты выключены (ZIZ_CODE_AGENTS), задача 28
 	shortLinks ShortLinker       // nil: find_places falls back to no map link at all (never raw coordinates)
 
 	google     *google.Service // nil: mail not configured (ZIZ_GOOGLE_CLIENT_ID etc.)
@@ -102,6 +103,8 @@ type Agent struct {
 	connectorPending     map[string]pendingConnectorAction
 	connectorCacheMu     sync.Mutex
 	connectorCache       map[string]cachedConnectorSession
+	codeTaskPendingMu    sync.Mutex
+	codeTaskPending      map[string]pendingCodeTask
 	groups               GroupActions
 	rich                 RichActions
 	briefingSender       BriefingSender
@@ -167,6 +170,52 @@ type ComputerInfo struct {
 
 // SetComputer lets Ziz operate the person's Mac.
 func (a *Agent) SetComputer(c Computers) { a.computer = c }
+
+// CodeAgents hands coding tasks to external AI coding agents (Codex, Claude
+// Code, Cursor) — задача 28. Implemented in internal/app on top of
+// internal/codeagent; kept as a small local interface so this package
+// doesn't need to import either GitHub or internal/desktop directly.
+type CodeAgents interface {
+	// Status lists what's usable for handle: whether GitHub is connected,
+	// and which computers (with Ziz Desktop) have a folder whitelist.
+	Status(ctx context.Context, handle string) (CodeAgentsStatus, error)
+	Start(ctx context.Context, handle string, req CodeTaskRequest) (CodeTaskInfo, error)
+	Task(ctx context.Context, handle, id string) (CodeTaskInfo, error)
+	Cancel(ctx context.Context, handle, id string) error
+	// Push pushes an already-reviewed desktop-mode diff and opens the PR.
+	Push(ctx context.Context, handle, id string) (CodeTaskInfo, error)
+	AllowFolder(handle, device, dir string) (label string, err error)
+}
+
+type CodeAgentsStatus struct {
+	GitHub  bool
+	Devices []CodeDevice
+}
+
+type CodeDevice struct {
+	Name  string
+	Repos []string
+}
+
+// CodeTaskRequest is one ask for code_task: either Repo (GitHub mode) or
+// both Device and Dir (desktop mode) must be set, never both ways at once.
+type CodeTaskRequest struct {
+	Agent  string
+	Task   string
+	Repo   string
+	Device string
+	Dir    string
+}
+
+type CodeTaskInfo struct {
+	ID, Mode, Agent, State string
+	PRURL, Branch, Diff    string
+	Summary, Error         string
+}
+
+// SetCodeAgents enables code_agents/code_task and friends, only when
+// ZIZ_CODE_AGENTS=on.
+func (a *Agent) SetCodeAgents(c CodeAgents) { a.codeAgents = c }
 
 // SetCaller lets Ziz phone businesses (voice calls).
 func (a *Agent) SetCaller(c Caller) { a.caller = c }
@@ -259,9 +308,9 @@ type GroupActions interface {
 func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
-	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}}
+	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), richTools(), rfqTools(), briefingTools(), peopleTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

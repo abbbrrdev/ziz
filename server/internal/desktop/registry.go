@@ -25,6 +25,9 @@ type Device struct {
 	Helpers   []string  `json:"helpers"`         // chat handles that help this computer's person («помогать»)
 	OS        string    `json:"os,omitempty"`
 	Added     time.Time `json:"added"`
+	// Repos is the whitelist of folders a coding agent (задача 28) may run
+	// in on this computer — only the device's Owner sets it, never a helper.
+	Repos []string `json:"repos,omitempty"`
 }
 
 // Linked reports whether the computer belongs to someone who also talks to
@@ -214,6 +217,30 @@ func (r *Registry) Remove(name string) error {
 	r.devices = slices.DeleteFunc(r.devices, func(x Device) bool { return x.ID == id })
 	return r.save()
 }
+
+// AllowRepo lets the device's owner add a folder to its code-agent
+// whitelist (задача 28); anyone else, including helpers, is refused.
+func (r *Registry) AllowRepo(ownerHandle, id, dir string) (Device, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.reload(); err != nil {
+		return Device{}, err
+	}
+	d := r.find(id)
+	if d == nil {
+		return Device{}, errors.New("компьютер не найден")
+	}
+	if d.Owner != ownerHandle {
+		return Device{}, errors.New("папки на компьютере может разрешать только его владелец")
+	}
+	if !slices.Contains(d.Repos, dir) {
+		d.Repos = append(d.Repos, dir)
+	}
+	return *d, r.save()
+}
+
+// RepoAllowed reports whether dir is in d's code-agent whitelist.
+func (d Device) RepoAllowed(dir string) bool { return slices.Contains(d.Repos, dir) }
 
 // AddHelper lets another chat handle use a device.
 func (r *Registry) AddHelper(name, handle string) error {

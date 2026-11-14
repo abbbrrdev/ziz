@@ -18,8 +18,6 @@ import (
 	"github.com/rauan/ziz/internal/task"
 )
 
-
-
 // startDesktop serves the Ziz Desktop apps on their own address — never on
 // the unauthenticated local control panel. Each computer has its own token.
 func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGroup) {
@@ -36,7 +34,7 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 	}
 	run := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
 	hub := desktop.NewHub(reg, run, a.log)
-	a.desktop = hub
+	a.desktop, a.devices = hub, reg
 	hub.OpenRegistration = a.cfg.DesktopOpen
 	if a.cfg.OpenAIKey != "" && a.cfg.VisionModel != "" {
 		hub.Ask = desktop.NewAsker(a.cfg.OpenAIKey, a.cfg.VisionModel, a.cfg.ComputerModel)

@@ -27,12 +27,18 @@ import (
 // Job is what a computer should do next.
 type Job struct {
 	ID                string   `json:"id"`
-	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done
+	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push
 	Actions           []Action `json:"actions,omitempty"`
 	Text              string   `json:"text,omitempty"`               // status line / question / phrase to speak / final answer
 	Point             *Target  `json:"point,omitempty"`              // answer: fly the pointer here (screenshot pixels of the ask)
 	Paste             string   `json:"paste,omitempty"`              // answer: paste this where the cursor is
 	AllowIrreversible bool     `json:"allow_irreversible,omitempty"` // one approved booking action; never bypasses payment protection
+
+	// exec | push (internal/codeagent, задача 28): run a coding agent's CLI
+	// in Dir on a throwaway Branch, or push an already-run Branch.
+	Dir    string `json:"dir,omitempty"`
+	Agent  string `json:"agent,omitempty"` // codex | claude | cursor
+	Branch string `json:"branch,omitempty"`
 }
 
 // Action mirrors the Responses API computer actions.
@@ -59,6 +65,11 @@ type Result struct {
 	Screenshot string `json:"screenshot,omitempty"` // base64 PNG
 	OK         bool   `json:"ok"`                   // for confirm
 	Error      string `json:"error,omitempty"`
+
+	// exec | push (задача 28): Diff is `git diff --stat` after the CLI ran;
+	// Remote is `git remote get-url origin`, to find owner/repo for the PR.
+	Diff   string `json:"diff,omitempty"`
+	Remote string `json:"remote,omitempty"`
 }
 
 // Info describes a computer to the runner.
@@ -291,6 +302,19 @@ type deviceRef struct {
 func (d deviceRef) Do(ctx context.Context, j Job) (Result, error) { return d.h.do(ctx, d.id, j) }
 
 func (h *Hub) do(ctx context.Context, id string, j Job) (Result, error) {
+	return h.doTimeout(ctx, id, j, 90*time.Second) // a confirm dialog may wait for the person
+}
+
+// RunCode dispatches a codeagent (задача 28) exec/push job to d and waits up
+// to timeout for it — a CLI run can take far longer than a confirm dialog.
+func (h *Hub) RunCode(ctx context.Context, d Device, j Job, timeout time.Duration) (Result, error) {
+	if timeout <= 0 {
+		timeout = 20 * time.Minute
+	}
+	return h.doTimeout(ctx, d.ID, j, timeout)
+}
+
+func (h *Hub) doTimeout(ctx context.Context, id string, j Job, wait time.Duration) (Result, error) {
 	h.mu.Lock()
 	c := h.conn(id)
 	c.seq++
@@ -310,7 +334,7 @@ func (h *Hub) do(ctx context.Context, id string, j Job) (Result, error) {
 	case <-ctx.Done():
 		return Result{}, ctx.Err()
 	}
-	timeout := time.NewTimer(90 * time.Second) // a confirm dialog may wait for the person
+	timeout := time.NewTimer(wait)
 	defer timeout.Stop()
 	select {
 	case r := <-ch:

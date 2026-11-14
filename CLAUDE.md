@@ -83,6 +83,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `people.md` — `internal/people`: дни рождения, подарки (`ZIZ_BIRTHDAYS=on`)
 - `gov.md` — `internal/gov`: сроки документов/авто (`ZIZ_GOV=on`)
 - `statements.md` — `internal/statements`: разбор PDF-выписок (`ZIZ_STATEMENTS=on`)
+- `code-agents.md` — `internal/codeagent`: Codex/Claude Code/Cursor через GitHub или CLI на компьютере (`ZIZ_CODE_AGENTS=on`)
 - `recipe.md` — `internal/recipe`+каталог: автоматизации, шаблоны (`ZIZ_RECIPE_GALLERY=on`)
 - `store-scheduler-httpapi-config.md` — `internal/store`, `scheduler`, `httpapi`, `config`
 - `sites.md` — `internal/sites`+`templates`: мини-сайты, RSVP, QR (`ZIZ_SITES=on`)
