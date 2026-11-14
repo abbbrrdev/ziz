@@ -87,8 +87,8 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.agent.SetRichActions(rm)
 		a.agent.SetBriefingSender(rm)
 	}
-	if a.cfg.Photos && rm != nil {
-		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg)))
+	if (a.cfg.Photos || a.cfg.PhotoShop) && rm != nil {
+		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg)), a.photoShop)
 	}
 	if a.cfg.RFQ {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
@@ -195,6 +195,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	}
 	a.web.Handle("GET /l/{id}", a.handleShortlink)
 	a.registerSitesRoutes(r)
+	a.registerHelperRoutes()
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
 	}
@@ -231,6 +232,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 		a.agent.SetElderNotifier(a.elderNotifier(d))
 		a.startElders(ctx, d, wg)
 	}
+	a.startHelpers(ctx, d, wg)
 	if a.rfqManager != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchRFQ(ctx) }()

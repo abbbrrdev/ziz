@@ -24,6 +24,7 @@ type photoManager struct {
 	groups     *groupManager
 	rich       *richManager
 	classifier photoClassifier
+	shopper    photoShopper
 	now        func() time.Time
 	mu         sync.Mutex
 	pending    map[string]pendingPhoto
@@ -42,17 +43,33 @@ type pendingPhoto struct {
 	await   string // personal receipt headcount after explicit selection
 }
 
-func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, classifier photoClassifier) *photoManager {
-	return &photoManager{a: a, r: r, groups: groups, rich: rich, classifier: classifier, now: a.now, pending: map[string]pendingPhoto{}}
+func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, classifier photoClassifier, shopper ...photoShopper) *photoManager {
+	var productSearch photoShopper
+	if len(shopper) > 0 {
+		productSearch = shopper[0]
+	}
+	return &photoManager{a: a, r: r, groups: groups, rich: rich, classifier: classifier, shopper: productSearch, now: a.now, pending: map[string]pendingPhoto{}}
 }
 
 func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte, mime, caption string) {
+	if photoIdentityRequest(caption) {
+		_ = m.r.Send(ctx, owner, "Я не помогаю опознавать людей по фото. Могу поискать одежду или предмет на нём — пришли их крупнее.")
+		return
+	}
 	result, ok := m.classify(ctx, owner, image, mime, caption)
 	if !ok {
 		return
 	}
 	if result.Extracted.HasSensitive {
 		_ = m.r.Send(ctx, owner, "На фото есть чувствительные данные. Я их не храню — лучше пришли только нужный фрагмент без номера карты или ИИН.")
+		return
+	}
+	if result.Kind == photo.Person {
+		_ = m.r.Send(ctx, owner, "Я не помогаю опознавать людей по фото. Могу поискать одежду или предмет на нём — пришли их крупнее.")
+		return
+	}
+	if m.a.cfg.PhotoShop && photoShopRequest(caption) {
+		m.shop(ctx, owner, result.Extracted.Product)
 		return
 	}
 	id := m.remember(owner, "", "", result)

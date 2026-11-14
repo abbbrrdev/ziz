@@ -104,7 +104,7 @@ var consentAnswerTool = map[string]any{
 var endConsentCallTool = map[string]any{
 	"type": "function", "name": "end_consent_call",
 	"description": "Завершить звонок после того, как заданы все три вопроса (или человек явно отказался продолжать).",
-	"parameters":   map[string]any{"type": "object"},
+	"parameters":  map[string]any{"type": "object"},
 }
 
 // consentAnswerToolHandler records each yes/no into outcome.ConsentAnswers

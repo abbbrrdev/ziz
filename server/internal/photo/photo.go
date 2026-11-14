@@ -36,6 +36,8 @@ const (
 	Poster         Kind = "poster"
 	Document       Kind = "document"
 	ChatScreenshot Kind = "chat_screenshot"
+	Product        Kind = "product"
+	Person         Kind = "person"
 	Unknown        Kind = "unknown"
 )
 
@@ -56,23 +58,34 @@ type Reminder struct {
 	Text string `json:"text,omitempty"` // a literal, short reminder
 }
 
+// ProductDescription contains only visual traits that can make a subsequent
+// web search useful. Brand is empty unless a logo or name is actually visible.
+type ProductDescription struct {
+	Type     string   `json:"type,omitempty"`
+	Color    string   `json:"color,omitempty"`
+	Material string   `json:"material,omitempty"`
+	Features []string `json:"features,omitempty"`
+	Brand    string   `json:"brand,omitempty"`
+}
+
 // Extracted is the safe, deliberately small result sent back by the visual
 // classifier. It holds only data needed to offer an action; app keeps it in
 // RAM until the person selects that action.
 type Extracted struct {
-	Summary      string     `json:"summary,omitempty"`
-	Total        float64    `json:"total,omitempty"`
-	Currency     string     `json:"currency,omitempty"`
-	Items        []Item     `json:"items,omitempty"`
-	DueAt        string     `json:"due_at,omitempty"`
-	Reminders    []Reminder `json:"reminders,omitempty"`
-	Title        string     `json:"title,omitempty"`
-	StartsAt     string     `json:"starts_at,omitempty"`
-	Address      string     `json:"address,omitempty"`
-	OfficialURL  string     `json:"official_url,omitempty"`
-	Phone        string     `json:"phone,omitempty"`
-	ReplyDraft   string     `json:"reply_draft,omitempty"`
-	HasSensitive bool       `json:"has_sensitive,omitempty"`
+	Summary      string             `json:"summary,omitempty"`
+	Total        float64            `json:"total,omitempty"`
+	Currency     string             `json:"currency,omitempty"`
+	Items        []Item             `json:"items,omitempty"`
+	DueAt        string             `json:"due_at,omitempty"`
+	Reminders    []Reminder         `json:"reminders,omitempty"`
+	Title        string             `json:"title,omitempty"`
+	StartsAt     string             `json:"starts_at,omitempty"`
+	Address      string             `json:"address,omitempty"`
+	OfficialURL  string             `json:"official_url,omitempty"`
+	Phone        string             `json:"phone,omitempty"`
+	ReplyDraft   string             `json:"reply_draft,omitempty"`
+	Product      ProductDescription `json:"product,omitempty"`
+	HasSensitive bool               `json:"has_sensitive,omitempty"`
 }
 
 // Classification is the one structured result the vision model may return.
@@ -136,7 +149,7 @@ var sensitiveNumber = regexp.MustCompile(`(?:\d[ -]?){11,18}\d`)
 // card/IIN-like values even in RAM after the initial classification response.
 func (c *Classification) Validate() error {
 	switch c.Kind {
-	case Receipt, Medicine, Prescription, UtilityBill, Poster, Document, ChatScreenshot, Unknown:
+	case Receipt, Medicine, Prescription, UtilityBill, Poster, Document, ChatScreenshot, Product, Person, Unknown:
 	default:
 		return errors.New("неизвестный тип изображения")
 	}
@@ -161,6 +174,16 @@ func (c *Classification) Validate() error {
 	for i := range e.Reminders {
 		e.Reminders[i].At, e.Reminders[i].Text = compact(e.Reminders[i].At, 32), compact(e.Reminders[i].Text, 180)
 	}
+	e.Product.Type, e.Product.Color, e.Product.Material, e.Product.Brand = compact(e.Product.Type, 100), compact(e.Product.Color, 64), compact(e.Product.Material, 64), compact(e.Product.Brand, 100)
+	if len(e.Product.Features) > 8 {
+		return errors.New("слишком много признаков вещи")
+	}
+	for i := range e.Product.Features {
+		e.Product.Features[i] = compact(e.Product.Features[i], 100)
+	}
+	if c.Kind != Product {
+		e.Product = ProductDescription{}
+	}
 	if containsSensitive(*e) {
 		e.HasSensitive = true
 	}
@@ -179,13 +202,14 @@ func compact(s string, limit int) string {
 }
 
 func containsSensitive(e Extracted) bool {
-	values := []string{e.Summary, e.Currency, e.DueAt, e.Title, e.StartsAt, e.Address, e.OfficialURL, e.Phone, e.ReplyDraft}
+	values := []string{e.Summary, e.Currency, e.DueAt, e.Title, e.StartsAt, e.Address, e.OfficialURL, e.Phone, e.ReplyDraft, e.Product.Type, e.Product.Color, e.Product.Material, e.Product.Brand}
 	for _, item := range e.Items {
 		values = append(values, item.Name)
 	}
 	for _, reminder := range e.Reminders {
 		values = append(values, reminder.At, reminder.Text)
 	}
+	values = append(values, e.Product.Features...)
 	for _, value := range values {
 		if sensitiveNumber.MatchString(value) {
 			return true

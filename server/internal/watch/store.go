@@ -57,6 +57,17 @@ func Open(dir string) (*Store, error) {
 	return s, nil
 }
 
+// SetClock replaces the clock used for new watches. It is useful for callers
+// that own a deterministic clock, such as scheduler tests.
+func (s *Store) SetClock(now func() time.Time) {
+	if now == nil {
+		return
+	}
+	s.mu.Lock()
+	s.now = now
+	s.mu.Unlock()
+}
+
 // Create validates w, clamps its interval to MinInterval, assigns an id and
 // persists it. The first check happens right away (NextCheck == now).
 func (s *Store) Create(w Watch) (Watch, error) {

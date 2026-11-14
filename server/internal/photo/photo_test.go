@@ -53,3 +53,15 @@ func TestClassificationRedactsSensitiveValueOutsideSummary(t *testing.T) {
 		t.Fatalf("classification=%+v", c)
 	}
 }
+
+func TestProductClassificationKeepsOnlyVisibleDescription(t *testing.T) {
+	c := Classification{Kind: Product, Confidence: .9, Extracted: Extracted{Product: ProductDescription{
+		Type: "  кроссовки  ", Color: " белые ", Material: " кожа ", Features: []string{"толстая подошва"},
+	}}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Extracted.Product; got.Type != "кроссовки" || got.Brand != "" || len(got.Features) != 1 {
+		t.Fatalf("product=%#v", got)
+	}
+}

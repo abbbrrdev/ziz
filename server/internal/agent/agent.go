@@ -117,6 +117,10 @@ type Agent struct {
 	notifyHelpers        HelperNotifier
 	elderConsentCaller   func(context.Context, elder.Elder) error
 	elderToolsRegistered bool
+
+	// Mini-helpers (задача 24): nil helperActions means it is fully off.
+	helperActions         HelperActions
+	helperToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to

@@ -57,7 +57,9 @@ func (a *Agent) SetElderNotifier(notify HelperNotifier) { a.notifyHelpers = noti
 // elder's own explicit yes/no to all three consent areas (elder_add,
 // elder_recheck_consent). Left nil when phone calls are off: elder_add
 // still creates the profile, just without consent yet.
-func (a *Agent) SetElderConsentCaller(fn func(context.Context, elder.Elder) error) { a.elderConsentCaller = fn }
+func (a *Agent) SetElderConsentCaller(fn func(context.Context, elder.Elder) error) {
+	a.elderConsentCaller = fn
+}
 
 // elderGuard deterministically intercepts a fraud script or a safety
 // emergency before any model call. handled=false means Handle should

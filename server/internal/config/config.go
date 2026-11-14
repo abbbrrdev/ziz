@@ -156,6 +156,7 @@ type Config struct {
 	// Photos enables one cloud vision classification for incoming images. It
 	// remains opt-in because a photo is sent to the configured model provider.
 	Photos     bool   // ZIZ_PHOTOS=on
+	PhotoShop  bool   // ZIZ_PHOTO_SHOP=on: identify a purchasable item and search KZ stores
 	PhotoModel string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
 	// Birthdays enables private birthday memory, gift ideas and flower-order
 	// preparation. It stays opt-in because it stores relationship details.
@@ -187,6 +188,13 @@ type Config struct {
 	// (scheduled reminders + the consent call) — separate from
 	// CallsUserMaxDay, which caps calls placed FOR a person, not TO them.
 	ElderCallsMaxDay int // ZIZ_ELDER_CALLS_MAX_DAY, default 4
+
+	// Helpers enables задача 24 — personal mini-helpers (meal tracker, gym
+	// buddy, focus sprints, or a custom one) that check in on their own
+	// schedule and show progress at a public /h/<slug> link.
+	Helpers        bool // ZIZ_HELPERS=on
+	HelpersPerUser int  // ZIZ_HELPERS_PER_USER, active helpers per owner, default 5
+	HelpersMaxDay  int  // ZIZ_HELPERS_MAX_DAY, proactive check-ins per owner per day, default 6
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -338,6 +346,14 @@ func Load(envFile string) (*Config, error) {
 	default:
 		return nil, errors.New("ZIZ_PHOTOS must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_PHOTO_SHOP", "off")) {
+	case "", "off", "false", "0":
+		c.PhotoShop = false
+	case "on", "true", "1":
+		c.PhotoShop = true
+	default:
+		return nil, errors.New("ZIZ_PHOTO_SHOP must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_BIRTHDAYS", "off")) {
 	case "", "off", "false", "0":
 		c.Birthdays = false
@@ -400,6 +416,20 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.ElderCallsMaxDay, err = strconv.Atoi(get("ZIZ_ELDER_CALLS_MAX_DAY", "4")); err != nil || c.ElderCallsMaxDay < 1 {
 		return nil, errors.New("ZIZ_ELDER_CALLS_MAX_DAY must be a positive integer")
+	}
+	switch strings.ToLower(get("ZIZ_HELPERS", "off")) {
+	case "", "off", "false", "0":
+		c.Helpers = false
+	case "on", "true", "1":
+		c.Helpers = true
+	default:
+		return nil, errors.New("ZIZ_HELPERS must be on or off")
+	}
+	if c.HelpersPerUser, err = strconv.Atoi(get("ZIZ_HELPERS_PER_USER", "5")); err != nil || c.HelpersPerUser < 1 {
+		return nil, errors.New("ZIZ_HELPERS_PER_USER must be a positive integer")
+	}
+	if c.HelpersMaxDay, err = strconv.Atoi(get("ZIZ_HELPERS_MAX_DAY", "6")); err != nil || c.HelpersMaxDay < 1 {
+		return nil, errors.New("ZIZ_HELPERS_MAX_DAY must be a positive integer")
 	}
 	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 
@@ -575,8 +605,8 @@ func Load(envFile string) (*Config, error) {
 
 	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")
 	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
-	if (c.Sites || c.RecipeGallery) && c.PublicURL == "" {
-		return nil, errors.New("ZIZ_SITES или ZIZ_RECIPE_GALLERY включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка)")
+	if (c.Sites || c.RecipeGallery || c.Helpers) && c.PublicURL == "" {
+		return nil, errors.New("ZIZ_SITES, ZIZ_RECIPE_GALLERY или ZIZ_HELPERS включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка)")
 	}
 
 	secretKeyRaw, err := resolveSecret(os.Getenv("ZIZ_SECRET_KEY"))

@@ -33,6 +33,13 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 			return
 		}
 	}
+	// A photo while an active meal-tracker mini-helper exists is classified
+	// once (never written to disk) and logged straight to its journal —
+	// задача 24, see internal/app/helpers_checkin.go. It never reaches the
+	// generic ZIZ_PHOTOS classifier below.
+	if a.helperMealPhotoCheckIn(d.ctx, r, handle, image, mime, caption) {
+		return
+	}
 	if a.photos == nil {
 		return
 	}

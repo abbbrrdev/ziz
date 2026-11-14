@@ -43,6 +43,8 @@ func privatePhotoOptions(id string, c photo.Classification) (rich.Options, bool)
 		return photoOptions("Что сделать с документом?", note, id, "Кратко пересказать", "document_summary", "Не надо", "dismiss"), true
 	case photo.ChatScreenshot:
 		return photoOptions("Что сделать со скриншотом?", note, id, "Черновик ответа", "chat_draft", "Не надо", "dismiss"), true
+	case photo.Product:
+		return rich.Options{}, false
 	default:
 		return rich.Options{}, false
 	}
@@ -74,6 +76,9 @@ func photoOptions(title, note, id, left, leftVerb, right, rightVerb string) rich
 
 func summaryFor(c photo.Classification) string {
 	e := c.Extracted
+	if c.Kind == photo.Product {
+		return productDescription(e.Product)
+	}
 	s := strings.TrimSpace(e.Summary)
 	if e.Total > 0 {
 		s = strings.TrimSpace(s + fmt.Sprintf("\nСумма: %.0f %s", e.Total, fallbackCurrency(e.Currency)))

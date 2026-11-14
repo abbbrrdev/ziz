@@ -33,6 +33,7 @@ func newWatchTestApp(t *testing.T, llmReply string, now time.Time) (*app, *watch
 	if err != nil {
 		t.Fatal(err)
 	}
+	ws.SetClock(func() time.Time { return now })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	llm := &stubLLM{text: llmReply}
 	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, time.UTC, 1, log, nil)

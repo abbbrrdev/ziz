@@ -214,14 +214,24 @@ func TestLoadRFQSettings(t *testing.T) {
 func TestLoadPhotoSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_PHOTOS", "on")
+	t.Setenv("ZIZ_PHOTO_SHOP", "on")
 	t.Setenv("ZIZ_PHOTO_MODEL", "gpt-vision-test")
 	c, err := Load("does-not-exist.env")
-	if err != nil || !c.Photos || c.PhotoModel != "gpt-vision-test" {
+	if err != nil || !c.Photos || !c.PhotoShop || c.PhotoModel != "gpt-vision-test" {
 		t.Fatalf("photo config = %#v, %v", c, err)
 	}
 	t.Setenv("ZIZ_PHOTOS", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid photo mode accepted")
+	}
+	t.Setenv("ZIZ_PHOTOS", "off")
+	t.Setenv("ZIZ_PHOTO_SHOP", "on")
+	if c, err = Load("x"); err != nil || !c.PhotoShop || c.Photos {
+		t.Fatalf("photo shop without regular photo actions = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_PHOTO_SHOP", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid photo shop mode accepted")
 	}
 }
 
@@ -257,6 +267,33 @@ func TestLoadElderSettings(t *testing.T) {
 	t.Setenv("ZIZ_ELDER", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid elder mode accepted")
+	}
+}
+
+func TestLoadHelpersSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_HELPERS", "on")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("ZIZ_HELPERS=on without ZIZ_PUBLIC_URL must fail")
+	}
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz")
+	c, err := Load("x")
+	if err != nil || !c.Helpers || c.HelpersPerUser != 5 || c.HelpersMaxDay != 6 {
+		t.Fatalf("helpers config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_HELPERS_PER_USER", "3")
+	t.Setenv("ZIZ_HELPERS_MAX_DAY", "2")
+	if c, err = Load("x"); err != nil || c.HelpersPerUser != 3 || c.HelpersMaxDay != 2 {
+		t.Fatalf("helpers limits = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_HELPERS_PER_USER", "0")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("zero ZIZ_HELPERS_PER_USER accepted")
+	}
+	t.Setenv("ZIZ_HELPERS_PER_USER", "5")
+	t.Setenv("ZIZ_HELPERS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid helpers mode accepted")
 	}
 }
 

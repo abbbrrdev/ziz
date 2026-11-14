@@ -27,6 +27,7 @@ import (
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
@@ -148,14 +149,17 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
-	watches        *watch.Store     // nil unless ZIZ_WATCHERS=on
-	watchManager   *watchManager    // nil unless ZIZ_WATCHERS=on
-	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
-	govDocs        *gov.Store       // nil unless ZIZ_GOV=on
-	elders         *elder.Store     // nil unless ZIZ_ELDER=on
+	watches        *watch.Store   // nil unless ZIZ_WATCHERS=on
+	watchManager   *watchManager  // nil unless ZIZ_WATCHERS=on
+	people         *people.Store  // nil unless ZIZ_BIRTHDAYS=on
+	govDocs        *gov.Store     // nil unless ZIZ_GOV=on
+	elders         *elder.Store   // nil unless ZIZ_ELDER=on
+	helpers        *helpers.Store // nil unless ZIZ_HELPERS=on
+	helperMeal     *helpers.MealClassifier
 	sites          *sites.Service   // nil unless ZIZ_SITES=on
 	sitesRecovered bool             // corrupt sites.json was isolated at startup
-	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
+	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
+	photoShop      photoShopper     // nil unless the configured search MCP exposes web_search
 	shortlinks     *shortlink.Store // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
@@ -192,6 +196,9 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv}
+	if cfg.PhotoShop {
+		a.photoShop = newMCPPhotoShopper(mcpServers)
+	}
 	groupStore, err := group.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("groups: %w", err)
@@ -345,6 +352,15 @@ func setup() (*app, error) {
 		}
 		a.elders = elderStore
 		ag.SetElders(elderStore)
+	}
+	if cfg.Helpers {
+		helperStore, err := helpers.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("helpers: %w", err)
+		}
+		a.helpers = helperStore
+		a.helperMeal = helpers.NewMealClassifier(cloudPhotoLLM(cfg))
+		ag.SetHelperActions(newHelperManager(a))
 	}
 	return a, nil
 }

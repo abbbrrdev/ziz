@@ -32,6 +32,19 @@ func (f *fakePhotoClassifier) Classify(_ context.Context, _ photo.Input) (photo.
 	return f.result, nil
 }
 
+type fakePhotoShopper struct {
+	results []shopResult
+	product photo.ProductDescription
+	calls   int
+	err     error
+}
+
+func (f *fakePhotoShopper) Search(_ context.Context, product photo.ProductDescription) ([]shopResult, error) {
+	f.calls++
+	f.product = product
+	return f.results, f.err
+}
+
 func photoFixture(t *testing.T) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -180,5 +193,68 @@ func TestPosterPhoneIsRememberedOnlyAfterChoice(t *testing.T) {
 	facts := a.store.User("wa:7701", 0).Facts
 	if len(facts) != 1 || !strings.Contains(facts[0], "+7 701 123 45 67") {
 		t.Fatalf("facts=%v", facts)
+	}
+}
+
+func TestPhotoShopDescribesItemAndSendsEveryLinkSeparately(t *testing.T) {
+	a, r, rich, _, _, wa := newPhotoTestApp(t)
+	a.cfg.PhotoShop = true
+	classifier := &fakePhotoClassifier{result: photo.Classification{Kind: photo.Product, Confidence: .96, Extracted: photo.Extracted{Product: photo.ProductDescription{
+		Type: "кроссовки", Color: "белые", Material: "кожа", Features: []string{"толстая подошва"},
+	}}}}
+	search := &fakePhotoShopper{results: []shopResult{
+		{Title: "Белые кроссовки Puma", Price: "39 990 ₸", URL: "https://kaspi.kz/shop/p/puma-1"},
+		{Title: "Кожаные кроссовки", URL: "https://www.wildberries.kz/catalog/2"},
+		{Title: "Похожие белые кроссовки", Price: "42 000 KZT", URL: "https://www.lamoda.kz/p/3"},
+	}}
+	m := newPhotoManager(a, r, nil, rich, classifier, search)
+	m.Incoming(context.Background(), "wa:7701", photoFixture(t), "image/png", "что это и где купить?")
+
+	if classifier.calls != 1 || search.calls != 1 {
+		t.Fatalf("vision=%d search=%d", classifier.calls, search.calls)
+	}
+	if search.product.Brand != "" {
+		t.Fatalf("brand was invented for search: %#v", search.product)
+	}
+	if len(wa.sent) != 7 {
+		t.Fatalf("sent=%v", wa.sent)
+	}
+	if !strings.Contains(wa.sent[0], "белые кроссовки. Материал: кожа") || strings.Contains(wa.sent[0], "Nike") {
+		t.Fatalf("description=%q", wa.sent[0])
+	}
+	for i, want := range []string{"https://kaspi.kz/shop/p/puma-1", "https://www.wildberries.kz/catalog/2", "https://www.lamoda.kz/p/3"} {
+		link := wa.sent[2+i*2]
+		if !strings.HasSuffix(link, "|"+want) || strings.Count(link, "http") != 1 {
+			t.Fatalf("link %d is not a separate message: %q", i, link)
+		}
+		if strings.Contains(wa.sent[1+i*2], "http") {
+			t.Fatalf("item %d contains a link: %q", i, wa.sent[1+i*2])
+		}
+	}
+}
+
+func TestPhotoShopSaysWhenSearchHasNoResults(t *testing.T) {
+	a, r, rich, _, _, wa := newPhotoTestApp(t)
+	a.cfg.PhotoShop = true
+	classifier := &fakePhotoClassifier{result: photo.Classification{Kind: photo.Product, Confidence: .9, Extracted: photo.Extracted{Product: photo.ProductDescription{Type: "сумка", Color: "чёрная"}}}}
+	search := &fakePhotoShopper{}
+	m := newPhotoManager(a, r, nil, rich, classifier, search)
+	m.Incoming(context.Background(), "wa:7701", photoFixture(t), "image/png", "где купить?")
+
+	if search.calls != 1 || len(wa.sent) != 1 || !strings.Contains(wa.sent[0], "Точного совпадения") {
+		t.Fatalf("search=%d sent=%v", search.calls, wa.sent)
+	}
+}
+
+func TestPhotoShopRefusesToIdentifyAPerson(t *testing.T) {
+	a, r, rich, _, _, wa := newPhotoTestApp(t)
+	a.cfg.PhotoShop = true
+	classifier := &fakePhotoClassifier{result: photo.Classification{Kind: photo.Person, Confidence: .98}}
+	search := &fakePhotoShopper{}
+	m := newPhotoManager(a, r, nil, rich, classifier, search)
+	m.Incoming(context.Background(), "wa:7701", photoFixture(t), "image/png", "что это?")
+
+	if classifier.calls != 1 || search.calls != 0 || len(wa.sent) != 1 || !strings.Contains(wa.sent[0], "не помогаю опознавать") {
+		t.Fatalf("vision=%d search=%d sent=%v", classifier.calls, search.calls, wa.sent)
 	}
 }
