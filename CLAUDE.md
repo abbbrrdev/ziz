@@ -5,7 +5,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 чек-ины) и делает дела «до кнопки оплаты»: человек только подтверждает и платит
 сам. Автор — Рауан (Астана). Общение с автором — на русском, коротко и по делу.
 
-> **Документация разделена.** Этот файл грузится в каждый запрос — держи его ≤15 КБ.
+> **Документация разделена.** Этот файл грузится в каждый запрос — держи его ≤13 КБ.
 > Перед работой с пакетом прочитай `docs/architecture/<пакет>.md`, по теме — `docs/architecture/topics/<тема>.md`.
 > Подробности новых функций пиши туда, а сюда — одну строку в индекс. История — `docs/history.md`,
 > текущее состояние и следующие шаги — `docs/tasks/HANDOFF.md`.
@@ -47,53 +47,49 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 
 ## Пакеты server/internal (подробно — docs/architecture/<файл>.md)
 
-- `entrypoints.md` — `cmd/ziz` (бинарник без WhatsApp) и `whatsapp/` (отдельный модуль с whatsmeow)
-- `app.md` — `internal/app` — запуск: каналы, роутер отправки по префиксу хэндла
-- `photo.md` — `internal/photo` и фото-действия: одноразовая классификация, приватность, подтверждённые действия
-- `photo-shop.md` — поиск вещи по фото: видимые признаки, Search MCP и варианты покупки в Казахстане
-- `agent.md` — `internal/agent` — мозг: persona.go (характер Ziz), tools.go (инструменты)
-- `models.md` — `internal/claude`, `internal/openai` — клиенты моделей
-- `kino.md` — `internal/kino` — внутренний tRPC kino.kz: sessions.findMovies
-- `telegram.md` — `internal/telegram` — Bot API, long polling. Inline-кнопки карточек: `SendCard`/`SendCardPhoto`
-- `render.md` — `internal/render` — Markdown (жирный/курсив/ссылки/списки/заголовки), который пишет модель, в
-- `action.md` — `internal/action` — короткоживущие opaque id для кнопки/опроса/нумерованного ответа
-- `rich.md` — `internal/rich` — канало-нейтральная модель карточки: `Options{Title, Items, Note}` (валидация —
-- `widget.md` — `internal/widget` — 4 самодостаточных HTML-шаблона Telegram-виджета (options/confirm/status/
-- `task.md` — `internal/task` — долгие дела (Task, Advance, NextCheck/Deadline), ссылки на треды/звонки/виджеты
-- `imessage.md` — `internal/imessage` — macOS relay: chat.db/AppleScript через Tailscale, `ZIZ_IMESSAGE=on`
-- `group.md` — `internal/group` — нейтральные типы групп и атомарный data/groups.json: нативные и
-- `weather.md` — `internal/weather` — Open-Meteo (без ключа): Forecast (мин/макс температура
-- `rates.md` — `internal/rates` — курсы НБ РК из nationalbank.kz/rss/rates_all.xml (USD
-- `speech.md` — `internal/speech` — расшифровка голосовых через OpenAI
-- `mcp.md` — `internal/mcp` — минимальный клиент Model Context Protocol поверх
-- `twogis.md` — `internal/twogis` — 2GIS Catalog API (catalog.api.2gis.com/3.0/items, ключ ZIZ_2GIS_KEY, необязателен)
-- `osm.md` — `internal/osm` — бесплатный поиск заведений в OpenStreetMap, когда нет ZIZ_2GIS_KEY
-- `voice.md` — `internal/voice` — звонки, только stdlib: SIP по UDP (dialer.go: INVITE с digest-auth
-- `desktop.md` — `internal/desktop` — Ziz управляет компьютерами людей настоящими мышью и клавиатурой
-- `browser.md` — `internal/browser` — headless Google Chrome на сервере через общий `internal/ws` и CDP
-- `outreach.md` — `internal/outreach` — переписка Ziz с заведениями в WhatsApp от имени человека
-- `rfq.md` — `internal/rfq` — параллельный запрос предложений в `data/rfq.json` (задача 16)
-- `web.md` — `internal/web` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`, по умолчанию
-- `crypt.md` — `internal/crypt` — AES-256-GCM для секретов на диске (сейчас — токены Google)
-- `google.md` — `internal/google` — OAuth 2.0 (authorization code + PKCE) на чистом net/http для
-- `mail.md` — `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
-- `calendar.md` — `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
-- `gtasks.md` — `internal/gtasks` — Google Задачи (List/Add/Complete), тем же OAuth-клиентом (`ZIZ_GTASKS=on`, задача 26)
-- `classroom.md` — `internal/classroom` — Google Classroom только для чтения: курсы, задания, дедлайны
-  с напоминанием за день (`ZIZ_CLASSROOM=on`, задача 26)
-- `people.md` — `internal/people` — приватные дни рождения, предпочтения подарков и проактивные напоминания (`ZIZ_BIRTHDAYS=on`)
-- `gov.md` — `internal/gov` — локальные сроки документов/авто и только официальные гайды без входа в сервисы (`ZIZ_GOV=on`)
-- `statements.md` — `internal/statements` — локальный разбор PDF-выписок: регулярные списания без хранения PDF/операций; итог сохраняется только по явному согласию (`ZIZ_STATEMENTS=on`)
-- `recipe.md` — `internal/recipe` + каталог: личные автоматизации, публичные проверенные шаблоны и модерация (`ZIZ_RECIPE_GALLERY=on`)
-- `store-scheduler-httpapi-config.md` — `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`
-- `sites.md` — `internal/sites` + `templates`: 7 HTML-шаблонов мини-сайтов, JSON-хранилище,
-  публичные `/i/<slug>`, RSVP, QR и агентские инструменты (`ZIZ_SITES=on`)
-- `watch.md` — `internal/watch` — RSS/Atom-наблюдатели и пороги курса НБ РК (`ZIZ_WATCHERS=on`)
-- `elder.md` — `internal/elder` — режим для старших: звонок/чат с простой персоной, антимошенничество
-  и отчёты доверенным близким (`ZIZ_ELDER=on`, задача 19)
-- `helpers.md` — `internal/helpers` — мини-помощники (питание/зал/фокус/свой): расписание чек-инов,
-  журнал, страница прогресса `/h/<slug>` (`ZIZ_HELPERS=on`, задача 24)
-- `deploy.md` — `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер)
+- `entrypoints.md` — `cmd/ziz` и `whatsapp/`: бинарник без/с WhatsApp (свой модуль, whatsmeow)
+- `app.md` — `internal/app`: запуск, каналы, роутер по префиксу хэндла
+- `photo.md` — `internal/photo`: разовая классификация фото, confirm-действия
+- `photo-shop.md` — поиск вещи по фото через Search MCP, покупка в Казахстане
+- `agent.md` — `internal/agent`: мозг — persona.go (характер), tools.go (инструменты)
+- `models.md` — `internal/claude`, `internal/openai`: клиенты моделей
+- `kino.md` — `internal/kino`: tRPC kino.kz, sessions.findMovies
+- `telegram.md` — `internal/telegram`: Bot API, long polling, карточки `SendCard`/`SendCardPhoto`
+- `render.md` — `internal/render`: Markdown модели → HTML
+- `action.md` — `internal/action`: id для кнопки/опроса/нумерованного ответа
+- `rich.md` — `internal/rich`: канало-нейтральная карточка `Options{Title, Items, Note}`
+- `widget.md` — `internal/widget`: 4 HTML-шаблона Telegram-виджета
+- `task.md` — `internal/task`: долгие дела (Task, Advance, NextCheck/Deadline)
+- `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
+- `group.md` — `internal/group`: типы групп, атомарный `data/groups.json`
+- `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
+- `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
+- `speech.md` — `internal/speech`: расшифровка голосовых через OpenAI
+- `mcp.md` — `internal/mcp`: минимальный клиент Model Context Protocol
+- `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
+- `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
+- `voice.md` — `internal/voice`: звонки на stdlib, SIP по UDP
+- `desktop.md` — `internal/desktop`: Ziz управляет компьютером мышью/клавиатурой
+- `browser.md` — `internal/browser`: headless Chrome через `internal/ws` и CDP
+- `outreach.md` — `internal/outreach`: переписка с заведениями в WhatsApp
+- `rfq.md` — `internal/rfq`: параллельный запрос предложений (задача 16)
+- `web.md` — `internal/web`: публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
+- `crypt.md` — `internal/crypt`: AES-256-GCM для секретов на диске
+- `google.md` — `internal/google`: OAuth 2.0 (code+PKCE) для Google
+- `mail.md` — `internal/mail`: Gmail REST API — поиск, чтение, черновики, отправка
+- `calendar.md` — `internal/calendar`: календарь Ziz — Google или встроенный
+- `gtasks.md` — `internal/gtasks`: Google Задачи (`ZIZ_GTASKS=on`)
+- `classroom.md` — `internal/classroom`: Google Classroom, чтение (`ZIZ_CLASSROOM=on`)
+- `people.md` — `internal/people`: дни рождения, подарки (`ZIZ_BIRTHDAYS=on`)
+- `gov.md` — `internal/gov`: сроки документов/авто (`ZIZ_GOV=on`)
+- `statements.md` — `internal/statements`: разбор PDF-выписок (`ZIZ_STATEMENTS=on`)
+- `recipe.md` — `internal/recipe`+каталог: автоматизации, шаблоны (`ZIZ_RECIPE_GALLERY=on`)
+- `store-scheduler-httpapi-config.md` — `internal/store`, `scheduler`, `httpapi`, `config`
+- `sites.md` — `internal/sites`+`templates`: мини-сайты, RSVP, QR (`ZIZ_SITES=on`)
+- `watch.md` — `internal/watch`: RSS/Atom-наблюдатели (`ZIZ_WATCHERS=on`)
+- `elder.md` — `internal/elder`: режим для старших (`ZIZ_ELDER=on`, задача 19)
+- `helpers.md` — `internal/helpers`: мини-помощники, `/h/<slug>` (`ZIZ_HELPERS=on`)
+- `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
 
