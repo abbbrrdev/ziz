@@ -3,13 +3,11 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 
-	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/photo"
 )
 
@@ -26,54 +24,18 @@ type shopResult struct {
 	URL   string
 }
 
-type searchToolCaller interface {
-	CallTool(context.Context, string, json.RawMessage) (string, error)
-}
-
-type mcpPhotoShopper struct {
-	client searchToolCaller
-	tool   string
-}
-
-// newMCPPhotoShopper uses only the configured search server and its
-// read-only web_search tool. An unavailable or differently named server does
-// not affect the ordinary photo flow.
-func newMCPPhotoShopper(servers []agent.MCPServer) photoShopper {
-	for _, server := range servers {
-		if !strings.EqualFold(strings.TrimSpace(server.Name), "search") || server.Client == nil {
-			continue
-		}
-		for _, tool := range server.Tools {
-			if tool.Name == "web_search" {
-				return &mcpPhotoShopper{client: server.Client, tool: tool.Name}
-			}
-		}
-	}
-	return nil
-}
-
-func (s *mcpPhotoShopper) Search(ctx context.Context, product photo.ProductDescription) ([]shopResult, error) {
-	if s == nil || s.client == nil {
-		return nil, errors.New("поиск вещей не настроен")
-	}
-	args, err := json.Marshal(struct {
-		SearchQueries []string `json:"search_queries"`
-	}{SearchQueries: []string{productSearchQuery(product)}})
-	if err != nil {
-		return nil, err
-	}
-	raw, err := s.client.CallTool(ctx, s.tool, args)
-	if err != nil {
-		return nil, err
-	}
-	return parseShopResults(raw), nil
-}
-
 func productSearchQuery(product photo.ProductDescription) string {
 	parts := []string{product.Brand, product.Color, product.Material, product.Type}
 	parts = append(parts, product.Features...)
 	parts = append(parts, "купить Казахстан Kaspi Wildberries Ozon Lamoda")
 	return strings.Join(nonEmpty(parts), " ")
+}
+
+func productSearchObjective(product photo.ProductDescription) string {
+	parts := []string{product.Brand, product.Color, product.Material, product.Type}
+	parts = append(parts, product.Features...)
+	return "Найти, где купить в Казахстане: " + strings.Join(nonEmpty(parts), ", ") +
+		"; нужны магазины, цены в тенге и ссылки на товар"
 }
 
 func (m *photoManager) shop(ctx context.Context, owner string, product photo.ProductDescription) {
