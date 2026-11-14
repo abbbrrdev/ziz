@@ -160,12 +160,33 @@ type Config struct {
 	// Birthdays enables private birthday memory, gift ideas and flower-order
 	// preparation. It stays opt-in because it stores relationship details.
 	Birthdays bool // ZIZ_BIRTHDAYS=on
+	// Gov enables private document-expiry reminders and official government
+	// service guides. It stores no IIN, identity-document number or login data.
+	Gov bool // ZIZ_GOV=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
 	Sites        bool // ZIZ_SITES=on
 	SitesPerUser int  // ZIZ_SITES_PER_USER, active sites per owner
 	// RecipeGallery enables the public, operator-moderated recipe catalog.
 	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
+	// Watchers enables "следи за этим для меня" standing checks
+	// (watch_create/watch_list/watch_cancel, internal/watch). Opt-in: it
+	// polls third-party URLs in the background on the person's behalf.
+	Watchers        bool // ZIZ_WATCHERS=on
+	WatchersPerUser int  // ZIZ_WATCHERS_PER_USER, active watches per owner
+	WatchExpiryDays int  // ZIZ_WATCH_EXPIRY_DAYS, auto-stop after this many days
+	WatchMaxDay     int  // ZIZ_WATCH_MAX_DAY, notifications per watch per day
+
+	// Elder enables «режим для старших» (задача 19): a simplified voice/text
+	// persona for people in data/elders.json, deterministic anti-fraud and
+	// emergency handling, and reports to their trusted helpers. Opt-in and
+	// requires an explicit voice consent from the elder before it does
+	// anything on her behalf — see docs/architecture/elder.md.
+	Elder bool // ZIZ_ELDER=on
+	// ElderCallsMaxDay caps outbound calls Ziz places TO one elder per day
+	// (scheduled reminders + the consent call) — separate from
+	// CallsUserMaxDay, which caps calls placed FOR a person, not TO them.
+	ElderCallsMaxDay int // ZIZ_ELDER_CALLS_MAX_DAY, default 4
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -325,6 +346,14 @@ func Load(envFile string) (*Config, error) {
 	default:
 		return nil, errors.New("ZIZ_BIRTHDAYS must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_GOV", "off")) {
+	case "", "off", "false", "0":
+		c.Gov = false
+	case "on", "true", "1":
+		c.Gov = true
+	default:
+		return nil, errors.New("ZIZ_GOV must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_SITES", "off")) {
 	case "", "off", "false", "0":
 		c.Sites = false
@@ -343,6 +372,34 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.SitesPerUser, err = strconv.Atoi(get("ZIZ_SITES_PER_USER", "3")); err != nil || c.SitesPerUser < 1 {
 		return nil, errors.New("ZIZ_SITES_PER_USER must be a positive integer")
+	}
+	switch strings.ToLower(get("ZIZ_WATCHERS", "off")) {
+	case "", "off", "false", "0":
+		c.Watchers = false
+	case "on", "true", "1":
+		c.Watchers = true
+	default:
+		return nil, errors.New("ZIZ_WATCHERS must be on or off")
+	}
+	if c.WatchersPerUser, err = strconv.Atoi(get("ZIZ_WATCHERS_PER_USER", "5")); err != nil || c.WatchersPerUser < 1 {
+		return nil, errors.New("ZIZ_WATCHERS_PER_USER must be a positive integer")
+	}
+	if c.WatchExpiryDays, err = strconv.Atoi(get("ZIZ_WATCH_EXPIRY_DAYS", "14")); err != nil || c.WatchExpiryDays < 1 {
+		return nil, errors.New("ZIZ_WATCH_EXPIRY_DAYS must be a positive integer")
+	}
+	if c.WatchMaxDay, err = strconv.Atoi(get("ZIZ_WATCH_MAX_DAY", "10")); err != nil || c.WatchMaxDay < 1 {
+		return nil, errors.New("ZIZ_WATCH_MAX_DAY must be a positive integer")
+	}
+	switch strings.ToLower(get("ZIZ_ELDER", "off")) {
+	case "", "off", "false", "0":
+		c.Elder = false
+	case "on", "true", "1":
+		c.Elder = true
+	default:
+		return nil, errors.New("ZIZ_ELDER must be on or off")
+	}
+	if c.ElderCallsMaxDay, err = strconv.Atoi(get("ZIZ_ELDER_CALLS_MAX_DAY", "4")); err != nil || c.ElderCallsMaxDay < 1 {
+		return nil, errors.New("ZIZ_ELDER_CALLS_MAX_DAY must be a positive integer")
 	}
 	c.PhotoModel = get("ZIZ_PHOTO_MODEL", c.Model)
 

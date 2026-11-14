@@ -34,13 +34,9 @@ func (a *app) registerSitesRoutes(r router) {
 }
 
 // sendSiteQR delivers the QR as an actual photo message (задача 23 review
-// item 11 — never a pasted link). Telegram and the iMessage relay support
-// photo delivery; channels without a photo transport still get no link
-// fallback, because that would defeat the point of this fix.
+// item 11 — never a pasted link). Channels without a photo transport still
+// get no link fallback, because that would defeat the point of this fix.
 func sendSiteQR(ctx context.Context, r router, owner string, png []byte) {
-	if strings.HasPrefix(owner, "wa:") {
-		return
-	}
 	_ = r.SendPhoto(ctx, owner, png, "QR-код вашего сайта")
 }
 

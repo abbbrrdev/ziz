@@ -91,11 +91,12 @@ func (s *Service) SetPerUserLimit(limit int) {
 // generates — the same pattern as the Google OAuth start link. A model must
 // never be asked to build or retype a URL itself.
 type Result struct {
-	Site     Site     `json:"site"`
-	URL      string   `json:"url"`
-	QRURL    string   `json:"qr_url,omitempty"`
-	Missing  []string `json:"missing,omitempty"`
-	Rejected []string `json:"rejected,omitempty"`
+	Site        Site     `json:"site"`
+	URL         string   `json:"url"`
+	QRURL       string   `json:"qr_url,omitempty"`
+	PhotosAdded int      `json:"photos_added,omitempty"`
+	Missing     []string `json:"missing,omitempty"`
+	Rejected    []string `json:"rejected,omitempty"`
 }
 
 func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result, error) {
@@ -118,7 +119,8 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	if c, err = s.attachPhotos(v, v.Content, text); err != nil {
+	var photosAdded int
+	if c, photosAdded, err = s.attachPhotos(v, v.Content, text); err != nil {
 		return Result{}, err
 	}
 	if !samePhotos(c.Photos, v.Content.Photos) {
@@ -132,7 +134,7 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 			s.qrNotify(ctx, owner, png)
 		}
 	}
-	return s.result(v, missing, rejected), nil
+	return s.result(v, missing, rejected, photosAdded), nil
 }
 
 // Update accepts a natural-language partial change; the model receives the
@@ -146,7 +148,8 @@ func (s *Service) Update(ctx context.Context, owner, slug, change string) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	c, err = s.attachPhotos(previous, c, change)
+	photosAdded := 0
+	c, photosAdded, err = s.attachPhotos(previous, c, change)
 	if err != nil {
 		return Result{}, err
 	}
@@ -154,14 +157,14 @@ func (s *Service) Update(ctx context.Context, owner, slug, change string) (Resul
 	if err != nil {
 		return Result{}, err
 	}
-	return s.result(v, missing, rejected), nil
+	return s.result(v, missing, rejected, photosAdded), nil
 }
 
 func (s *Service) List(owner string) []Result {
 	items := s.store.List(owner)
 	out := make([]Result, 0, len(items))
 	for _, v := range items {
-		out = append(out, s.result(v, nil, nil))
+		out = append(out, s.result(v, nil, nil, 0))
 	}
 	return out
 }
@@ -171,7 +174,7 @@ func (s *Service) Hide(owner, slug string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return s.result(v, nil, nil), nil
+	return s.result(v, nil, nil, 0), nil
 }
 
 func (s *Service) RSVPs(owner, slug string) ([]RSVP, error) { return s.store.RSVPs(owner, slug) }
@@ -211,8 +214,8 @@ func (s *Service) Photo(slug, photoID string) ([]byte, bool) {
 
 func (s *Service) QREnabled() bool { return s.qrEnabled }
 
-func (s *Service) result(v Site, missing, rejected []string) Result {
-	r := Result{Site: v, URL: s.URL(v.Slug), Missing: missing, Rejected: rejected}
+func (s *Service) result(v Site, missing, rejected []string, photosAdded int) Result {
+	r := Result{Site: v, URL: s.URL(v.Slug), PhotosAdded: photosAdded, Missing: missing, Rejected: rejected}
 	if s.qrEnabled {
 		r.QRURL = s.URL(v.Slug) + "/qr.svg"
 	}

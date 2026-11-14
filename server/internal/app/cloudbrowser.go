@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -147,12 +146,12 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 	}()
 }
 
-// sendBrowserResult uses the screenshot caption as the one result message in
-// Telegram or iMessage. Sending it once as text and again as a caption
+// sendBrowserResult uses the screenshot caption as the one result message on
+// every photo-capable channel. Sending it once as text and again as a caption
 // creates duplicate bubbles; if the photo upload fails, ordinary text remains
 // the reliable fallback.
 func sendBrowserResult(ctx context.Context, r router, owner, result string, screenshot []byte) error {
-	if len(screenshot) > 0 && (strings.HasPrefix(owner, "tg:") || (!strings.Contains(owner, ":") && r.im != nil)) {
+	if len(screenshot) > 0 {
 		if err := r.SendPhoto(ctx, owner, screenshot, trim(result, 900)); err == nil {
 			return nil
 		}

@@ -82,3 +82,13 @@ func TestSendBrowserResultUsesPhotoCaptionOnIMessage(t *testing.T) {
 		t.Fatalf("delivery = %#v, %v", got.Message, err)
 	}
 }
+
+func TestSendBrowserResultUsesPhotoCaptionOnWhatsApp(t *testing.T) {
+	plugin := &fakePhotoChannel{}
+	if err := sendBrowserResult(t.Context(), router{plugins: []Channel{plugin}}, "wa:77070000001@s.whatsapp.net", "Итог", []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+	if string(plugin.image) != "png" || plugin.caption != "Итог" {
+		t.Fatalf("WhatsApp screenshot = %#v", plugin)
+	}
+}

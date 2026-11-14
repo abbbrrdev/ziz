@@ -16,7 +16,9 @@ import (
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/connector"
+	"github.com/rauan/ziz/internal/elder"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mail"
@@ -104,7 +106,17 @@ type Agent struct {
 	holdCaller           HoldCaller // nil: «повиси на линии» unavailable (no telephony)
 	rfqs                 RFQActions // nil: parallel requests for proposals disabled
 	people               *people.Store
+	gov                  *gov.Store
+	govToolsRegistered   bool
 	sites                SitesActions
+	watches              WatchActions
+	watchToolsRegistered bool
+
+	// Elder mode (задача 19): nil elders means it is fully off.
+	elders               *elder.Store
+	notifyHelpers        HelperNotifier
+	elderConsentCaller   func(context.Context, elder.Elder) error
+	elderToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -254,6 +266,7 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 	if message.GroupID == "" || message.Author.ID == "" {
 		return nil, errors.New("group and author are required")
 	}
+	message.Text = gov.RedactSensitive(message.Text)
 	now := a.now().In(a.loc)
 	ctx = claude.WithTurn(ctx)
 	u := a.store.User(message.GroupID, 0)
@@ -287,6 +300,7 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 // Handle processes one message from `handle` and returns the replies to send
 // (Ziz may answer with several short bubbles).
 func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, error) {
+	text = gov.RedactSensitive(text)
 	now := a.now().In(a.loc)
 	ctx = claude.WithTurn(ctx) // routing state for all model calls of this message
 
@@ -295,6 +309,21 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 			return nil, err
 		}
 		return []string{"Окей, начали с чистого листа 🙂"}, nil
+	}
+
+	if a.elders != nil {
+		if e, ok := a.elders.FindByPhone(handle); ok && e.ConsentHelp {
+			if reply, handled := a.elderGuard(ctx, e, text, now); handled {
+				if err := a.store.AppendHistory(handle,
+					store.Turn{Role: "user", Text: text, At: now},
+					store.Turn{Role: "assistant", Text: reply, At: a.now()},
+				); err != nil {
+					a.log.Warn("elder: save history", "err", err)
+				}
+				return SplitBubbles(reply), nil
+			}
+			return a.handleElder(ctx, e, handle, text, now)
+		}
 	}
 
 	u := a.store.User(handle, 0) // City 0 = not known yet
@@ -317,7 +346,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	reply = strings.TrimSpace(reply)
+	reply = strings.TrimSpace(gov.RedactSensitive(reply))
 	if reply == "" {
 		reply = "👍"
 	}
@@ -348,8 +377,11 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
 		}
 		defs := a.toolDefs
-		if tc.group != nil {
+		switch {
+		case tc.group != nil:
 			defs = groupToolDefs(a.toolDefs)
+		case tc.elder != nil:
+			defs = elderToolDefs(a.toolDefs)
 		}
 		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: defs})
 		if err != nil {

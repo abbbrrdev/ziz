@@ -30,6 +30,14 @@ type Channel interface {
 	Check(ctx context.Context, cfg *config.Config) (string, error)
 }
 
+// PhotoChannel is an optional extension for messenger plugins that can send
+// an image with a caption. Keeping it separate leaves text-only plugins
+// compatible with the core Channel contract.
+type PhotoChannel interface {
+	Channel
+	SendPhoto(context.Context, string, []byte, string) error
+}
+
 // Host is what Ziz offers to a channel plugin.
 type Host interface {
 	Config() *config.Config

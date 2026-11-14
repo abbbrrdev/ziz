@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	pendingPhotoTTL  = 24 * time.Hour
-	maxPendingPhotos = 30
+	pendingPhotoTTL          = 24 * time.Hour
+	pendingPhotoAttachWindow = 30 * time.Minute
+	maxPendingPhotos         = 30
 )
 
 type pendingPhotoFile struct {
@@ -135,7 +136,14 @@ func (s *Service) pendingPhotosLocked(owner string) ([]pendingPhotoFile, error) 
 		}
 		out = append(out, pendingPhotoFile{id: id, path: filepath.Join(dir, entry.Name()), mod: info.ModTime()})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].mod.After(out[j].mod) })
+	// A bare "добавь фото" preserves the order in which photos arrived.
+	// ID breaks the (rare) equal-mtime tie deterministically.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].mod.Equal(out[j].mod) {
+			return out[i].id < out[j].id
+		}
+		return out[i].mod.Before(out[j].mod)
+	})
 	return out, nil
 }
 
@@ -180,11 +188,11 @@ func (s *Service) cleanPendingLocked(now time.Time) error {
 	return nil
 }
 
-func (s *Service) attachPhotos(site Site, content templates.SiteContent, source string) (templates.SiteContent, error) {
+func (s *Service) attachPhotos(site Site, content templates.SiteContent, source string) (templates.SiteContent, int, error) {
 	ids := photoToken.FindAllString(source, -1)
 	autoAttach := len(ids) == 0 && wantsPendingSitePhoto(source)
 	if len(ids) == 0 && !autoAttach {
-		return content, nil
+		return content, 0, nil
 	}
 	content.Photos = cleanPhotos(content.Photos)
 	seen := make(map[string]bool, len(content.Photos))
@@ -194,26 +202,41 @@ func (s *Service) attachPhotos(site Site, content templates.SiteContent, source 
 
 	s.photosMu.Lock()
 	defer s.photosMu.Unlock()
-	if err := s.cleanPendingLocked(s.now()); err != nil {
-		return content, err
+	now := s.now()
+	if err := s.cleanPendingLocked(now); err != nil {
+		return content, 0, err
 	}
 	pending, err := s.pendingPhotosLocked(site.Owner)
 	if err != nil {
-		return content, err
+		return content, 0, err
 	}
-	if autoAttach && len(pending) > 0 {
-		ids = []string{pending[0].id} // a bare “добавь фото” means the latest upload
+	if autoAttach {
+		limit := maxSitePhotos - len(content.Photos)
+		deadline := now.Add(-pendingPhotoAttachWindow)
+		ids = make([]string, 0, limit)
+		if limit > 0 {
+			for _, photo := range pending {
+				if photo.mod.Before(deadline) {
+					continue
+				}
+				ids = append(ids, photo.id)
+				if len(ids) == limit {
+					break
+				}
+			}
+		}
 	}
 	paths := make(map[string]string, len(pending))
 	for _, photo := range pending {
 		paths[photo.id] = photo.path
 	}
+	added := 0
 	for _, id := range ids {
 		if seen[id] {
 			continue
 		}
 		if len(content.Photos) == maxSitePhotos {
-			return content, fmt.Errorf("на сайте может быть не больше %d фото", maxSitePhotos)
+			return content, added, fmt.Errorf("на сайте может быть не больше %d фото", maxSitePhotos)
 		}
 		path, ok := paths[id]
 		if !ok {
@@ -221,18 +244,19 @@ func (s *Service) attachPhotos(site Site, content templates.SiteContent, source 
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return content, err
+			return content, added, err
 		}
 		if err := s.store.WritePhoto(site.ID, id, data); err != nil {
-			return content, err
+			return content, added, err
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return content, err
+			return content, added, err
 		}
 		content.Photos = append(content.Photos, templates.Photo{URL: id})
 		seen[id] = true
+		added++
 	}
-	return content, nil
+	return content, added, nil
 }
 
 func wantsPendingSitePhoto(text string) bool {

@@ -94,6 +94,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
 		a.agent.SetRFQActions(a.rfqManager)
 	}
+	if a.cfg.Watchers && a.watches != nil {
+		a.watchManager = newWatchManager(a, r, a.watches)
+		a.agent.SetWatchActions(a.watchManager)
+	}
 	a.startIMessageRelay(ctx, d, r, groups, &wg)
 
 	sched := &scheduler.Scheduler{
@@ -222,12 +226,21 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchTasks(ctx, d) }()
 	a.startBirthdays(ctx, d, wg)
+	a.startGovDocuments(ctx, d, wg)
+	if a.elders != nil {
+		a.agent.SetElderNotifier(a.elderNotifier(d))
+		a.startElders(ctx, d, wg)
+	}
 	if a.rfqManager != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchRFQ(ctx) }()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); a.watchRecipes(ctx, d) }()
+	if a.watchManager != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.watchListings(ctx, a.watchManager) }()
+	}
 	if a.cfg.OperatorChat != "" && len(a.cfg.Operators) > 0 {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchTickets(ctx, d, r) }()
@@ -287,6 +300,10 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 				return strings.Join(replies, " "), nil
 			}
 			svc.Identify = a.store.FindByPhone
+			if a.elders != nil {
+				svc.IdentifyElder = a.elders.FindByPhone
+				a.agent.SetElderConsentCaller(a.elderConsentCaller(d))
+			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

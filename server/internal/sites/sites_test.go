@@ -386,7 +386,7 @@ func TestServiceDisablesQRForLongPublicURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := svc.result(site, nil, nil); r.QRURL != "" {
+	if r := svc.result(site, nil, nil, 0); r.QRURL != "" {
 		t.Fatalf("qr_url must be empty when QR is disabled, got %q", r.QRURL)
 	}
 	var notified bool
@@ -464,7 +464,7 @@ func TestPublicEndpointsSetSecurityHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := svc.attachPhotos(site, site.Content, photoID)
+	content, _, err := svc.attachPhotos(site, site.Content, photoID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,8 +528,7 @@ func TestPublicEndpointsSetSecurityHeaders(t *testing.T) {
 // defined against \w ([0-9A-Za-z_]); when a generated id happened to end in
 // "-" (valid in this charset but not \w), the trailing \b failed and the
 // extracted token was silently one character short of the real id, so the
-// photo was never found in the pending map and the attach was dropped
-// without error. This pins an id ending in "-" specifically.
+// durable pending photo was never attached. This pins an id ending in "-".
 func TestAttachPhotosMatchesIDEndingInHyphen(t *testing.T) {
 	svc := testService(t, nil)
 	site, err := svc.store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru")})
@@ -537,16 +536,175 @@ func TestAttachPhotosMatchesIDEndingInHyphen(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "photo_AAAAAAAAAAAAAAA-" // deliberately ends in '-'
-	svc.photosMu.Lock()
-	svc.photos[id] = pendingPhoto{owner: "tg:1", data: []byte("jpeg-bytes"), expires: svc.now().Add(time.Minute)}
-	svc.photosMu.Unlock()
+	if err := writePendingPhoto(svc.pendingPath("tg:1", id), []byte("jpeg-bytes")); err != nil {
+		t.Fatal(err)
+	}
 
-	content, err := svc.attachPhotos(site, site.Content, "[Фото для мини-сайта: "+id+"]")
+	content, _, err := svc.attachPhotos(site, site.Content, "[Фото для мини-сайта: "+id+"]")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(content.Photos) != 1 || content.Photos[0].URL != id {
 		t.Fatalf("attachPhotos did not capture the full id ending in '-': %#v", content.Photos)
+	}
+}
+
+func TestPendingPhotoSurvivesRestartAndUncaptionedUpdateAttachesIt(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, nil, "https://ziz.example.kz")
+	site, err := store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEUlEQVR4nAAEAPv/Av8AAAMAAwkBAvk/Y+MAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := svc.RememberPhoto("tg:1", png, "image/png") // no caption at messenger ingress
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(svc.pendingPath("tg:1", id)); err != nil {
+		t.Fatalf("pending photo was not persisted: %v", err)
+	}
+
+	// A fresh Service has no process memory from the upload. The natural text
+	// must still use the latest waiting photo instead of requiring its id.
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewService(reopened, nil, "https://ziz.example.kz")
+	result, err := restarted.Update(context.Background(), "tg:1", site.Slug, "Добавь фото в приглашение")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Site.Content.Photos) != 1 || result.Site.Content.Photos[0].URL != id {
+		t.Fatalf("uncaptioned pending photo was not attached: %#v", result.Site.Content.Photos)
+	}
+	if result.PhotosAdded != 1 {
+		t.Fatalf("PhotosAdded = %d, want 1", result.PhotosAdded)
+	}
+	if _, ok := restarted.Photo(site.Slug, id); !ok {
+		t.Fatal("attached photo is not available from the site after restart")
+	}
+	if _, err := os.Stat(restarted.pendingPath("tg:1", id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("claimed pending photo remains on disk: %v", err)
+	}
+}
+
+func TestUncaptionedUpdateAttachesRecentPhotosInSendingOrderUpToSiteLimit(t *testing.T) {
+	svc := testService(t, nil)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	site, err := svc.store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEUlEQVR4nAAEAPv/Av8AAAMAAwkBAvk/Y+MAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldID, err := svc.RememberPhoto("tg:1", png, "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPath := svc.pendingPath("tg:1", oldID)
+	oldAt := now.Add(-pendingPhotoAttachWindow - time.Second)
+	if err := os.Chtimes(oldPath, oldAt, oldAt); err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for i := 0; i < maxSitePhotos+2; i++ {
+		id, err := svc.RememberPhoto("tg:1", png, "image/png")
+		if err != nil {
+			t.Fatalf("RememberPhoto %d: %v", i, err)
+		}
+		at := now.Add(-pendingPhotoAttachWindow + time.Duration(i+1)*time.Second)
+		if err := os.Chtimes(svc.pendingPath("tg:1", id), at, at); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+
+	result, err := svc.Update(context.Background(), "tg:1", site.Slug, "Добавь фото в приглашение")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.PhotosAdded != maxSitePhotos {
+		t.Fatalf("PhotosAdded = %d, want %d", result.PhotosAdded, maxSitePhotos)
+	}
+	if len(result.Site.Content.Photos) != maxSitePhotos {
+		t.Fatalf("attached %d photos, want %d", len(result.Site.Content.Photos), maxSitePhotos)
+	}
+	for i, photo := range result.Site.Content.Photos {
+		if photo.URL != ids[i] {
+			t.Fatalf("photo %d = %q, want %q (sending order)", i, photo.URL, ids[i])
+		}
+	}
+	for _, id := range ids[maxSitePhotos:] {
+		if _, err := os.Stat(svc.pendingPath("tg:1", id)); err != nil {
+			t.Fatalf("overflow photo %q must remain pending: %v", id, err)
+		}
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("photo older than 30 minutes must remain pending: %v", err)
+	}
+}
+
+func TestPendingPhotoTTLCleansExpiredFilesAtStartup(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(store, nil, "https://ziz.example.kz")
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEUlEQVR4nAAEAPv/Av8AAAMAAwkBAvk/Y+MAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := svc.RememberPhoto("tg:1", png, "image/png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := svc.pendingPath("tg:1", id)
+	expired := time.Now().Add(-pendingPhotoTTL - time.Minute)
+	if err := os.Chtimes(path, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = NewService(reopened, nil, "https://ziz.example.kz")
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired pending photo survived startup cleanup: %v", err)
+	}
+}
+
+func TestPendingPhotoLimitIsPerOwner(t *testing.T) {
+	svc := testService(t, nil)
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAEUlEQVR4nAAEAPv/Av8AAAMAAwkBAvk/Y+MAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxPendingPhotos; i++ {
+		if _, err := svc.RememberPhoto("tg:1", png, "image/png"); err != nil {
+			t.Fatalf("photo %d: %v", i, err)
+		}
+	}
+	if _, err := svc.RememberPhoto("tg:1", png, "image/png"); err == nil {
+		t.Fatalf("owner accepted more than %d pending photos", maxPendingPhotos)
+	}
+	if _, err := svc.RememberPhoto("tg:2", png, "image/png"); err != nil {
+		t.Fatalf("limit leaked into another owner: %v", err)
 	}
 }
 
@@ -573,7 +731,7 @@ func TestRememberPhotoStripsEXIFAndGPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := svc.attachPhotos(site, site.Content, photoID)
+	content, _, err := svc.attachPhotos(site, site.Content, photoID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +769,7 @@ func TestHiddenSitePhotoIs404(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := svc.attachPhotos(site, site.Content, photoID)
+	content, _, err := svc.attachPhotos(site, site.Content, photoID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,7 +40,7 @@ var errNoSites = errors.New("мини-сайты выключены (нужен 
 func siteTools() []tool {
 	return []tool{
 		{
-			def: claude.Tool{Name: "site_create", Description: "Создать мини-сайт: приглашение, визитку или меню. kind: wedding, toi, birthday, kids, event, business-card, menu. text — все факты, которые человек уже сообщил, без догадок. url в результате — готовая публичная ссылка; вставь её в ответ как есть, не строй и не переписывай сам. Если missing не пустой, коротко спроси только эти данные; если rejected не пустой, попроси человека сообщить эти факты явно. qr_url не присылай как ссылку в чат: если он не пуст, сервер уже отправил печатный QR отдельным сообщением-картинкой (сейчас только в Telegram); просто упомяни, что QR отправлен (или, если qr_url пуст, что для этого сайта он недоступен).", InputSchema: schema(`{"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)},
+			def: claude.Tool{Name: "site_create", Description: "Создать мини-сайт: приглашение, визитку или меню. kind: wedding, toi, birthday, kids, event, business-card, menu. text — все факты, которые человек уже сообщил, без догадок. url в результате — готовая публичная ссылка; вставь её в ответ как есть, не строй и не переписывай сам. Если missing не пустой, коротко спроси только эти данные; если rejected не пустой, попроси человека сообщить эти факты явно. qr_url не присылай как ссылку в чат: если он не пуст, сервер уже отправил печатный QR отдельным сообщением-картинкой на доступном канале; просто упомяни, что QR отправлен (или, если qr_url пуст, что для этого сайта он недоступен).", InputSchema: schema(`{"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				var p struct{ Kind, Text string }
 				if err := json.Unmarshal(in, &p); err != nil {
@@ -53,7 +53,7 @@ func siteTools() []tool {
 			},
 		},
 		{
-			def: claude.Tool{Name: "site_update", Description: "Частично изменить свой мини-сайт по slug: цвет, стиль, текст, программа, RSVP и т.п. change — дословная просьба человека. url из результата — готовая публичная ссылка, вставь её в ответ как есть. Если rejected не пустой, спроси явно эти факты.", InputSchema: schema(`{"type":"object","required":["slug","change"],"properties":{"slug":{"type":"string"},"change":{"type":"string"}}}`)},
+			def: claude.Tool{Name: "site_update", Description: "Частично изменить свой мини-сайт по slug: цвет, стиль, текст, программа, RSVP и т.п. change — дословная просьба человека. Фраза «добавь фото» прикрепляет все ожидающие фото за последние 30 минут в порядке отправки, до 15 фото на сайт. url из результата — готовая публичная ссылка, вставь её в ответ как есть. Если photos_added больше нуля, обязательно скажи человеку точное число добавленных фото. Если rejected не пустой, спроси явно эти факты.", InputSchema: schema(`{"type":"object","required":["slug","change"],"properties":{"slug":{"type":"string"},"change":{"type":"string"}}}`)},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				var p struct{ Slug, Change string }
 				if err := json.Unmarshal(in, &p); err != nil {

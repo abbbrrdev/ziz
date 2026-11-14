@@ -86,6 +86,19 @@ func TestLoadBrowserMaxMustBePositive(t *testing.T) {
 	}
 }
 
+func TestLoadGovFlag(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_GOV", "on")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Gov {
+		t.Fatalf("gov = %#v, err = %v", c, err)
+	}
+	t.Setenv("ZIZ_GOV", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid gov flag accepted")
+	}
+}
+
 func TestLoadMCPServers(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_MCP_SERVERS", "search=https://mcp.parallel.ai/mcp, docs = https://example.com/mcp ")
@@ -222,6 +235,28 @@ func TestLoadBirthdaySettings(t *testing.T) {
 	t.Setenv("ZIZ_BIRTHDAYS", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid birthday mode accepted")
+	}
+}
+
+func TestLoadElderSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_ELDER", "on")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Elder || c.ElderCallsMaxDay != 4 {
+		t.Fatalf("elder config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_ELDER_CALLS_MAX_DAY", "2")
+	if c, err = Load("x"); err != nil || c.ElderCallsMaxDay != 2 {
+		t.Fatalf("elder calls max day = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_ELDER_CALLS_MAX_DAY", "0")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("zero ZIZ_ELDER_CALLS_MAX_DAY accepted")
+	}
+	t.Setenv("ZIZ_ELDER_CALLS_MAX_DAY", "4")
+	t.Setenv("ZIZ_ELDER", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid elder mode accepted")
 	}
 }
 

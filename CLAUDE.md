@@ -18,21 +18,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   (`make macos` / `macos/build.sh` → Ziz.xcodeproj, не в git → ⌘R в Xcode; адрес сервера
   из server/.env ZIZ_DESKTOP_URL → $(ZIZ_SERVER) в Info.plist; Team ID — из сертификата
   Apple Development). `macos/build.sh app` — сборка из терминала (XProtect её блокирует,
-  нотаризации нет — не обходить). Package.swift оставлен для `swift build`.
-  Без окна: иконка ✦ в меню-баре. Как Clicky (github.com/dabit3/clicky):
-  удерживать ⌃⌥ (PushToTalk.swift, глобальный монитор flagsChanged; <0.3 с или ⌃⌥+клавиша —
-  отмена) → «пилюля» у курсора с иконкой приложения впереди, волной и живым текстом
-  (Apple Speech ru-RU на устройстве, Listener.swift; без NSSpeechRecognitionUsageDescription
-  или разрешения — WAV → /desktop/transcribe). Отпустил → скриншот (Screen.captureShot,
-  JPEG ≤1280, окна Ziz исключены) + текст + имя приложения → POST /desktop/ask. Ответ —
-  Job «answer»: text (вслух), point (стрелка летит по дуге к элементу с подписью,
-  Overlay.point) или paste (TextInserter: буфер + ⌘V в запомненное приложение, старый
-  буфер возвращается). ⌥Space — остров у выреза (Island.swift): сказать или напечатать
-  то же самое, тоже через /desktop/ask. Токен — в Связке ключей; сам регистрируется,
-  меню «Связать с Telegram/WhatsApp…» показывает код. Исполнение задач: CGEvent
-  (Input.swift), ScreenCaptureKit, кольцо кликов (Overlay.mark), Esc — стоп.
-  voiceAvailable/speechAvailable: без ключей в Info.plist (голый бинарник из Xcode/SwiftPM)
-  к микрофону/Speech не обращаемся — иначе macOS убивает приложение.
+  нотаризации нет — не обходить). Package.swift оставлен для `swift build`; интерфейс,
+  горячие клавиши и разрешения — в `docs/architecture/desktop.md`.
 - `windows/` — Ziz для Windows (Go, свой go.mod, только syscall): иконка в трее с меню,
   Ctrl+Alt+Space — панель сверху с полем ввода (EDIT) + шар у курсора + запись winmm с
   авто-стопом; SendInput, GDI BitBlt, PowerShell System.Speech; окна исключены из
@@ -91,10 +78,14 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `mail.md` — `internal/mail` — Gmail REST API (`Client`: Search/Get/CreateDraft/SendDraft/
 - `calendar.md` — `internal/calendar` — календарь Ziz: интерфейс `Provider` (List/FreeBusy/Get/
 - `people.md` — `internal/people` — приватные дни рождения, предпочтения подарков и проактивные напоминания (`ZIZ_BIRTHDAYS=on`)
+- `gov.md` — `internal/gov` — локальные сроки документов/авто и только официальные гайды без входа в сервисы (`ZIZ_GOV=on`)
 - `recipe.md` — `internal/recipe` + каталог: личные автоматизации, публичные проверенные шаблоны и модерация (`ZIZ_RECIPE_GALLERY=on`)
 - `store-scheduler-httpapi-config.md` — `internal/store`, `internal/scheduler`, `internal/httpapi`, `internal/config`
 - `sites.md` — `internal/sites` + `templates`: 7 HTML-шаблонов мини-сайтов, JSON-хранилище,
   публичные `/i/<slug>`, RSVP, QR и агентские инструменты (`ZIZ_SITES=on`)
+- `watch.md` — `internal/watch` — RSS/Atom-наблюдатели и пороги курса НБ РК (`ZIZ_WATCHERS=on`)
+- `elder.md` — `internal/elder` — режим для старших: звонок/чат с простой персоной, антимошенничество
+  и отчёты доверенным близким (`ZIZ_ELDER=on`, задача 19)
 - `deploy.md` — `deploy/` — systemd-сервис и deploy-server.sh (Ubuntu-сервер)
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

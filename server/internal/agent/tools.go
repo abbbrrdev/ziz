@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/elder"
+	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/task"
@@ -33,8 +35,9 @@ type toolCtx struct {
 	city       int
 	now        time.Time
 	userText   string
-	taskID     string // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
-	automation bool   // a recipe wake-up: irreversible/external actions are prohibited
+	taskID     string       // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
+	automation bool         // a recipe wake-up: irreversible/external actions are prohibited
+	elder      *elder.Elder // set only in an elder-mode conversation (задача 19): restricts the tool set, see elderToolDefs
 }
 
 type tool struct {
@@ -107,6 +110,9 @@ func (a *Agent) tools() []tool {
 				if err := json.Unmarshal(in, &p); err != nil || strings.TrimSpace(p.Fact) == "" {
 					return nil, errors.New("fact is required")
 				}
+				if gov.HasSensitive(p.Fact) || strings.Contains(p.Fact, "[скрыто]") {
+					return nil, errors.New("ИИН и номера документов нельзя сохранять в памяти")
+				}
 				return "saved", a.store.Remember(tc.handle, strings.TrimSpace(p.Fact))
 			},
 		},
@@ -169,6 +175,9 @@ func (a *Agent) tools() []tool {
 				}
 				if !at.After(tc.now) {
 					return nil, errors.New("this time is already in the past")
+				}
+				if gov.HasSensitive(p.Text) || strings.Contains(p.Text, "[скрыто]") {
+					return nil, errors.New("ИИН и номера документов нельзя сохранять в напоминании")
 				}
 				r, err := a.store.AddReminder(tc.handle, at, p.Text)
 				if err != nil {

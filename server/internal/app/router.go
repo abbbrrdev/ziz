@@ -50,7 +50,11 @@ func (r router) plugin(to string) Channel {
 // separate from Send because the ordinary Sender interface remains text-only.
 func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption string) error {
 	if p := r.plugin(to); p != nil {
-		return fmt.Errorf("%s cannot deliver photos", p.Name())
+		photo, ok := p.(PhotoChannel)
+		if !ok {
+			return fmt.Errorf("%s cannot deliver photos", p.Name())
+		}
+		return photo.SendPhoto(ctx, to, image, caption)
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		if r.tg == nil {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/elder"
 )
 
 // Incoming calls: Ziz REGISTERs with the provider (keeping the registration
@@ -151,6 +153,12 @@ func (s *Service) handleIncoming(ctx context.Context, sipc *sipConn, inv *sipMsg
 	if s.Identify != nil {
 		handle, known = s.Identify(from)
 	}
+	var asElder *elder.Elder
+	if !known {
+		if e, ok := elderIdentifyFromCaller(s.IdentifyElder, from); ok {
+			asElder, handle, known = &e, e.Phone, true
+		}
+	}
 
 	toTag := randHex(6)
 	_ = sipc.send(inviteResponse(sipc, inv, 180, "Ringing", toTag, nil))
@@ -181,10 +189,14 @@ func (s *Service) handleIncoming(ctx context.Context, sipc *sipConn, inv *sipMsg
 	cfg := s.RT
 	var outcome toolOutcome
 	var tools []map[string]any
-	if known {
+	switch {
+	case asElder != nil:
+		cfg.Instructions = elderIncomingInstructions(*asElder, time.Now())
+		tools = []map[string]any{askZizTool, endCallTool}
+	case known:
 		cfg.Instructions = incomingKnownInstructions(time.Now())
 		tools = []map[string]any{askZizTool, endCallTool}
-	} else {
+	default:
 		cfg.Instructions = incomingStrangerInstructions(time.Now())
 		tools = []map[string]any{endCallTool}
 	}
@@ -213,9 +225,10 @@ func (s *Service) handleIncoming(ctx context.Context, sipc *sipConn, inv *sipMsg
 	callCtx, endCall := context.WithTimeout(ctx, s.callTimeout())
 	defer endCall()
 	var onTool toolHandler
-	if known {
+	switch {
+	case asElder != nil, known:
 		onTool = s.assistToolHandler(handle, &outcome)
-	} else {
+	default:
 		onTool = strangerToolHandler(&outcome)
 	}
 	media2 := newRTP(rtpConn, remote, pt, func(b []byte) { _ = rt.Audio(b) })

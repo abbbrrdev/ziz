@@ -23,7 +23,9 @@ import (
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/elder"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
@@ -45,6 +47,7 @@ import (
 	"github.com/rauan/ziz/internal/ticket"
 	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/voice"
+	"github.com/rauan/ziz/internal/watch"
 	"github.com/rauan/ziz/internal/weather"
 	"github.com/rauan/ziz/internal/web"
 )
@@ -145,7 +148,11 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
+	watches        *watch.Store     // nil unless ZIZ_WATCHERS=on
+	watchManager   *watchManager    // nil unless ZIZ_WATCHERS=on
 	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
+	govDocs        *gov.Store       // nil unless ZIZ_GOV=on
+	elders         *elder.Store     // nil unless ZIZ_ELDER=on
 	sites          *sites.Service   // nil unless ZIZ_SITES=on
 	sitesRecovered bool             // corrupt sites.json was isolated at startup
 	photos         photoReceiver    // nil unless ZIZ_PHOTOS=on
@@ -264,6 +271,14 @@ func setup() (*app, error) {
 		a.people = peopleStore
 		ag.SetPeople(peopleStore)
 	}
+	if cfg.Gov {
+		govStore, err := gov.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("gov: %w", err)
+		}
+		a.govDocs = govStore
+		ag.SetGov(govStore)
+	}
 	if cfg.Sites {
 		siteStore, err := sites.Open(cfg.DataDir)
 		if err != nil {
@@ -315,6 +330,21 @@ func setup() (*app, error) {
 			}
 			return a.connectorOAuth.Refresh(ctx, x, force)
 		})
+	}
+	if cfg.Watchers {
+		watchStore, err := watch.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("watchers: %w", err)
+		}
+		a.watches = watchStore
+	}
+	if cfg.Elder {
+		elderStore, err := elder.Open(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("elders: %w", err)
+		}
+		a.elders = elderStore
+		ag.SetElders(elderStore)
 	}
 	return a, nil
 }

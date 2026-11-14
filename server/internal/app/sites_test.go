@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/telegram"
@@ -116,8 +117,27 @@ func TestSendSiteQRSendsToIMessageRelay(t *testing.T) {
 	}
 }
 
-// WhatsApp still has no photo-send capability, and must not receive a link
-// fallback merely because a QR cannot be sent as an image.
-func TestSendSiteQRSkipsWhatsAppWithoutPhotoCapability(t *testing.T) {
-	sendSiteQR(context.Background(), router{}, "wa:1@g.us", []byte("not-a-real-png-but-irrelevant-here"))
+func TestSendSiteQRSendsToWhatsAppPhotoPlugin(t *testing.T) {
+	plugin := &fakePhotoChannel{}
+	want := []byte("qr-png")
+	sendSiteQR(context.Background(), router{plugins: []Channel{plugin}}, "wa:1@s.whatsapp.net", want)
+	if string(plugin.image) != string(want) || plugin.caption != "QR-код вашего сайта" || plugin.to != "wa:1@s.whatsapp.net" {
+		t.Fatalf("WhatsApp QR = %#v", plugin)
+	}
+}
+
+type fakePhotoChannel struct {
+	to, caption string
+	image       []byte
+}
+
+func (*fakePhotoChannel) Name() string                                          { return "whatsapp" }
+func (*fakePhotoChannel) Prefix() string                                        { return "wa:" }
+func (*fakePhotoChannel) Start(context.Context, Host) error                     { return nil }
+func (*fakePhotoChannel) Send(context.Context, string, string) error            { return nil }
+func (*fakePhotoChannel) Typing(context.Context, string)                        {}
+func (*fakePhotoChannel) Check(context.Context, *config.Config) (string, error) { return "", nil }
+func (f *fakePhotoChannel) SendPhoto(_ context.Context, to string, image []byte, caption string) error {
+	f.to, f.image, f.caption = to, append([]byte(nil), image...), caption
+	return nil
 }

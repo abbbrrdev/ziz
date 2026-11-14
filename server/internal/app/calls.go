@@ -48,6 +48,12 @@ func (a *app) markCallSent(handle string) {
 // for over the phone went through Service.Assistant (agent.Handle) already
 // and is already in their history; this is just "that just happened".
 func (a *app) onIncomingCall(d *dispatcher, r voice.IncomingResult) {
+	if a.elders != nil {
+		if e, ok := a.elders.FindByPhone(r.Handle); ok {
+			a.reportElderIncomingCall(d, e, r) // she has no chat of her own — her helpers get the report
+			return
+		}
+	}
 	if !r.Known {
 		a.log.Info("incoming call: unknown number", "from", r.From, "duration", r.Duration)
 		return

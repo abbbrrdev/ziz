@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/elder"
 )
 
 const (
@@ -44,6 +46,19 @@ type Request struct {
 	// act on whatever they say ("да, бронируй") by asking the real Ziz, and
 	// end_call hangs up. See docs/tasks/05-calls.md.
 	CallMe bool
+
+	// Elder marks a reminder call to someone in elder mode (задача 19): a
+	// slower, simpler, bilingual persona instead of callMeInstructions.
+	// ElderReminder is the scheduled reminder's text, e.g. «вечерние
+	// таблетки» — empty means this is not an elder reminder call.
+	Elder         elder.Elder
+	ElderReminder string
+
+	// ElderConsent marks the one-off outbound call that asks an elder's own
+	// explicit yes/no before her profile goes live (elder_add). ElderHelper
+	// is who asked, for the model to introduce by name.
+	ElderConsent bool
+	ElderHelper  string
 }
 
 // Assistant bridges a voice call to the real (text) Ziz: it's how a person
@@ -70,9 +85,12 @@ type Result struct {
 	Address    string        `json:"address,omitempty"`   // the business's address, if mentioned or already known
 	People     int           `json:"people,omitempty"`    // party size, if relevant
 	Transcript []Line        `json:"transcript,omitempty"`
-	Duration   time.Duration `json:"-"`
-	Target     string        `json:"-"` // number actually dialled
-	Recording  []byte        `json:"-"` // what the other side said, WAV (only with Service.Record)
+	// ConsentAnswers carries elder.AreaHelp/AreaAlerts/AreaDigest answers
+	// from the consent call (ElderConsent) — empty for every other call.
+	ConsentAnswers map[string]bool `json:"-"`
+	Duration       time.Duration   `json:"-"`
+	Target         string          `json:"-"` // number actually dialled
+	Recording      []byte          `json:"-"` // what the other side said, WAV (only with Service.Record)
 }
 
 type Service struct {
@@ -103,6 +121,10 @@ type Service struct {
 	// the phone itself. Set by internal/app once the rest of Ziz is wired up.
 	Assistant Assistant
 	Identify  Identify
+	// IdentifyElder maps a caller's phone to an elder.Store profile — tried
+	// only when Identify finds nothing (see incoming.go). nil disables
+	// elder mode for incoming calls.
+	IdentifyElder func(phone string) (elder.Elder, bool)
 
 	slots chan struct{} // concurrent calls
 }
@@ -278,11 +300,20 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	cfg := s.RT
 	var outcome toolOutcome
 	var onTool toolHandler
-	if req.CallMe {
+	switch {
+	case req.ElderConsent:
+		cfg.Instructions = elderConsentInstructions(req.Elder, req.ElderHelper, time.Now())
+		cfg.Tools = []map[string]any{consentAnswerTool, endConsentCallTool}
+		onTool = consentAnswerToolHandler(&outcome)
+	case req.ElderReminder != "":
+		cfg.Instructions = elderCallInstructions(req.ElderReminder, req.Elder, time.Now())
+		cfg.Tools = []map[string]any{askZizTool, endCallTool}
+		onTool = s.assistToolHandler(req.Owner, &outcome)
+	case req.CallMe:
 		cfg.Instructions = callMeInstructions(req, time.Now())
 		cfg.Tools = []map[string]any{askZizTool, endCallTool}
 		onTool = s.assistToolHandler(req.Owner, &outcome)
-	} else {
+	default:
 		cfg.Instructions = instructions(req, time.Now())
 		cfg.Tools = []map[string]any{finishTool}
 		onTool = finishToolHandler(&outcome)
@@ -363,6 +394,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	res = s.converse(callCtx, d, d.s.in, rt, media2, log, onTool)
 	res.Status, res.Summary, res.StartsAt, res.Address, res.People =
 		outcome.Status, outcome.Summary, outcome.StartsAt, outcome.Address, outcome.People
+	res.ConsentAnswers = outcome.ConsentAnswers
 	log.Info("call: audio stats", "rtp_in", media2.In.Load(), "rtp_out", media2.Out.Load(), "ziz_spoke_frames", media2.Voiced.Load())
 	if res.Status == "" {
 		res.Status = "needs_decision"
@@ -381,6 +413,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 type toolOutcome struct {
 	Status, Summary, StartsAt, Address string
 	People                             int
+	ConsentAnswers                     map[string]bool // elder consent call only, see consentAnswerToolHandler
 }
 
 // toolHandler reacts to one function call from the realtime model: output is

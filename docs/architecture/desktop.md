@@ -33,3 +33,20 @@
   координаты move = ответ, в пикселях скриншота) → Job{answer, text, point}; write_text →
   Job{answer, text, paste}; do_on_computer → обычная задача Runner'а; ask_ziz (только
   связанный компьютер) → hub.Assistant. /desktop/transcribe — WAV → {text}.
+
+## macOS-клиент
+
+- Без окна: иконка ✦ в меню-баре. Как Clicky (github.com/dabit3/clicky): удерживать ⌃⌥
+  (`PushToTalk.swift`, глобальный монитор `flagsChanged`; <0.3 с или ⌃⌥+клавиша — отмена)
+  → «пилюля» у курсора с иконкой приложения впереди, волной и живым текстом (Apple Speech
+  ru-RU на устройстве, `Listener.swift`; без `NSSpeechRecognitionUsageDescription` или
+  разрешения — WAV → `/desktop/transcribe`). Отпустил → скриншот (`Screen.captureShot`, JPEG
+  ≤1280, окна Ziz исключены) + текст + имя приложения → POST `/desktop/ask`. Ответ — Job
+  `answer`: text (вслух), point (стрелка летит по дуге к элементу с подписью, `Overlay.point`)
+  или paste (`TextInserter`: буфер + ⌘V в запомненное приложение, старый буфер возвращается).
+  ⌥Space — остров у выреза (`Island.swift`): сказать или напечатать то же самое, тоже через
+  `/desktop/ask`. Токен — в Связке ключей; сам регистрируется, меню «Связать с
+  Telegram/WhatsApp…» показывает код. Исполнение задач: CGEvent (`Input.swift`),
+  ScreenCaptureKit, кольцо кликов (`Overlay.mark`), Esc — стоп. `voiceAvailable`/
+  `speechAvailable`: без ключей в Info.plist (голый бинарник из Xcode/SwiftPM) к микрофону/
+  Speech не обращаемся — иначе macOS убивает приложение.
