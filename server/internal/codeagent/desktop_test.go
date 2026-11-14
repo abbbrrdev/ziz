@@ -191,3 +191,103 @@ func TestDesktopRunnerEmptyDiffFails(t *testing.T) {
 		t.Fatalf("an empty diff should be reported as failed, not silently ready: %+v", final)
 	}
 }
+
+// Cursor has no sandbox for its CLI (cursor-agent -p --force runs arbitrary
+// shell commands without asking) — desktop mode must refuse it outright and
+// never dispatch to the device; GitHub mode (@cursor mention) is unaffected.
+func TestDesktopRunnerRefusesCursor(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &fakeExec{outcome: ExecOutcome{Diff: "x"}}
+	r := &DesktopRunner{Store: store, Exec: exec, Allowed: allowOnly("mac1", "/d", "Мой Mac")}
+	if _, err := r.Start(context.Background(), Task{Owner: "tg:1", Agent: Cursor, Device: "mac1", Dir: "/d", Text: "x"}); err == nil {
+		t.Fatal("cursor in desktop mode should be refused")
+	}
+	if len(exec.calls) != 0 {
+		t.Fatalf("exec must never run for cursor in desktop mode: %v", exec.calls)
+	}
+}
+
+// «секрет в staged → отказ»: the device itself refuses to commit (it can see
+// file contents, Ziz never does) and reports why; the task must fail, not
+// quietly succeed with an empty/garbage diff, and push must never be called.
+func TestDesktopRunnerBlockedBySecretScan(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &fakeExec{outcome: ExecOutcome{Blocked: true, Reasons: []string{"id_rsa: похоже на приватный ключ (имя файла)"}}}
+	push := &fakePush{url: "https://github.com/rauan/ziz/pull/1"}
+	r := &DesktopRunner{Store: store, Exec: exec, Push: push, Allowed: allowOnly("mac1", "/d", "Мой Mac")}
+
+	res, err := r.Start(context.Background(), Task{Owner: "tg:1", Agent: Claude, Device: "mac1", Dir: "/d", Text: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := waitTerminal(t, r, "tg:1", res.ID)
+	if final.State != StateFailed || final.Error == "" {
+		t.Fatalf("a blocked commit should fail with a reason, got %+v", final)
+	}
+	if _, err := r.ConfirmPush(context.Background(), "tg:1", res.ID); err == nil {
+		t.Fatal("pushing a blocked (failed) task should error")
+	}
+	if push.calls != 0 {
+		t.Fatalf("push must never be called after a blocked commit: %d calls", push.calls)
+	}
+}
+
+// «ветка не ziz/* → отказ»: ConfirmPush must refuse to push anything whose
+// branch doesn't carry the server-generated ziz/ prefix, even if some other
+// bug let a row reach StateReady with a different branch name.
+func TestDesktopRunnerConfirmPushRejectsNonZizBranch(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.Create(Row{Owner: "tg:1", Mode: ModeDesktop, Agent: Claude, Task: "x", State: StateReady,
+		Device: "mac1", Dir: "/d", Branch: "main", Diff: "1 file changed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := &fakePush{url: "https://github.com/rauan/ziz/pull/1"}
+	r := &DesktopRunner{Store: store, Push: push}
+	if _, err := r.ConfirmPush(context.Background(), "tg:1", row.ID); err == nil {
+		t.Fatal("pushing a non-ziz/ branch should be refused")
+	}
+	if push.calls != 0 {
+		t.Fatalf("push must never be called for a non-ziz/ branch: %d calls", push.calls)
+	}
+}
+
+// «нормальный случай → commit+push» is already covered end-to-end by
+// TestDesktopRunnerHappyPathAndPush above (ziz/ branch, clean diff, push
+// succeeds only after ConfirmPush).
+
+func TestStoreWarned(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Warned("tg:1", "mac1", Claude) {
+		t.Fatal("should not be warned yet")
+	}
+	if err := s.MarkWarned("tg:1", "mac1", Claude); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Warned("tg:1", "mac1", Claude) {
+		t.Fatal("should be warned now")
+	}
+	if s.Warned("tg:1", "mac1", Codex) {
+		t.Fatal("warning for one agent must not leak to another")
+	}
+	s2, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s2.Warned("tg:1", "mac1", Claude) {
+		t.Fatal("warning should survive a reload")
+	}
+}

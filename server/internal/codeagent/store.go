@@ -39,14 +39,20 @@ func (r Row) Result() Result {
 // Store keeps code-agent tasks in one atomically-written JSON file, the same
 // pattern as internal/desktop's devices.json.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	rows []Row
-	now  func() time.Time
+	path   string
+	mu     sync.Mutex
+	rows   []Row
+	warned map[string]bool // "owner\x00device\x00agent" already shown the first-run access warning
+	now    func() time.Time
+}
+
+type storeFile struct {
+	Rows   []Row    `json:"rows"`
+	Warned []string `json:"warned,omitempty"`
 }
 
 func OpenStore(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "code_tasks.json"), now: time.Now}
+	s := &Store{path: filepath.Join(dir, "code_tasks.json"), warned: map[string]bool{}, now: time.Now}
 	b, err := os.ReadFile(s.path)
 	if os.IsNotExist(err) {
 		return s, nil
@@ -54,14 +60,24 @@ func OpenStore(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.rows); err != nil {
+	var f storeFile
+	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
+	}
+	s.rows = f.Rows
+	for _, k := range f.Warned {
+		s.warned[k] = true
 	}
 	return s, nil
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.rows, "", "  ")
+	f := storeFile{Rows: s.rows}
+	for k := range s.warned {
+		f.Warned = append(f.Warned, k)
+	}
+	slices.Sort(f.Warned)
+	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -73,6 +89,27 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	return os.Rename(tmp, s.path)
+}
+
+func warnKey(owner, device string, agent Agent) string {
+	return owner + "\x00" + device + "\x00" + string(agent)
+}
+
+// Warned reports whether owner has already been shown the one-time
+// first-run access warning for agent on device («Первый запуск каждого
+// агента на этом Mac — одноразовое предупреждение»).
+func (s *Store) Warned(owner, device string, agent Agent) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.warned[warnKey(owner, device, agent)]
+}
+
+// MarkWarned records that the warning was shown and confirmed.
+func (s *Store) MarkWarned(owner, device string, agent Agent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.warned[warnKey(owner, device, agent)] = true
+	return s.saveLocked()
 }
 
 // Create assigns an id and timestamps and persists the row.

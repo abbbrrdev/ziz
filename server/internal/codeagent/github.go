@@ -45,6 +45,24 @@ func (r *GitHubRunner) staleAfter() time.Duration {
 
 func (r *GitHubRunner) client(token string) *gh { return newGH(r.HTTP, r.BaseURL, token) }
 
+// RepoPublic reports whether repo is publicly visible — used to warn before
+// a task's text goes into an issue anyone can read.
+func (r *GitHubRunner) RepoPublic(ctx context.Context, owner, repo string) (bool, error) {
+	repo, err := splitRepo(repo)
+	if err != nil {
+		return false, err
+	}
+	token, err := r.Token(ctx, owner)
+	if err != nil {
+		return false, err
+	}
+	private, _, err := r.client(token).repoInfo(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	return !private, nil
+}
+
 func splitRepo(repo string) (string, error) {
 	repo = strings.TrimSpace(repo)
 	parts := strings.Split(repo, "/")

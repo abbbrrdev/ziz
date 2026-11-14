@@ -23,6 +23,7 @@ type fakeGitHub struct {
 	prReady    bool
 	closed     bool
 	closeState string
+	private    bool
 }
 
 func (f *fakeGitHub) server(t *testing.T) *httptest.Server {
@@ -52,6 +53,9 @@ func (f *fakeGitHub) server(t *testing.T) *httptest.Server {
 			w.Write([]byte(`[{"event":"cross-referenced","source":{"type":"issue","issue":{
 				"number":6,"html_url":"https://github.com/rauan/ziz/pull/6","title":"fix","state":"open","pull_request":{"url":"x"}
 			}}}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/rauan/ziz":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"private":%v,"default_branch":"main"}`, f.private)
 		case r.Method == http.MethodPatch && r.URL.Path == "/repos/rauan/ziz/issues/5":
 			var body struct{ State string }
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -204,5 +208,24 @@ func TestOpenStorePersists(t *testing.T) {
 	got, err := s2.Get("tg:1", row.ID)
 	if err != nil || got.Task != "x" {
 		t.Fatalf("got = %+v, err = %v", got, err)
+	}
+}
+
+func TestGitHubRunnerRepoPublic(t *testing.T) {
+	f := &fakeGitHub{}
+	srv := f.server(t)
+	defer srv.Close()
+	r := newTestRunner(t, srv)
+
+	f.private = true
+	public, err := r.RepoPublic(context.Background(), "tg:1", "rauan/ziz")
+	if err != nil || public {
+		t.Fatalf("private repo: public=%v err=%v", public, err)
+	}
+
+	f.private = false
+	public, err = r.RepoPublic(context.Background(), "tg:1", "rauan/ziz")
+	if err != nil || !public {
+		t.Fatalf("public repo: public=%v err=%v", public, err)
 	}
 }

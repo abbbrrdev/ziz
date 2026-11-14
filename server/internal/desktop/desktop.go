@@ -70,6 +70,11 @@ type Result struct {
 	// Remote is `git remote get-url origin`, to find owner/repo for the PR.
 	Diff   string `json:"diff,omitempty"`
 	Remote string `json:"remote,omitempty"`
+	// exec only: the device refused to commit (looked like a secret, too
+	// large, or the agent touched a branch/ref it shouldn't have) — Reasons
+	// says why; Diff/Remote are empty.
+	Blocked bool     `json:"blocked,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // Info describes a computer to the runner.

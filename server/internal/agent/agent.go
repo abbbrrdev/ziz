@@ -185,6 +185,13 @@ type CodeAgents interface {
 	// Push pushes an already-reviewed desktop-mode diff and opens the PR.
 	Push(ctx context.Context, handle, id string) (CodeTaskInfo, error)
 	AllowFolder(handle, device, dir string) (label string, err error)
+	// DeviceAgentWarned/MarkDeviceAgentWarned gate the one-time «this agent
+	// gets access to this folder» warning per (handle, device, agent).
+	DeviceAgentWarned(handle, device, agent string) bool
+	MarkDeviceAgentWarned(handle, device, agent string) error
+	// RepoPublic reports whether a GitHub-mode repo is publicly visible, so
+	// code_task can warn before the task text goes into a public issue.
+	RepoPublic(ctx context.Context, handle, repo string) (bool, error)
 }
 
 type CodeAgentsStatus struct {

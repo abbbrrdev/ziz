@@ -84,7 +84,7 @@ func (e desktopExecutor) Run(ctx context.Context, req codeagent.ExecRequest) (co
 	if err != nil {
 		return codeagent.ExecOutcome{}, err
 	}
-	return codeagent.ExecOutcome{Diff: res.Diff, Remote: res.Remote}, nil
+	return codeagent.ExecOutcome{Diff: res.Diff, Remote: res.Remote, Blocked: res.Blocked, Reasons: res.Reasons}, nil
 }
 
 // desktopPusher is codeagent.Pusher: it asks the device to push the already
@@ -96,27 +96,35 @@ type desktopPusher struct {
 }
 
 func (p desktopPusher) Push(ctx context.Context, req codeagent.ExecRequest, remote string) (string, error) {
+	if !strings.HasPrefix(req.Branch, "ziz/") {
+		return "", fmt.Errorf("ветка %q не похожа на созданную Ziz — не пушу", req.Branch)
+	}
 	if _, err := p.hub.RunCode(ctx, desktop.Device{ID: req.Device}, desktop.Job{
 		Kind: "push", Dir: req.Dir, Branch: req.Branch,
 	}, 5*time.Minute); err != nil {
 		return "", err
 	}
-	if p.gh == nil || p.gh.Token == nil {
-		return "", errors.New("GitHub не подключён — нужен, чтобы открыть PR")
-	}
 	repo, err := codeagent.ParseGitHubRemote(remote)
 	if err != nil {
-		return "", err
+		return "", err // pushed, but can't even link a PR without a GitHub remote
+	}
+	compare := fmt.Sprintf("https://github.com/%s/compare/%s?expand=1", repo, req.Branch)
+	if p.gh == nil || p.gh.Token == nil {
+		return compare, nil // no GitHub connector: a plain compare link still works
 	}
 	token, err := p.gh.Token(ctx, req.Owner)
 	if err != nil {
-		return "", err
+		return compare, nil
 	}
 	title := req.Instruction
 	if rs := []rune(title); len(rs) > 70 {
 		title = string(rs[:70]) + "…"
 	}
-	return codeagent.OpenPR(ctx, nil, "", token, repo, req.Branch, title, "— задача от Ziz ("+string(req.Agent)+")")
+	prURL, err := codeagent.OpenPR(ctx, nil, "", token, repo, req.Branch, title, "— задача от Ziz ("+string(req.Agent)+")")
+	if err != nil {
+		return compare, nil // pushed fine; opening the PR via API failed, fall back to the link
+	}
+	return prURL, nil
 }
 
 // codeAgentsAdapter implements agent.CodeAgents on top of codeGitHub /
@@ -211,6 +219,27 @@ func (c codeAgentsAdapter) AllowFolder(handle, device, dir string) (string, erro
 	}
 	dv, err := c.a.devices.AllowRepo(handle, device, dir)
 	return dv.Name, err
+}
+
+func (c codeAgentsAdapter) DeviceAgentWarned(handle, device, agentName string) bool {
+	if c.a.codeTasks == nil {
+		return false
+	}
+	return c.a.codeTasks.Warned(handle, device, codeagent.Agent(strings.ToLower(agentName)))
+}
+
+func (c codeAgentsAdapter) MarkDeviceAgentWarned(handle, device, agentName string) error {
+	if c.a.codeTasks == nil {
+		return errors.New("ИИ-программисты выключены")
+	}
+	return c.a.codeTasks.MarkWarned(handle, device, codeagent.Agent(strings.ToLower(agentName)))
+}
+
+func (c codeAgentsAdapter) RepoPublic(ctx context.Context, handle, repo string) (bool, error) {
+	if c.a.codeGitHub == nil {
+		return false, errors.New("GitHub-режим не настроен")
+	}
+	return c.a.codeGitHub.RepoPublic(ctx, handle, repo)
 }
 
 func codeTaskInfo(r codeagent.Result) agent.CodeTaskInfo {

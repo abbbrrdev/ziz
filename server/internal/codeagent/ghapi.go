@@ -145,17 +145,23 @@ func (g *gh) createPR(ctx context.Context, repo, head, base, title, body string)
 	return out, err
 }
 
-func (g *gh) defaultBranch(ctx context.Context, repo string) (string, error) {
+func (g *gh) repoInfo(ctx context.Context, repo string) (private bool, defaultBranch string, err error) {
 	var out struct {
+		Private       bool   `json:"private"`
 		DefaultBranch string `json:"default_branch"`
 	}
 	if err := g.do(ctx, http.MethodGet, "/repos/"+repo, nil, &out); err != nil {
-		return "", err
+		return false, "", err
 	}
 	if out.DefaultBranch == "" {
-		return "main", nil
+		out.DefaultBranch = "main"
 	}
-	return out.DefaultBranch, nil
+	return out.Private, out.DefaultBranch, nil
+}
+
+func (g *gh) defaultBranch(ctx context.Context, repo string) (string, error) {
+	_, db, err := g.repoInfo(ctx, repo)
+	return db, err
 }
 
 // OpenPR opens a pull request from branch into repo's default branch — used

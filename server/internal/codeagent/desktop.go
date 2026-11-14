@@ -25,6 +25,12 @@ type ExecRequest struct {
 type ExecOutcome struct {
 	Diff   string // short diff summary (e.g. `git diff --stat`), shown to the person before any push
 	Remote string // `git remote get-url origin`, used to find owner/repo for the PR
+	// Blocked means the device itself refused to commit — e.g. a staged file
+	// looked like a secret or was too large (internal/codeagent never sees
+	// file contents; the device decides this, Reasons says why). Diff/Remote
+	// are empty when Blocked is true: nothing was committed.
+	Blocked bool
+	Reasons []string
 }
 
 // Executor actually runs the CLI on the device — implemented in internal/app
@@ -91,6 +97,9 @@ func (r *DesktopRunner) Start(ctx context.Context, t Task) (Result, error) {
 	if mention(t.Agent) == "" {
 		return Result{}, fmt.Errorf("агент %q не поддерживается", t.Agent)
 	}
+	if t.Agent == Cursor {
+		return Result{}, errors.New("Cursor запускаю только через GitHub (@cursor) — на твоём Mac у него нет песочницы")
+	}
 	if r.Allowed == nil || r.Exec == nil {
 		return Result{}, errors.New("запуск агентов на компьютере не настроен")
 	}
@@ -132,6 +141,9 @@ func (r *DesktopRunner) Start(ctx context.Context, t Task) (Result, error) {
 			switch {
 			case err != nil:
 				x.State, x.Error = StateFailed, err.Error()
+			case outcome.Blocked:
+				x.State, x.Summary = StateFailed, "не стал коммитить — похоже на секрет или большой файл: "+strings.Join(outcome.Reasons, "; ")
+				x.Error = "заблокировано проверкой перед коммитом"
 			case outcome.Diff == "":
 				x.State, x.Summary = StateFailed, "агент не изменил ничего в репозитории"
 				x.Error = "пустой diff"
@@ -183,6 +195,9 @@ func (r *DesktopRunner) ConfirmPush(ctx context.Context, owner, id string) (Resu
 	}
 	if row.State != StateReady {
 		return Result{}, fmt.Errorf("задача не готова к push (состояние %q)", row.State)
+	}
+	if !strings.HasPrefix(row.Branch, "ziz/") {
+		return Result{}, fmt.Errorf("ветка %q не похожа на созданную Ziz — не пушу", row.Branch)
 	}
 	if r.Push == nil {
 		return Result{}, errors.New("push на этом сервере не настроен")

@@ -410,9 +410,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await refreshMe()
             island.answer(linked ? "Готово! Теперь ⌥Space — это весь Ziz: кино, напоминания и этот компьютер."
                                  : "Готово! Теперь тебе могут помогать из чата.", seconds: 8)
+        case "exec":
+            busy = true
+            island.working("Запускаю \(job.agent ?? "агента")…")
+            await runCodeAgentJob(job) { try await CodeAgentRunner.exec(job: $0) }
+        case "push":
+            busy = true
+            island.working("Пушу ветку…")
+            await runCodeAgentJob(job) { try await CodeAgentRunner.push(job: $0) }
         default:
             break
         }
+    }
+
+    /// Shared tail for "exec"/"push" (задача 28): run it, send whatever
+    /// comes back (diff/remote or an error) to the server, then settle the UI.
+    private func runCodeAgentJob(_ job: Job, _ action: (Job) async throws -> JobResult) async {
+        let result: JobResult
+        do {
+            result = try await action(job)
+        } catch {
+            result = JobResult(id: job.id, screenshot: nil, ok: false, error: error.localizedDescription, diff: nil, remote: nil)
+        }
+        try? await client.send(result)
+        busy = false
+        island.hide()
     }
 
     // MARK: menu

@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -59,8 +61,9 @@ func codeAgentsTools() []tool {
 			def: claude.Tool{
 				Name: "code_task",
 				Description: "Поставить задачу ИИ-программисту (codex, claude или cursor). Либо repo (\"owner/repo\" на GitHub — Ziz создаст issue и упомянёт агента, тот сам откроет PR), " +
-					"либо device+dir (компьютер с Ziz Desktop и папка из белого списка этого компьютера — Ziz запустит CLI агента локально в отдельной ветке и покажет diff перед push). " +
-					"ОБЯЗАТЕЛЬНО подтверждение: сначала покажи человеку «Запускаю <агент> в <repo/папка>: «<task>». Ок?» и дождись явного «да» в следующем сообщении, только потом повтори вызов с теми же agent/repo/device/dir/task. Никогда не мержи и не пуши сам.",
+					"либо device+dir (компьютер с Ziz Desktop и папка из белого списка этого компьютера — Ziz запустит CLI агента локально в отдельной ветке и покажет diff перед push; cursor в этом режиме не поддержан, только через GitHub). " +
+					"ОБЯЗАТЕЛЬНО подтверждение: сначала покажи человеку «Запускаю <агент> в <repo/папка>: «<task>». Ок?» и дождись явного «да» в следующем сообщении, только потом повтори вызов с теми же agent/repo/device/dir/task. Никогда не мержи и не пуши сам. " +
+					"Если ответ содержит warning (первый запуск агента на компьютере или публичный репозиторий) — обязательно покажи его человеку как часть вопроса, не пропускай.",
 				InputSchema: schema(`{"type":"object","required":["agent","task"],"properties":{
 					"agent":{"type":"string","enum":["codex","claude","cursor"]},
 					"task":{"type":"string","description":"что сделать, подробно, со всеми деталями из разговора"},
@@ -150,6 +153,28 @@ func runCodeTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 	if (p.Repo == "") == (p.Device == "" || p.Dir == "") {
 		return nil, errors.New("нужен либо repo, либо device и dir — не оба и не ни один")
 	}
+	desktopMode := p.Device != ""
+	if desktopMode && strings.EqualFold(p.Agent, "cursor") {
+		return nil, errors.New("Cursor запускаю только через GitHub (@cursor) — на твоём Mac у него нет песочницы")
+	}
+
+	// Desktop mode gets an extra, one-time gate per (handle, device, agent):
+	// a plain access warning, separate from the regular per-task "да" below.
+	if desktopMode && !a.codeAgents.DeviceAgentWarned(tc.handle, p.Device, p.Agent) {
+		warnHash := sha256.Sum256([]byte("firstrun\x00" + tc.handle + "\x00" + p.Device + "\x00" + p.Agent))
+		if !a.consumeCodeTaskConfirmation(tc.handle, warnHash, tc.userText) {
+			a.rememberCodeTaskConfirmation(tc.handle, warnHash)
+			return map[string]any{
+				"confirmation_required": true, "agent": p.Agent, "device": p.Device, "dir": p.Dir,
+				"warning": fmt.Sprintf("Первый запуск %s на «%s»: он получит доступ к папке «%s» и сможет менять в ней файлы. Продолжить?", p.Agent, p.Device, p.Dir),
+				"note":    "Это одноразовое предупреждение для этого компьютера и агента. Дождись явного «да», затем повтори вызов с теми же agent/device/dir/task — дальше будет обычное подтверждение запуска задачи.",
+			}, nil
+		}
+		if err := a.codeAgents.MarkDeviceAgentWarned(tc.handle, p.Device, p.Agent); err != nil {
+			return nil, err
+		}
+	}
+
 	hash := codeTaskHash(tc.handle, p)
 	if !a.consumeCodeTaskConfirmation(tc.handle, hash, tc.userText) {
 		a.rememberCodeTaskConfirmation(tc.handle, hash)
@@ -157,10 +182,16 @@ func runCodeTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 		if where == "" {
 			where = p.Device + ":" + p.Dir
 		}
-		return map[string]any{
+		resp := map[string]any{
 			"confirmation_required": true, "agent": p.Agent, "where": where, "task": p.Task,
 			"note": "Покажи человеку, что собираешься запустить, и дождись явного «да» в следующем сообщении. Затем повтори вызов без изменений agent/repo/device/dir/task.",
-		}, nil
+		}
+		if p.Repo != "" {
+			if public, err := a.codeAgents.RepoPublic(ctx, tc.handle, p.Repo); err == nil && public {
+				resp["warning"] = "⚠️ Репозиторий публичный: текст задачи увидят все."
+			}
+		}
+		return resp, nil
 	}
 	return a.codeAgents.Start(ctx, tc.handle, p)
 }

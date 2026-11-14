@@ -27,11 +27,17 @@ struct AskPoint: Codable {
 
 struct Job: Codable {
     var id: String
-    var kind: String // step | screenshot | confirm | say | answer | linked | done
+    var kind: String // step | screenshot | confirm | say | answer | linked | done | exec | push
     var actions: [Action]?
     var text: String?
     var point: AskPoint? // answer: fly the pointer here (pixels of the screenshot sent with the question)
     var paste: String?   // answer: paste this where the cursor is
+
+    // exec | push (задача 28, internal/codeagent): run a coding agent's CLI
+    // in dir on a throwaway branch, or push an already-run branch.
+    var dir: String?
+    var agent: String?
+    var branch: String?
 }
 
 struct JobResult: Codable {
@@ -39,6 +45,16 @@ struct JobResult: Codable {
     var screenshot: String?
     var ok: Bool
     var error: String?
+
+    // exec | push: diff is `git diff --stat` after the CLI ran; remote is
+    // `git remote get-url origin`, so the server can find owner/repo for the PR.
+    var diff: String?
+    var remote: String?
+    // exec only: true when this computer refused to commit (a staged file
+    // looked like a secret or was too large) — reasons says why; diff/remote
+    // stay nil, nothing was committed.
+    var blocked: Bool?
+    var reasons: [String]?
 }
 
 /// The server doesn't know this computer (it was removed): register again.
