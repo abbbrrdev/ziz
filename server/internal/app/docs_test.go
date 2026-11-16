@@ -73,6 +73,15 @@ func TestDocManagerCreateDeliversDocumentAndReturnsURL(t *testing.T) {
 	}
 }
 
+func TestDocResultSizeKBRoundsUpLikePreview(t *testing.T) {
+	a, store := newDocsTestApp(t)
+	m := newDocManager(a, router{}, store)
+	res := m.toResult(docstore.Doc{SizeBytes: 7*1024 + 1})
+	if res.SizeKB != 8 {
+		t.Fatalf("size_kb = %d, want 8", res.SizeKB)
+	}
+}
+
 func TestDocManagerCreateFallsBackWhenChannelCannotSendDocuments(t *testing.T) {
 	a, store := newDocsTestApp(t)
 	wa := &fakeChannel{} // text-only: no SendDocument

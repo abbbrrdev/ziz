@@ -100,10 +100,19 @@ func (m *docManager) toResult(doc docstore.Doc) agent.DocResult {
 		ID: doc.ID, Kind: string(doc.Kind), Title: doc.Title, Filename: doc.Filename,
 		URL:       m.a.cfg.PublicURL + "/d/" + doc.Token,
 		Summary:   doc.Summary,
-		SizeKB:    int(doc.SizeBytes) / 1024,
+		SizeKB:    docSizeKB(doc.SizeBytes),
 		CreatedAt: doc.CreatedAt.Format("2006-01-02"),
 		ExpiresAt: doc.ExpiresAt.Format("2006-01-02"),
 	}
+}
+
+// docSizeKB uses binary kilobytes and the same upward rounding a messenger
+// uses for a file size, so the tool result and the OG preview agree.
+func docSizeKB(size int) int {
+	if size <= 0 {
+		return 0
+	}
+	return (size + 1023) / 1024
 }
 
 func (m *docManager) Get(owner, id string) (agent.DocResult, docgen.Spec, error) {

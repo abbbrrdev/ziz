@@ -74,7 +74,7 @@ func (a *app) routeIMessageRelay(d *dispatcher, r router, groups *groupManager, 
 	case len(m.Image) > 0:
 		a.incomingPhoto(d, r, handle, m.Image, m.ImageMIME, m.Text)
 	case m.Text != "":
-		a.incoming(d, r, handle, m.Text)
+		a.incoming(d, r, handle, a.withDocumentReplyContext(m.Text, m.QuotedText))
 	default:
 		a.log.Info("imessage: skipped non-text message", "from", handle)
 	}

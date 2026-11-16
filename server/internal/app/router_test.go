@@ -117,6 +117,25 @@ func TestSendToIMessageSplitsPreviewLinkIntoSeparateMessages(t *testing.T) {
 	}
 }
 
+func TestSendToIMessageSeparatesDocumentPreviewLink(t *testing.T) {
+	im := &fakeIMessage{}
+	r := router{publicURL: "https://ziz.example", im: im}
+	text := "Готово: таблица трат за ноябрь.\nhttps://ziz.example/d/Abcdefghijklmno_123456"
+
+	if err := r.Send(context.Background(), "+77011234567", text); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Готово: таблица трат за ноябрь.", "https://ziz.example/d/Abcdefghijklmno_123456"}
+	if len(im.sent) != len(want) {
+		t.Fatalf("sent = %v, want %v", im.sent, want)
+	}
+	for i := range want {
+		if im.sent[i] != want[i] {
+			t.Fatalf("sent[%d] = %q, want %q", i, im.sent[i], want[i])
+		}
+	}
+}
+
 // TestSendToWhatsAppPluginSplitsPreviewLinkIntoSeparateMessages checks the
 // same behaviour through a plugin channel (WhatsApp) — the task's "и
 // WhatsApp, если там то же поведение" half.

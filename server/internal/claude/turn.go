@@ -11,6 +11,27 @@ type Turn struct {
 	Reason string // why it was escalated (for logs)
 	Steps  int    // model calls made in this turn
 	Local  int    // of which answered by the local model
+
+	// documentProgress prevents one model turn from publishing the same
+	// doc_generate progress line twice when the tool call is repeated.
+	documentProgress map[string]struct{}
+}
+
+// MarkDocumentProgress records a generated-document request for this turn.
+// It returns true only the first time a given request is seen. Turns are used
+// by one tool-use loop serially, so no lock is needed here.
+func (t *Turn) MarkDocumentProgress(key string) bool {
+	if t == nil {
+		return true
+	}
+	if t.documentProgress == nil {
+		t.documentProgress = make(map[string]struct{})
+	}
+	if _, seen := t.documentProgress[key]; seen {
+		return false
+	}
+	t.documentProgress[key] = struct{}{}
+	return true
 }
 
 type turnKey struct{}

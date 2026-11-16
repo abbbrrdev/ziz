@@ -178,6 +178,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 					text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
 				}
 			}
+			text = a.withDocumentReplyContext(text, m.ReplyText)
 			a.incoming(d, r, handle, text, ids...)
 		}
 	}()

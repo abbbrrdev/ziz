@@ -70,6 +70,30 @@ func TestDocManagerGenerateDeliversDocumentAndNotifiesProgress(t *testing.T) {
 	}
 }
 
+func TestDocManagerGenerateDoesNotRepeatProgressForSameTurn(t *testing.T) {
+	a, store := newDocsTestApp(t)
+	wa := &fakeDocumentChannel{}
+	m := newDocManager(a, router{plugins: []Channel{wa}}, store)
+	responses := []func() (*claude.Response, error){
+		toolCallResp("doc_plan", map[string]any{"title": "Луна", "slides": []map[string]any{{"layout": "title", "topic": "t"}}}),
+		toolCallResp("doc_fill", map[string]any{"title": "Луна", "subtitle": "Наш спутник"}),
+	}
+	model := &fakeGenModel{responses: append(responses, responses...)}
+	m.SetGenerate(genModels{normal: model, factual: model}, nil)
+	var notified []string
+	m.SetProgressNotify(func(_ context.Context, _, text string) { notified = append(notified, text) })
+	ctx := claude.WithTurn(context.Background())
+	req := agent.GenerateRequest{Kind: "pptx", Topic: "Луна", Size: 1}
+	for range 2 {
+		if _, err := m.Generate(ctx, "wa:1", req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(notified) != 1 {
+		t.Fatalf("duplicate doc_generate must send progress once, got %v", notified)
+	}
+}
+
 func TestDocManagerGenerateWithoutSetGenerateFails(t *testing.T) {
 	a, store := newDocsTestApp(t)
 	m := newDocManager(a, router{}, store)

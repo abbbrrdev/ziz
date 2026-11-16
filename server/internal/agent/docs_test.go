@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/docgen"
@@ -105,6 +106,66 @@ func TestDocUpdateParsesSpecAndForwardsID(t *testing.T) {
 	}
 	if fake.updateID != "doc1" || fake.updateSpec.Kind != docgen.Docx || fake.updateSpec.Docx == nil {
 		t.Fatalf("update input = %#v", fake)
+	}
+}
+
+func TestDocToolsKeepNewDocumentsSeparateFromExplicitEdits(t *testing.T) {
+	a, _ := newTestAgent(t, nil)
+	fake := &fakeDocsActions{}
+	a.SetDocsActions(fake)
+	newTable := json.RawMessage(`{"kind":"xlsx","title":"Траты за ноябрь","spec":{"sheets":[{"name":"Траты","columns":[{"name":"Сумма","type":"money_kzt"}],"rows":[[2500]]}]}}`)
+
+	// «Сделай таблицу» must create a new document, even when the model
+	// accidentally tries to update an earlier one first.
+	newCtx := toolCtx{handle: "tg:1", userText: "Сделай таблицу бюджета"}
+	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, newCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Такси",2500]]}]}`)); err == nil || !strings.Contains(err.Error(), "новый документ") {
+		t.Fatalf("new request must reject doc_update, err=%v", err)
+	}
+	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, newCtx, newTable); err != nil {
+		t.Fatalf("new request must create: %v", err)
+	}
+	if fake.createTitle != "Траты за ноябрь" {
+		t.Fatalf("create title = %q", fake.createTitle)
+	}
+
+	// The object, not «сделай», selects the operation: a column belongs to
+	// an existing table, while a table is a new document.
+	columnCtx := toolCtx{handle: "tg:1", userText: "Сделай колонку категория"}
+	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, columnCtx, newTable); err == nil || !strings.Contains(err.Error(), "правку") {
+		t.Fatalf("column request must reject doc_create, err=%v", err)
+	}
+	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, columnCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_column","sheet":"Траты","name":"Категория","type":"text"}]}`)); err != nil {
+		t.Fatalf("column request must update: %v", err)
+	}
+
+	// «Добавь в прошлую» must update an existing document, never create one.
+	editCtx := toolCtx{handle: "tg:1", userText: "Добавь такси в прошлую таблицу"}
+	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, editCtx, newTable); err == nil || !strings.Contains(err.Error(), "правку") {
+		t.Fatalf("explicit edit must reject doc_create, err=%v", err)
+	}
+	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, editCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Такси",2500]]}]}`)); err != nil {
+		t.Fatalf("explicit edit must update: %v", err)
+	}
+	if fake.patchID != "old-doc" {
+		t.Fatalf("updated document = %q", fake.patchID)
+	}
+
+	// A reply to the document link is also an explicit edit context, even if
+	// the reply itself is terse.
+	replyCtx := toolCtx{handle: "tg:1", userText: "ещё одну строку\n" + DocumentReplyContext}
+	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, replyCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Метро",120]]}]}`)); err != nil {
+		t.Fatalf("document reply must update: %v", err)
+	}
+}
+
+func TestDocToolsAskWhenDocumentIntentIsUnclear(t *testing.T) {
+	a, _ := newTestAgent(t, nil)
+	a.SetDocsActions(&fakeDocsActions{})
+	_, err := a.toolIndex["doc_create"].run(context.Background(), a,
+		toolCtx{handle: "tg:1", userText: "Оформи расходы за ноябрь"},
+		json.RawMessage(`{"kind":"xlsx","title":"Траты","spec":{"sheets":[]}}`))
+	if err == nil || !strings.Contains(err.Error(), "ask_choice") {
+		t.Fatalf("unclear request must ask for a choice, err=%v", err)
 	}
 }
 

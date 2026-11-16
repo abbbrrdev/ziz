@@ -95,6 +95,10 @@ func progressText(kind docgen.Kind) string {
 	}
 }
 
+func documentProgressKey(owner string, req agent.GenerateRequest) string {
+	return strings.Join([]string{owner, req.Kind, req.Topic, req.Details, fmt.Sprint(req.Size), req.Audience, req.Language}, "\x00")
+}
+
 // Generate implements agent.DocsActions.Generate (задача 30b): writes the
 // document's content through internal/docgenai, then delivers it exactly
 // like Create (same per-owner limit, same TTL, same chat delivery).
@@ -108,7 +112,12 @@ func (m *docManager) Generate(ctx context.Context, owner string, req agent.Gener
 	if m.gen.normal == nil {
 		return agent.DocResult{}, fmt.Errorf("doc_generate не настроен")
 	}
-	m.notifyProgress(ctx, owner, progressText(kind))
+	// The same tool call can be emitted twice by the model in one turn. The
+	// document generation may still run again (and return its own result), but
+	// the transient “Делаю…” message must never duplicate in the chat.
+	if turn := claude.TurnFrom(ctx); turn == nil || turn.MarkDocumentProgress(documentProgressKey(owner, req)) {
+		m.notifyProgress(ctx, owner, progressText(kind))
+	}
 
 	// A single Turn shared by every plan/fill call in this one document: the
 	// first local timeout/error sticks (claude.Turn.Cloud), so a 60-second

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/docgen"
@@ -66,6 +68,88 @@ func (a *Agent) SetDocsActions(actions DocsActions) {
 
 var errNoDocs = errors.New("документы выключены (нужен ZIZ_DOCS=on)")
 
+// DocumentReplyContext is appended by channel ingress only when a message is
+// a reply to one of Ziz's own /d/<token> links. It lets document tools treat
+// a terse reply as an edit without guessing from unrelated chat history.
+const DocumentReplyContext = "[ziz:document-reply]"
+
+// documentAction makes document creation versus editing explicit at the tool
+// boundary too. A generic "сделай" is not enough: its object decides whether
+// the request is for a new file or a part of an existing document.
+type documentAction uint8
+
+const (
+	documentActionUnclear documentAction = iota
+	documentActionCreate
+	documentActionUpdate
+)
+
+func requestedDocumentAction(text string) documentAction {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r)
+	})
+	for _, word := range words {
+		// An explicit reference wins over a creation verb: "сделай в эту
+		// таблицу" is plainly an edit, while "создай таблицу и добавь…"
+		// remains a new document.
+		if strings.HasPrefix(word, "эт") || strings.HasPrefix(word, "прошл") || strings.HasPrefix(word, "предыдущ") {
+			return documentActionUpdate
+		}
+	}
+	if strings.Contains(text, DocumentReplyContext) {
+		return documentActionUpdate
+	}
+	for _, word := range words {
+		// The first concrete action or object decides the request. Thus
+		// "сделай таблицу с колонкой" creates a table, but "сделай
+		// колонку" edits the existing table.
+		if strings.HasPrefix(word, "добав") || strings.HasPrefix(word, "поменя") || strings.HasPrefix(word, "измени") || strings.HasPrefix(word, "исправ") || strings.HasPrefix(word, "дополни") || strings.HasPrefix(word, "обнови") || strings.HasPrefix(word, "удали") {
+			return documentActionUpdate
+		}
+		if documentElementWord(word) {
+			return documentActionUpdate
+		}
+		if documentFileWord(word) {
+			return documentActionCreate
+		}
+	}
+	return documentActionUnclear
+}
+
+func documentElementWord(word string) bool {
+	for _, prefix := range []string{"колон", "столбц", "строк", "лист", "слайд", "итог", "заголов", "жирн", "курсив", "ячей", "формул", "диаграм", "абзац", "пункт", "шрифт", "цвет", "текст", "блок", "раздел", "график", "сумм"} {
+		if strings.HasPrefix(word, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func documentFileWord(word string) bool {
+	for _, prefix := range []string{"таблиц", "документ", "презентац", "план", "отч"} {
+		if strings.HasPrefix(word, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func requireDocumentAction(userText string, want documentAction) error {
+	if strings.TrimSpace(userText) == "" { // direct tool calls and legacy tests have no chat text
+		return nil
+	}
+	switch got := requestedDocumentAction(userText); {
+	case got == want:
+		return nil
+	case got == documentActionCreate:
+		return errors.New("человек просит новый документ: не изменяй прежний, используй doc_create или doc_generate")
+	case got == documentActionUpdate:
+		return errors.New("человек явно просит правку прежнего документа: сначала найди его через doc_list/doc_get, затем используй doc_update; новый документ не создавай")
+	default:
+		return errors.New("неясно, нужен новый документ или правка прежнего: сначала вызови ask_choice с вариантами «Новая таблица» и «Дополнить прошлую», затем дождись выбора")
+	}
+}
+
 const docSpecDescription = `kind: xlsx, docx или pptx. title — короткое русское название без даты и расширения (дату в имени файла и
 расширение добавит код). spec — JSON по kind:
 xlsx: {"sheets":[{"name":str,"columns":[{"name":str,"type":"text|number|money_kzt|date|percent","width":число?}],
@@ -80,6 +164,11 @@ pptx: {"slides":[{"layout":"title|bullets|two_columns|big_number|image|quote|clo
 bullets: title+bullets (до 6 пунктов, иначе раздели на два слайда). two_columns: title,left_title,left,right_title,
 right (до 6 пунктов в каждой колонке). big_number: number+caption?+title?. image: photo_id (узнай через doc_photos)
 +caption?. quote: quote+author?. closing: title+subtitle?. До 30 слайдов.
+Это инструмент ТОЛЬКО для нового документа. Объект решает действие: «сделай/создай таблицу, документ, презентацию,
+план или отчёт» — новый файл; «сделай/создай колонку, строку, лист, слайд, итог, заголовок, жирным» — правка прежнего
+файла через doc_update. Сам глагол «сделай/создай/составь» ничего не решает. Для явных правок («добавь», «поменяй»,
+«дополни», «в эту/прошлую таблицу») не используй его — сначала найди прежний документ и вызови doc_update. Если
+намерение неясно, вызови ask_choice с кнопками «Новая таблица» и «Дополнить прошлую», не создавай и не меняй файл до выбора.
 Если данных не хватает (например «таблица трат», но трат нет) — задай ОДИН короткий вопрос или сделай шаблон с
 примерами строк и предложи заполнить. Файл уже отправлен в чат отдельным сообщением-документом — не говори
 «прикрепляю», просто коротко подтверди (например «Готово: {filename} — {summary}»). url — готовая ссылка на
@@ -112,6 +201,9 @@ func docTools() []tool {
 				if a.docs == nil {
 					return nil, errNoDocs
 				}
+				if err := requireDocumentAction(tc.userText, documentActionCreate); err != nil {
+					return nil, err
+				}
 				var p struct {
 					Kind, Title string
 					Spec        json.RawMessage
@@ -127,7 +219,7 @@ func docTools() []tool {
 			},
 		},
 		{
-			def: claude.Tool{Name: "doc_update", Description: "Изменить уже созданный документ: пришли id из doc_create/doc_get/doc_list. Два способа — " +
+			def: claude.Tool{Name: "doc_update", Description: "Изменить уже созданный документ — когда человек просит добавить, поменять, дополнить, говорит «в эту/прошлую таблицу» или отвечает на сообщение с документом. Объект решает действие: «сделай/создай таблицу, документ, презентацию, план или отчёт» — новый файл, не вызывай doc_update; но «сделай/создай колонку, строку, лист, слайд, итог, заголовок, жирным» — правка, вызови doc_update. Если неясно — сначала ask_choice с «Новая таблица» / «Дополнить прошлую». При явной правке пришли id из doc_create/doc_get/doc_list. Два способа — " +
 				"spec (kind + ВЕСЬ новый spec, не только изменённое поле — для docx/pptx и xlsx-таблиц ≤200 строк; проще всего сначала вызвать " +
 				"doc_get, поправить нужное в полученном spec и прислать целиком обратно) или patch (только для xlsx, для больших таблиц — см. ниже). " +
 				"Передай ровно один из них. title необязателен — пустой оставляет прежнее название. Ссылка на скачивание не меняется. " + docPatchDescription,
@@ -138,6 +230,9 @@ func docTools() []tool {
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 				if a.docs == nil {
 					return nil, errNoDocs
+				}
+				if err := requireDocumentAction(tc.userText, documentActionUpdate); err != nil {
+					return nil, err
 				}
 				var p struct {
 					ID, Kind, Title string
