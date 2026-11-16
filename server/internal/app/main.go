@@ -29,12 +29,12 @@ import (
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/grouphistory"
 	"github.com/rauan/ziz/internal/gtasks"
 	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
-	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
@@ -177,6 +177,7 @@ type app struct {
 	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
+	groupHistory   *grouphistory.Store // nil unless ZIZ_GROUP_CATCHUP=on
 	groupMu        sync.Mutex
 	groupManager   *groupManager
 	clock          func() time.Time // overridden in tests; nil means time.Now
@@ -219,6 +220,14 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("groups: %w", err)
 	}
 	a.groups = groupStore
+	if cfg.GroupCatchup {
+		history, err := grouphistory.Open(cfg.DataDir, cfg.SecretKey, cfg.GroupHistoryHours)
+		if err != nil {
+			return nil, fmt.Errorf("group history: %w", err)
+		}
+		a.groupHistory = history
+		ag.SetGroupHistory(history)
+	}
 	actionStore, err := action.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("actions: %w", err)
@@ -419,25 +428,6 @@ func setup() (*app, error) {
 		ag.SetHelperActions(newHelperManager(a))
 	}
 	return a, nil
-}
-
-// connectMCPServers connects to every configured MCP server and lists its
-// tools. A server that's unreachable is logged and skipped — Ziz runs fine
-// without it.
-func connectMCPServers(servers []config.MCPServer, log *slog.Logger) []agent.MCPServer {
-	var out []agent.MCPServer
-	for _, s := range servers {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		cli, tools, err := mcp.Connect(ctx, s.Name, s.URL, s.Token)
-		cancel()
-		if err != nil {
-			log.Warn("mcp: server unavailable, continuing without it", "server", s.Name, "url", s.URL, "err", err)
-			continue
-		}
-		log.Info("mcp: connected", "server", s.Name, "tools", len(tools))
-		out = append(out, agent.MCPServer{Name: s.Name, Client: cli, Tools: tools})
-	}
-	return out
 }
 
 func newLLM(cfg *config.Config) agent.LLM {

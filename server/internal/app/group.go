@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/grouphistory"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -21,6 +22,7 @@ type groupManager struct {
 	a        *app
 	d        *dispatcher
 	store    *group.Store
+	history  *grouphistory.Store
 	mu       sync.Mutex
 	channels map[string]group.Channel
 	queues   map[string]chan group.Message
@@ -136,6 +138,9 @@ func (m *groupManager) Incoming(msg group.Message) {
 	}
 	if m.a.cfg.Groups == "test" && !m.a.cfg.GroupAllow[msg.GroupID] {
 		go m.warnAndLeave(ch, msg)
+		return
+	}
+	if m.captureHistory(ch, msg) {
 		return
 	}
 	if !ch.Capabilities().NativePolls {
@@ -324,6 +329,16 @@ func (m *groupManager) BrowserHandoff(ctx context.Context, sessionID string) boo
 	}
 	_ = m.reply(ctx, ch, msg, "Отправил живой вид и оплату "+name+" в личку.", "")
 	return true
+}
+
+// DirectMessage keeps the detailed part of a catch-up out of the group. The
+// model calls it only after the person who owns Author explicitly asked.
+func (m *groupManager) DirectMessage(ctx context.Context, msg group.Message, author group.Author, text string) error {
+	ch := m.channel(msg.Channel)
+	if ch == nil {
+		return fmt.Errorf("group channel %q is not enabled", msg.Channel)
+	}
+	return ch.DirectMessage(ctx, author, text)
 }
 
 // telegramGroupChannel adapts the Telegram Bot API without exposing Bot API

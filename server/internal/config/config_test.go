@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,25 @@ func TestLoadGroupSettings(t *testing.T) {
 	t.Setenv("ZIZ_GROUPS", "sometimes")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid group mode accepted")
+	}
+}
+
+func TestLoadGroupCatchupRequiresEncryptedRetention(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_GROUPS", "test")
+	t.Setenv("ZIZ_GROUP_CATCHUP", "on")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("catchup without ZIZ_SECRET_KEY was accepted")
+	}
+	t.Setenv("ZIZ_SECRET_KEY", base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
+	t.Setenv("ZIZ_GROUP_HISTORY_HOURS", "12")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.GroupCatchup || c.GroupHistoryHours != 12 {
+		t.Fatalf("group catchup config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_GROUP_HISTORY_HOURS", "49")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("retention above 48 hours was accepted")
 	}
 }
 

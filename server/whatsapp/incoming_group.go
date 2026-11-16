@@ -75,7 +75,7 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 		}
 		h.IncomingGroupPhoto(group.Message{
 			Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
-			Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text,
+			Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text, At: info.Timestamp,
 			AddressedToZiz: mentioned, ReplyToZiz: replyToZiz, ReplyTo: replyTo,
 		}, data, mediaMIME)
 		return
@@ -93,7 +93,7 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 	}
 	h.IncomingGroup(group.Message{
 		Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
-		Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text,
+		Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text, At: info.Timestamp,
 		AddressedToZiz: mentioned || startsWithZiz(text), ReplyToZiz: replyToZiz,
 		QuotedText: quoted, ReplyTo: replyTo,
 	})

@@ -35,6 +35,7 @@
 | 24 мини-помощники | код готов: `internal/helpers` (data/helpers.json, один файл на всех владельцев — журнал текстовый, не фото; три стартовых шаблона meal/gym/focus + свой с валидацией как у мини-сайтов; `Streak` — для зала только явное «сходил», для остальных любая запись; тихие часы + `ZIZ_HELPERS_MAX_DAY`, лимит `ZIZ_HELPERS_PER_USER`); фото тарелки — отдельная одноразовая vision-классификация (`MealClassifier`, независимая от `internal/photo`/`ZIZ_PHOTOS`/`ZIZ_PHOTO_SHOP`, хук из `photo_ingress.go` до общего классификатора), никогда не на диск; `ConcernSignal`/`SupportReply` — мягкий ответ без цифр при сигналах расстройства пищевого поведения, запись не сохраняется; страница прогресса `/h/<slug>` (SVG-график, без JS); агентские инструменты `helper_create/list/pause/delete/log`, карточка действий через существующий `show_options`; включить `ZIZ_HELPERS=on` (нужен `ZIZ_PUBLIC_URL`) и пройти `todo/task-24.md` |
 | 30 документы (Excel/Word/PowerPoint) | код готов: `internal/docgen` (excelize для xlsx, свой минимальный OOXML-генератор для docx/pptx — stdlib, никаких платных/копилефт-библиотек), `internal/docstore` (TTL 30 дней, токен скачивания отдельный от id, лимит на владельца), `doc_create/doc_update/doc_get/doc_find/doc_list/doc_delete/doc_photos` (включая xlsx-патчи задачи 30, доработка), `/d/<token>`, `SendDocument` у Telegram/WhatsApp/iMessage (и relay); включить `ZIZ_DOCS=on` (нужен `ZIZ_PUBLIC_URL`) и пройти `todo/task-30.md` |
 | 31/30b doc_generate (содержание пишет Qwen/облако) | код готов: `internal/docgenai` (план→наполнение→`docgen.Spec`, повтор на 1 ошибку, температура ниже для фактических тем — только у локальной модели, у облачной reasoning-модели `gpt-6-luna` температура ломает запрос, проверено вживую), `internal/wikimedia` (Commons, только PD/CC0/CC BY), `doc_generate` инструмент, факт-чек через уже подключённый `search` MCP напрямую (без основной модели), `ProgressNotify` («Делаю презентацию…»); отдельный `*router.Router` на генерацию (`ZIZ_DOCS_GEN_MODEL=local\|cloud\|auto`, по умолчанию `auto`, свой `ZIZ_DOCS_GEN_TIMEOUT`=60с) — локальная `qwen3:30b-a3b` на botest (CPU) на этом деплое не укладывается в разумный таймаут (не подавляет «размышление» никаким проверенным способом), поэтому `auto` сейчас почти всегда уходит в облако — ожидаемо, не баг; включить `ZIZ_DOCS_FACTCHECK=on`/`ZIZ_DOCS_IMAGES=on` по желанию и пройти `todo/task-31.md` |
+| 34 глубокое исследование | код готов: `internal/research` (план из 4-8 подвопросов → параллельно до 3 одновременно: поиск+чтение 2-4 страниц+ответ с `[N]`-ссылками → общий итог с собственным коротким таймаутом, не зависящим от общего — частичный отчёт при истечении `ZIZ_RESEARCH_TIMEOUT`); чтение страниц — свой простой HTML→текст (regexp+`html.UnescapeString`, без внешних библиотек) + уже существующий `internal/watch.CheckAccess`/`Blocked` для robots.txt/ToS (задача 17); `research_start` инструмент, фон через `go m.run(...)` с отдельным `context.Background()` (не ctx вызова — тот умирает с сообщением), один активный research на владельца; MCP-поиск напрямую (`research_search.go`, тот же приём, что `photo_shop_mcp.go`/`docFactSearcher`), доставка отчёта через `doc_create` (задача 30, требует `ZIZ_DOCS=on`), модель — переиспользован `docs_generate.go`'s `newGenModels` задачи 30b как есть (`.factual`, та же `ZIZ_DOCS_GEN_MODEL`/`TIMEOUT`); живой прогон «рынок кофеен в Астане»: 35с, 8 вызовов модели, 42 436 токенов, 25 страниц (упёрся в лимит), отчёт — реальные цифры с честными пробелами и десятки реальных ссылок (подробности — отчёт в чате сессии); включить `ZIZ_RESEARCH=on` и пройти `todo/task-34.md` |
 | 11 оплата | отложена до возвращения к Claude |
 
 ### Задача 4 — история багов (чтобы не наступать снова)
@@ -119,6 +120,18 @@ botest не подавляет «размышление» ни одним из �
 `docs/tasks/30b-doc-generate.md`) — пока это не починено (другая модель/тег в Ollama), `auto`-режим
 почти всегда уходит в облако по таймауту; это не баг задачи 31, но стоит иметь в виду при оценке
 реальной экономии токенов. Демо-файлы для глаз — `server/internal/docgenai/testdata/out/` (не в
+git, см. отчёт в чате сессии).
+
+Перед живым тестом задачи 34 включить `ZIZ_RESEARCH=on` (нужен `ZIZ_DOCS=on` и настроенный `search`
+MCP) и пройти `docs/tasks/todo/task-34.md`. При разработке параллельно шла задача 33 (Codex) —
+сделано без изменений в `internal/telegram`/`serve.go` (только одна строка — регистрация маршрута) и
+без правок чужих файлов; main.go попутно вынесена наружу `connectMCPServers` (в `mcp_connect.go`),
+иначе файл вышел за 500 строк (`internal/lint`) из-за параллельных правок обеих задач. Найдена и
+НЕ правилась: предсуществующая гонка (`go test -race`) в `dispatcher.go`/`rich_test.go`
+(`TestConfirmTapExecutesPendingActionWithoutSecondCard`) — не связана ни с задачей 34, ни с 33,
+проект обычный `go test ./...` без `-race` не ловит её; и тест `TestGroupHistoryNeedsExplicitConsentAndForgetDeletesIt`
+(задача 33, не закоммичено Codex на момент этой сессии) — падает, но это их незаконченная работа,
+не трогал. Демо-файл для глаз — `server/internal/app/testdata/out/astana-coffee-market.docx` (не в
 git, см. отчёт в чате сессии).
 
 ## Как работаем (кратко; подробно — docs/workflow.md)

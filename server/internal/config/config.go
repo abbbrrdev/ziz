@@ -146,6 +146,10 @@ type Config struct {
 	Groups      string          // ZIZ_GROUPS: off | test | live
 	GroupAllow  map[string]bool // ZIZ_GROUP_ALLOW: tgg:/wag:/img: handles
 	GroupMaxDay int             // ZIZ_GROUP_MAX_DAY, replies per group per local day
+	// GroupCatchup retains explicitly opted-in group text in separate
+	// AES-GCM files. It stays off unless both this flag and a secret key exist.
+	GroupCatchup      bool // ZIZ_GROUP_CATCHUP=on
+	GroupHistoryHours int  // ZIZ_GROUP_HISTORY_HOURS, 1–48 (default 48)
 	// IMessageGroups remains off until the task-6 relay is deployed. The
 	// ordinary local chat.db bridge can read style 43 safely once enabled.
 	IMessageGroups bool // ZIZ_IMESSAGE_GROUPS=on, requires task 6
@@ -233,6 +237,13 @@ type Config struct {
 	DocsGenTimeout time.Duration // ZIZ_DOCS_GEN_TIMEOUT, per local plan/fill call before falling back to cloud
 	DocsFactcheck  bool          // ZIZ_DOCS_FACTCHECK=on: 1-2 web_search calls before planning a factual topic
 	DocsImages     bool          // ZIZ_DOCS_IMAGES=on: Wikimedia Commons photos for pptx "image" slides
+
+	// Research enables задача 34 — research_start plans subquestions, web-
+	// searches and reads a few pages per subquestion, then delivers a .docx
+	// report through задача 30's doc_create path (requires ZIZ_DOCS=on).
+	Research         bool          // ZIZ_RESEARCH=on
+	ResearchMaxPages int           // ZIZ_RESEARCH_MAX_PAGES, pages fetched per research, default 25
+	ResearchTimeout  time.Duration // ZIZ_RESEARCH_TIMEOUT, overall deadline per research, default 300s
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -623,6 +634,19 @@ func Load(envFile string) (*Config, error) {
 	if c.GroupMaxDay, err = strconv.Atoi(get("ZIZ_GROUP_MAX_DAY", "100")); err != nil || c.GroupMaxDay < 1 {
 		return nil, errors.New("ZIZ_GROUP_MAX_DAY: укажи целое число не меньше 1")
 	}
+	switch strings.ToLower(get("ZIZ_GROUP_CATCHUP", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.GroupCatchup = true
+	default:
+		return nil, errors.New("ZIZ_GROUP_CATCHUP must be on or off")
+	}
+	if c.GroupHistoryHours, err = strconv.Atoi(get("ZIZ_GROUP_HISTORY_HOURS", "48")); err != nil || c.GroupHistoryHours < 1 || c.GroupHistoryHours > 48 {
+		return nil, errors.New("ZIZ_GROUP_HISTORY_HOURS: укажи целое число от 1 до 48")
+	}
+	if c.GroupCatchup && c.Groups == "off" {
+		return nil, errors.New("ZIZ_GROUP_CATCHUP включён, но ZIZ_GROUPS=off")
+	}
 	switch strings.ToLower(get("ZIZ_IMESSAGE_GROUPS", "off")) {
 	case "", "off", "false", "0":
 		c.IMessageGroups = false
@@ -693,6 +717,9 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.SecretKey, err = crypt.ParseKey(secretKeyRaw); err != nil {
 		return nil, fmt.Errorf("ZIZ_SECRET_KEY: %w (сгенерируй: openssl rand -base64 32)", err)
+	}
+	if c.GroupCatchup && len(c.SecretKey) == 0 {
+		return nil, errors.New("ZIZ_GROUP_CATCHUP=on требует ZIZ_SECRET_KEY для шифрования истории")
 	}
 
 	if c.GoogleClientID, err = resolveSecret(os.Getenv("ZIZ_GOOGLE_CLIENT_ID")); err != nil {
@@ -769,6 +796,22 @@ func Load(envFile string) (*Config, error) {
 		c.DocsImages = true
 	default:
 		return nil, errors.New("ZIZ_DOCS_IMAGES must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_RESEARCH", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Research = true
+	default:
+		return nil, errors.New("ZIZ_RESEARCH must be on or off")
+	}
+	if c.ResearchMaxPages, err = strconv.Atoi(get("ZIZ_RESEARCH_MAX_PAGES", "25")); err != nil || c.ResearchMaxPages < 1 {
+		return nil, errors.New("ZIZ_RESEARCH_MAX_PAGES: укажи целое число не меньше 1")
+	}
+	if c.ResearchTimeout, err = time.ParseDuration(get("ZIZ_RESEARCH_TIMEOUT", "300s")); err != nil || c.ResearchTimeout <= 0 {
+		return nil, errors.New("ZIZ_RESEARCH_TIMEOUT: укажи положительную длительность, например 300s")
+	}
+	if c.Research && !c.Docs {
+		return nil, errors.New("ZIZ_RESEARCH включён, но ZIZ_DOCS выключен (отчёт доставляется через doc_create)")
 	}
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)

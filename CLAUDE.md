@@ -61,7 +61,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `widget.md` — `internal/widget`: 4 HTML-шаблона Telegram-виджета
 - `task.md` — `internal/task`: долгие дела (Task, Advance, NextCheck/Deadline)
 - `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
-- `group.md` — `internal/group`: типы групп, атомарный `data/groups.json`
+- `group.md` — `internal/group` + `grouphistory`: группы, опросы и opt-in зашифрованные сводки до 48 ч (`ZIZ_GROUP_CATCHUP=on`)
 - `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
 - `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
 - `speech.md` — `internal/speech`: расшифровка голосовых через OpenAI
@@ -93,6 +93,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint по просьбе, `/d/<token>` (`ZIZ_DOCS=on`, задача 30);
   `docgenai`+`wikimedia`: `doc_generate` сам пишет содержимое через Qwen/облако, факт-чек, фото Commons (задача 30b)
 - `business.md` — `internal/business`: Telegram Business, приватные черновики ответов с TTL (`ZIZ_TG_BUSINESS=on`, задача 32)
+- `research.md` — `internal/research`: `research_start` — план, веб-поиски, чтение страниц (robots.txt), отчёт в Word (`ZIZ_RESEARCH=on`, задача 34)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

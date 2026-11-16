@@ -21,6 +21,7 @@ import (
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/grouphistory"
 	"github.com/rauan/ziz/internal/gtasks"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mail"
@@ -106,6 +107,7 @@ type Agent struct {
 	codeTaskPendingMu    sync.Mutex
 	codeTaskPending      map[string]pendingCodeTask
 	groups               GroupActions
+	groupHistory         *grouphistory.Store
 	rich                 RichActions
 	briefingSender       BriefingSender
 	holdCaller           HoldCaller // nil: «повиси на линии» unavailable (no telephony)
@@ -137,6 +139,9 @@ type Agent struct {
 
 	// Documents (задача 30): nil docs means ZIZ_DOCS is off.
 	docs DocsActions
+
+	// ResearchActions (задача 34): nil research means ZIZ_RESEARCH is off.
+	research ResearchActions
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -313,14 +318,18 @@ type GroupActions interface {
 	CreatePoll(context.Context, group.Message, string, []string, bool) (group.Poll, error)
 	ClosePoll(context.Context, group.Message, string) (group.Result, error)
 	LinkBrowser(group.Message, string)
+	DirectMessage(context.Context, group.Message, group.Author, string) error
 }
 
 func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }
 
+// SetGroupHistory enables the opt-in, encrypted catch-up tool.
+func (a *Agent) SetGroupHistory(history *grouphistory.Store) { a.groupHistory = history }
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
+	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

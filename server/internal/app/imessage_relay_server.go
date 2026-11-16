@@ -54,7 +54,7 @@ func (a *app) routeIMessageRelay(d *dispatcher, r router, groups *groupManager, 
 			groups.Incoming(group.Message{
 				Channel: "imessage", GroupID: "img:" + m.GroupID,
 				Author: group.Author{ID: config.NormalizeHandle(m.Handle), Name: m.Handle},
-				Text:   m.Text, AddressedToZiz: imessageStartsWithZiz(m.Text),
+				Text:   m.Text, At: m.At, AddressedToZiz: imessageStartsWithZiz(m.Text),
 				ReplyToZiz: m.ReplyToZiz, QuotedText: m.QuotedText, ReplyTo: m.GUID,
 				Image: m.Image, ImageMIME: m.ImageMIME,
 			})

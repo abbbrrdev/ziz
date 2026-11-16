@@ -32,9 +32,12 @@ type Message struct {
 	Channel, GroupID string
 	Author           Author
 	Text             string
-	AddressedToZiz   bool
-	ReplyToZiz       bool
-	QuotedText       string
+	// At is the channel-provided creation time when it is available. History
+	// uses it for its strict retention window; it is never persisted by Store.
+	At             time.Time
+	AddressedToZiz bool
+	ReplyToZiz     bool
+	QuotedText     string
 	// ReplyTo is a channel-native message reference. It is opaque to the core
 	// and is passed back to GroupChannel.Reply unchanged.
 	ReplyTo string

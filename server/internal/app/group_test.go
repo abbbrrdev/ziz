@@ -11,6 +11,7 @@ import (
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/grouphistory"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
@@ -137,6 +138,46 @@ func TestGroupRoutesDelayedReplyBackToGroup(t *testing.T) {
 	got, _ := ch.snapshot()
 	if len(got) != 1 || got[0] != "|Напоминание группе" {
 		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestGroupHistoryNeedsExplicitConsentAndForgetDeletesIt(t *testing.T) {
+	m, ch, _, cancel := newGroupTestManager(t, "live")
+	defer cancel()
+	history, err := grouphistory.Open(t.TempDir(), []byte("01234567890123456789012345678901"), 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.history = history
+	m.a.agent.SetGroupHistory(history)
+	ordinary := group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:1", Name: "Аня"}, Text: "обычный разговор"}
+	m.Incoming(ordinary)
+	if entries, enabled, err := history.Messages("tgg:1", time.Time{}); err != nil || enabled || len(entries) != 0 {
+		t.Fatalf("history before consent = %#v, %v, %v", entries, enabled, err)
+	}
+
+	enable := ordinary
+	enable.Text, enable.AddressedToZiz = "Ziz, запоминай этот чат для сводок", true
+	m.Incoming(enable)
+	got, _ := waitForGroupReplies(t, ch, 1)
+	if got[0] != "|Я буду помнить переписку этого чата 48 часов для сводок. Выключить: «Ziz, забудь чат»." {
+		t.Fatalf("consent notice = %q", got)
+	}
+	m.Incoming(ordinary)
+	entries, enabled, err := history.Messages("tgg:1", time.Time{})
+	if err != nil || !enabled || len(entries) != 1 || entries[0].Text != "обычный разговор" {
+		t.Fatalf("history after consent = %#v, %v, %v", entries, enabled, err)
+	}
+
+	forget := ordinary
+	forget.Text, forget.AddressedToZiz = "Ziz, забудь чат", true
+	m.Incoming(forget)
+	got, _ = waitForGroupReplies(t, ch, 2)
+	if got[1] != "|Забыл этот чат — история удалена." {
+		t.Fatalf("forget notice = %q", got)
+	}
+	if entries, enabled, err := history.Messages("tgg:1", time.Time{}); err != nil || enabled || len(entries) != 0 {
+		t.Fatalf("history after forget = %#v, %v, %v", entries, enabled, err)
 	}
 }
 

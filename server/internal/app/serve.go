@@ -62,6 +62,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	var groups *groupManager
 	if a.cfg.Groups != "off" {
 		groups = newGroupManager(a, d)
+		groups.history = a.groupHistory
 		if r.tg != nil {
 			groups.AddChannel("telegram", telegramGroupChannel{client: r.tg})
 		}
@@ -98,6 +99,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.agent.SetWatchActions(a.watchManager)
 	}
 	a.startIMessageRelay(ctx, d, r, groups, &wg)
+	a.startGroupHistory(ctx, &wg)
 
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, BriefingSender: briefingSender{a: a, r: r}, Log: a.log, Interval: 15 * time.Second,
@@ -201,6 +203,9 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	a.registerSitesRoutes(r)
 	a.registerHelperRoutes()
 	if err := a.registerDocsRoutes(r); err != nil {
+		return err
+	}
+	if err := a.registerResearchRoutes(r); err != nil {
 		return err
 	}
 	if a.browserLinks != nil {

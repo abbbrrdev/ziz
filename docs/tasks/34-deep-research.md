@@ -1,3 +1,7 @@
+> ✅ Сделано. Архитектура и решения — `docs/architecture/research.md`, живая проверка —
+> `docs/tasks/todo/task-34.md`. Файл оставлен нетронутым (как и `31-doc-generate.md`/
+> `33-group-catchup.md` рядом), не удалён.
+
 # Задача 34: Глубокое исследование с отчётом в Word
 
 Сначала прочитай CLAUDE.md, README («Общие правила»), docs/architecture/documents.md (задача 30),

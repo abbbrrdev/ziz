@@ -20,7 +20,7 @@ func groupToolAllowed(name string) bool {
 		return true
 	}
 	switch name {
-	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "remember_birthday", "gift_ideas":
+	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "remember_birthday", "gift_ideas", "group_catchup":
 		return true
 	default:
 		return false
@@ -120,6 +120,7 @@ func groupSystemPrompt(m group.Message, now interface{ Format(string) string }, 
 		"Исключение: если автор сам написал «запомни МОЙ день рождения», вызови remember_birthday только с его собственным именем; чужую дату не сохраняй. " +
 		"Для подарка группе можешь вызвать gift_ideas только с предпочтениями, которые прозвучали в этой группе, затем создай опрос и при необходимости split_bill (это только расчёт, без денег). " +
 		"Кто попросил действие (" + name + "), тот один может его подтвердить; чужое «да» не подходит. " +
+		"Если спросили, что пропустили в этом чате, обязательно вызови group_catchup. В самой группе покажи только его summary и private_delivery; personal никогда не пересказывай группе. " +
 		"Если облачный браузер дошёл до живого вида или оплаты, объясни, что отправишь это только автору в личку, а деньги и реквизиты не трогай. " +
 		"Для карточки 2–8 вариантов используй show_options; в Telegram выбрать может только автор запроса, а WhatsApp покажет опрос. Брони и звонки допустимы только после явного подтверждения автора; итог сообщай группе."
 }

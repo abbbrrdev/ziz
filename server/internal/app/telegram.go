@@ -87,7 +87,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 						_ = groups.reply(ctx, groups.channel("telegram"), group.Message{Channel: "telegram", GroupID: groupID}, "ID этой группы: "+groupID, strconv.FormatInt(m.MessageID, 10))
 						continue
 					}
-					msg := group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, AddressedToZiz: mentioned || command, ReplyToZiz: m.ReplyToBot, QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)}
+					msg := group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, At: m.Date, AddressedToZiz: mentioned || command || imessageStartsWithZiz(text), ReplyToZiz: m.ReplyToBot, QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)}
 					if m.Photo != nil && (msg.AddressedToZiz || msg.ReplyToZiz) {
 						if image, err := r.tg.DownloadFile(ctx, m.Photo.FileID); err == nil {
 							msg.Image, msg.ImageMIME = image, m.Photo.MIME
