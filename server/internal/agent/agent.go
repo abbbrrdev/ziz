@@ -26,6 +26,7 @@ import (
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/memory"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/places"
@@ -86,38 +87,40 @@ type Agent struct {
 
 	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
 
-	tasks                *task.Store  // nil: long-running tasks disabled (tests that don't set it)
-	taskLocks            *task.Locker // serializes Advance calls per task id
-	recipes              *recipe.Store
-	recipeGallery        bool
-	recipeGalleryTools   bool
-	recipePublished      func(context.Context, recipe.Recipe)
-	recipeReviewer       func(context.Context, string) (bool, error)
-	tickets              *ticket.Store
-	connectors           *connector.Store
-	connectorStart       func(string) (string, error)
-	connectorOAuthStart  func(context.Context, string, string, string) (string, error)
-	connectorGitHubStart func(context.Context, string) (string, error)
-	connectorRefresh     func(context.Context, connector.Connector, bool) (connector.Connector, error)
-	connectorOpen        connectorOpener
-	connectorPendingMu   sync.Mutex
-	connectorPending     map[string]pendingConnectorAction
-	connectorCacheMu     sync.Mutex
-	connectorCache       map[string]cachedConnectorSession
-	codeTaskPendingMu    sync.Mutex
-	codeTaskPending      map[string]pendingCodeTask
-	groups               GroupActions
-	groupHistory         *grouphistory.Store
-	rich                 RichActions
-	briefingSender       BriefingSender
-	holdCaller           HoldCaller // nil: «повиси на линии» unavailable (no telephony)
-	rfqs                 RFQActions // nil: parallel requests for proposals disabled
-	people               *people.Store
-	gov                  *gov.Store
-	govToolsRegistered   bool
-	sites                SitesActions
-	watches              WatchActions
-	watchToolsRegistered bool
+	tasks                 *task.Store  // nil: long-running tasks disabled (tests that don't set it)
+	taskLocks             *task.Locker // serializes Advance calls per task id
+	recipes               *recipe.Store
+	recipeGallery         bool
+	recipeGalleryTools    bool
+	recipePublished       func(context.Context, recipe.Recipe)
+	recipeReviewer        func(context.Context, string) (bool, error)
+	tickets               *ticket.Store
+	connectors            *connector.Store
+	connectorStart        func(string) (string, error)
+	connectorOAuthStart   func(context.Context, string, string, string) (string, error)
+	connectorGitHubStart  func(context.Context, string) (string, error)
+	connectorRefresh      func(context.Context, connector.Connector, bool) (connector.Connector, error)
+	connectorOpen         connectorOpener
+	connectorPendingMu    sync.Mutex
+	connectorPending      map[string]pendingConnectorAction
+	connectorCacheMu      sync.Mutex
+	connectorCache        map[string]cachedConnectorSession
+	codeTaskPendingMu     sync.Mutex
+	codeTaskPending       map[string]pendingCodeTask
+	groups                GroupActions
+	groupHistory          *grouphistory.Store
+	memory                *memory.Store
+	memoryToolsRegistered bool
+	rich                  RichActions
+	briefingSender        BriefingSender
+	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)
+	rfqs                  RFQActions // nil: parallel requests for proposals disabled
+	people                *people.Store
+	gov                   *gov.Store
+	govToolsRegistered    bool
+	sites                 SitesActions
+	watches               WatchActions
+	watchToolsRegistered  bool
 
 	// Elder mode (задача 19): nil elders means it is fully off.
 	elders               *elder.Store
@@ -326,6 +329,20 @@ func (a *Agent) SetGroupActions(actions GroupActions) { a.groups = actions }
 // SetGroupHistory enables the opt-in, encrypted catch-up tool.
 func (a *Agent) SetGroupHistory(history *grouphistory.Store) { a.groupHistory = history }
 
+// SetMemory enables the separate encrypted personal RAG index. It only affects
+// Handle; HandleGroup and Business drafts deliberately never enter this path.
+func (a *Agent) SetMemory(m *memory.Store) {
+	a.memory = m
+	if m == nil || a.memoryToolsRegistered {
+		return
+	}
+	for _, t := range memoryTools() {
+		a.toolIndex[t.def.Name] = t
+		a.toolDefs = append(a.toolDefs, t.def)
+	}
+	a.memoryToolsRegistered = true
+}
+
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
 	a.toolIndex = map[string]tool{}
@@ -392,6 +409,30 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		}
 		return []string{"Окей, начали с чистого листа 🙂"}, nil
 	}
+	if a.memory != nil {
+		if forgetAllCommand(text) {
+			if err := a.memory.ForgetAll(handle); err != nil {
+				return nil, err
+			}
+			if err := a.store.ForgetPersonal(handle); err != nil {
+				return nil, err
+			}
+			return []string{"Готово — удалила твою долгую память, факты и историю. Начнём с чистого листа."}, nil
+		}
+		if forgetThisCommand(text) {
+			fact, found, err := a.memory.ForgetLatest(handle)
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return []string{"Не нашла, что именно забыть. Напиши факт целиком — удалю сразу."}, nil
+			}
+			if _, err := a.store.Forget(handle, fact.Text); err != nil {
+				return nil, err
+			}
+			return []string{"Готово, это больше не храню."}, nil
+		}
+	}
 
 	if a.elders != nil {
 		if e, ok := a.elders.FindByPhone(handle); ok && e.ConsentHelp {
@@ -423,6 +464,9 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.peopleLine(handle) + a.computerLine(handle) + a.tasksLine(handle),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
+	if context := a.memoryContext(ctx, handle, text); context != "" {
+		system = append(system, claude.Block{Type: "text", Text: context})
+	}
 
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {
@@ -444,6 +488,12 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		store.Turn{Role: "assistant", Text: reply, At: a.now()},
 	); err != nil {
 		a.log.Warn("save history", "err", err)
+	}
+	if !isForgetRequest(text) {
+		a.indexMemory(ctx, handle,
+			memory.Record{Role: "user", Text: text, At: now},
+			memory.Record{Role: "assistant", Text: reply, At: a.now()},
+		)
 	}
 	return SplitBubbles(reply), nil
 }
@@ -730,7 +780,12 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 	}
 	start := time.Now()
 	out, err := t.run(ctx, a, tc, call.Input)
-	a.log.Info("tool", "name", call.Name, "input", string(call.Input), "took", time.Since(start).Round(time.Millisecond), "err", err)
+	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" {
+		// Memory content is personal: never put a fact or search query in logs.
+		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "err", err)
+	} else {
+		a.log.Info("tool", "name", call.Name, "input", string(call.Input), "took", time.Since(start).Round(time.Millisecond), "err", err)
+	}
 	if err != nil {
 		res.Content, res.IsError = "error: "+err.Error(), true
 		return res

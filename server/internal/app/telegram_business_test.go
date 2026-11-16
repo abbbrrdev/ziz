@@ -16,6 +16,7 @@ import (
 	"github.com/rauan/ziz/internal/business"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/memory"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/telegram"
@@ -96,6 +97,21 @@ func TestTelegramBusinessIncomingDraftConfirmedSend(t *testing.T) {
 	}
 	if history := m.a.store.User("tg:42", 0).History; len(history) != 0 {
 		t.Fatalf("business chat leaked into normal history: %#v", history)
+	}
+}
+
+func TestTelegramBusinessNeverReachesLongTermMemory(t *testing.T) {
+	m, _, cleanup := newTelegramBusinessTest(t, "live", "", true)
+	defer cleanup()
+	long, err := memory.Open(m.a.cfg.DataDir, telegramBusinessTestKey, 365, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.a.agent.SetMemory(long)
+	m.incoming(context.Background(), telegram.Message{BusinessConnectionID: "connection-1", ChatID: 77, MessageID: 9, UserID: 77, FirstName: "Аня", Text: "секрет Business клиента", Date: time.Now()})
+	stopBusinessTimer(m, 42)
+	if got, err := long.Search(context.Background(), "tg:42", "секрет Business", time.Time{}, 5); err != nil || len(got) != 0 {
+		t.Fatalf("business content entered long-term memory: %#v, %v", got, err)
 	}
 }
 

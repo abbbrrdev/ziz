@@ -113,7 +113,7 @@ func (a *Agent) tools() []tool {
 				if gov.HasSensitive(p.Fact) || strings.Contains(p.Fact, "[скрыто]") {
 					return nil, errors.New("ИИН и номера документов нельзя сохранять в памяти")
 				}
-				return "saved", a.store.Remember(tc.handle, strings.TrimSpace(p.Fact))
+				return "saved", a.rememberFact(tc.handle, strings.TrimSpace(p.Fact), tc.userText, tc.now)
 			},
 		},
 		{
@@ -127,7 +127,7 @@ func (a *Agent) tools() []tool {
 				if err := json.Unmarshal(in, &p); err != nil {
 					return nil, err
 				}
-				ok, err := a.store.Forget(tc.handle, p.Fact)
+				ok, err := a.forgetFact(tc.handle, p.Fact)
 				return map[string]bool{"removed": ok}, err
 			},
 		},

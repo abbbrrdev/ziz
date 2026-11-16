@@ -82,6 +82,8 @@ func Main(plugins ...Channel) {
 		err = chat(ctx)
 	case "doctor":
 		err = doctor(ctx, plugins)
+	case "memory-bench":
+		err = memoryBench(ctx)
 	case "send":
 		if len(os.Args) < 4 {
 			err = errors.New("usage: ziz send <+7…|email|tg:id|wa:jid> <text>")
@@ -204,6 +206,13 @@ func setup() (*app, error) {
 	}
 	mcpServers := connectMCPServers(cfg.MCPServers, log)
 	ag := agent.New(newLLM(cfg), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	if cfg.Memory {
+		memoryStore, err := openMemory(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("memory: %w", err)
+		}
+		ag.SetMemory(memoryStore)
+	}
 	if cfg.TwoGISKey != "" {
 		ag.SetPlaces(twogis.New(cfg.TwoGISKey))
 	} else {

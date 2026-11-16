@@ -126,6 +126,15 @@ type Config struct {
 
 	SecretKey []byte // ZIZ_SECRET_KEY, 32 bytes base64: encrypts OAuth tokens and the like at rest
 
+	// Memory enables an encrypted long-term personal RAG index. It is kept
+	// separate from state.json so turning it off preserves the old history.
+	Memory              bool   // ZIZ_MEMORY=on
+	MemoryRetentionDays int    // ZIZ_MEMORY_RETENTION_DAYS, default 365
+	MemoryEmbeddings    string // ZIZ_MEMORY_EMBEDDINGS: ollama | openai
+	MemoryOpenAIModel   string // ZIZ_MEMORY_OPENAI_MODEL
+	MemoryOllamaURL     string // ZIZ_MEMORY_OLLAMA_URL
+	MemoryOllamaModel   string // ZIZ_MEMORY_OLLAMA_MODEL
+
 	// Gmail (and later Calendar) on a person's behalf. See docs/tasks/01-mail.md.
 	GoogleClientID     string        // ZIZ_GOOGLE_CLIENT_ID
 	GoogleClientSecret string        // ZIZ_GOOGLE_CLIENT_SECRET
@@ -711,6 +720,27 @@ func Load(envFile string) (*Config, error) {
 			return nil, errors.New("ZIZ_TG_BUSINESS_TEST_TO должен содержать числовой chat_id")
 		}
 	}
+	// Long-term memory is separate from the short state.json history and is
+	// deliberately opt-in: it contains personal conversation content.
+	switch strings.ToLower(get("ZIZ_MEMORY", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Memory = true
+	default:
+		return nil, errors.New("ZIZ_MEMORY must be on or off")
+	}
+	if c.MemoryRetentionDays, err = strconv.Atoi(get("ZIZ_MEMORY_RETENTION_DAYS", "365")); err != nil || c.MemoryRetentionDays < 1 {
+		return nil, errors.New("ZIZ_MEMORY_RETENTION_DAYS must be a positive integer")
+	}
+	c.MemoryEmbeddings = strings.ToLower(get("ZIZ_MEMORY_EMBEDDINGS", "ollama"))
+	switch c.MemoryEmbeddings {
+	case "ollama", "openai":
+	default:
+		return nil, errors.New("ZIZ_MEMORY_EMBEDDINGS must be ollama or openai")
+	}
+	c.MemoryOpenAIModel = get("ZIZ_MEMORY_OPENAI_MODEL", "text-embedding-3-small")
+	c.MemoryOllamaURL = strings.TrimRight(get("ZIZ_MEMORY_OLLAMA_URL", "http://127.0.0.1:11434"), "/")
+	c.MemoryOllamaModel = get("ZIZ_MEMORY_OLLAMA_MODEL", "bge-m3")
 
 	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {
 		entry = strings.TrimSpace(entry)
@@ -751,6 +781,12 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.GroupCatchup && len(c.SecretKey) == 0 {
 		return nil, errors.New("ZIZ_GROUP_CATCHUP=on требует ZIZ_SECRET_KEY для шифрования истории")
+	}
+	if c.Memory && len(c.SecretKey) == 0 {
+		return nil, errors.New("ZIZ_MEMORY=on требует ZIZ_SECRET_KEY для шифрования личной памяти")
+	}
+	if c.Memory && c.MemoryEmbeddings == "openai" && c.OpenAIKey == "" {
+		return nil, errors.New("ZIZ_MEMORY_EMBEDDINGS=openai требует OPENAI_API_KEY")
 	}
 
 	if c.GoogleClientID, err = resolveSecret(os.Getenv("ZIZ_GOOGLE_CLIENT_ID")); err != nil {

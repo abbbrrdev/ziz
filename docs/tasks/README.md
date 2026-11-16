@@ -12,7 +12,7 @@
 | 32 | 32-telegram-business.md | Telegram Business: черновики ответов | Telegram Premium для владельца |
 | 36 | 36-voice-replies.md | Голосовые ответы в личных чатах | — |
 
-Выполнено и удалено: 06, 17–19, 22–28, 30 (живые проверки — в `todo/task-NN.md`).
+Выполнено и удалено: 06, 17–19, 22–30 (живые проверки — в `todo/task-NN.md`).
 Выполнено, файл оставлен: 31 — `31-doc-generate.md` (дублирует план в `30b-doc-generate.md`),
 живая проверка — `todo/task-31.md`; 33 — `33-group-catchup.md`, живая проверка —
 `todo/task-33.md`; 34 — `34-deep-research.md`, архитектура — `docs/architecture/research.md`,

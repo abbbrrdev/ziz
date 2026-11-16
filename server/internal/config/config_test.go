@@ -260,6 +260,26 @@ func TestLoadGroupCatchupRequiresEncryptedRetention(t *testing.T) {
 	}
 }
 
+func TestLoadMemorySettingsRequireEncryption(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_MEMORY", "on")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("memory without ZIZ_SECRET_KEY was accepted")
+	}
+	t.Setenv("ZIZ_SECRET_KEY", base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")))
+	t.Setenv("ZIZ_MEMORY_RETENTION_DAYS", "31")
+	t.Setenv("ZIZ_MEMORY_EMBEDDINGS", "ollama")
+	t.Setenv("ZIZ_MEMORY_OLLAMA_MODEL", "nomic-embed-text")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Memory || c.MemoryRetentionDays != 31 || c.MemoryEmbeddings != "ollama" || c.MemoryOllamaModel != "nomic-embed-text" {
+		t.Fatalf("memory config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_MEMORY_RETENTION_DAYS", "0")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("zero memory retention was accepted")
+	}
+}
+
 func TestLoadButtonsSetting(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_BUTTONS", "on")
