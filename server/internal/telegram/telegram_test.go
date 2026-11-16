@@ -508,6 +508,30 @@ func TestSendCardBuildsInlineKeyboard(t *testing.T) {
 	}
 }
 
+func TestClearMessageButtonsEditsInlineKeyboard(t *testing.T) {
+	var method string
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+
+	if err := c.ClearMessageButtons(context.Background(), 42, 9); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(method, "/editMessageReplyMarkup") || sent["chat_id"] != 42.0 || sent["message_id"] != 9.0 {
+		t.Fatalf("request = %s %#v", method, sent)
+	}
+	markup, ok := sent["reply_markup"].(map[string]any)
+	if !ok || markup["inline_keyboard"] == nil {
+		t.Fatalf("reply_markup = %#v", sent["reply_markup"])
+	}
+}
+
 func TestAnswerCallbackAlertSetsShowAlert(t *testing.T) {
 	var sent map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

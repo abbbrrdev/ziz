@@ -58,6 +58,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `render.md` — `internal/render`: Markdown модели → HTML
 - `action.md` — `internal/action`: id для кнопки/опроса/нумерованного ответа
 - `rich.md` — `internal/rich`: канало-нейтральная карточка `Options{Title, Items, Note}`
+- `rich.md` — `internal/rich`: карточки выбора и короткие кнопки `ask_choice` (`ZIZ_BUTTONS=on`)
 - `widget.md` — `internal/widget`: 4 HTML-шаблона Telegram-виджета
 - `task.md` — `internal/task`: долгие дела (Task, Advance, NextCheck/Deadline)
 - `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)

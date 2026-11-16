@@ -15,7 +15,8 @@
 Выполнено, файл оставлен: 31 — `31-doc-generate.md` (дублирует план в `30b-doc-generate.md`),
 живая проверка — `todo/task-31.md`; 33 — `33-group-catchup.md`, живая проверка —
 `todo/task-33.md`; 34 — `34-deep-research.md`, архитектура — `docs/architecture/research.md`,
-живая проверка — `todo/task-34.md`.
+живая проверка — `todo/task-34.md`; 35 — `35-telegram-buttons.md`, живая проверка —
+`todo/task-35.md`.
 
 ## Общие правила
 

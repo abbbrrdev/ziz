@@ -47,6 +47,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.handleTelegramOption(ctx, d, r, m, id)
 				continue
 			}
+			if id, ok := strings.CutPrefix(m.CallbackData, "btn:"); ok {
+				a.handleTelegramOption(ctx, d, r, m, id)
+				continue
+			}
 			if m.WidgetQueryID != "" {
 				a.handleTelegramWidgetQuery(ctx, d, r, m)
 				continue

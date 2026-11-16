@@ -55,6 +55,27 @@ func (rm *richManager) SendBriefingNow(ctx context.Context, handle string) error
 }
 
 func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options) error {
+	return rm.showOptions(ctx, handle, msg, options, "")
+}
+
+// AskChoice renders compact server-owned buttons for a quick answer. It uses
+// the same persisted action batches as show_options; only Telegram's layout
+// differs, while WhatsApp and iMessage retain their safe numbered fallback.
+func (rm *richManager) AskChoice(ctx context.Context, handle string, msg *group.Message, choices rich.Choices) error {
+	items := make([]rich.Option, len(choices.Buttons))
+	for i, button := range choices.Buttons {
+		items[i] = rich.Option{Title: button.Label, Choice: button.Value}
+	}
+	kind := "button"
+	if choices.Confirmation {
+		kind = "button_confirm"
+	}
+	return rm.showOptions(ctx, handle, msg, rich.Options{Title: choices.Title, Items: items}, kind)
+}
+
+// showOptions creates the opaque action batch shared by detailed cards and
+// compact buttons. forcedKind is empty for the original show_options flow.
+func (rm *richManager) showOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options, forcedKind string) error {
 	owner, groupID, author := handle, "", ""
 	if msg != nil {
 		groupID, author = handle, msg.Author.ID
@@ -71,6 +92,9 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 	if yes, no, ok := confirmShape(options.Items); ok {
 		options.Items[yes].Choice, options.Items[no].Choice = "да", "нет"
 		kind = "confirm"
+	}
+	if forcedKind != "" {
+		kind = forcedKind
 	}
 
 	for i, it := range options.Items {
@@ -103,10 +127,16 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 
 	switch {
 	case strings.HasPrefix(handle, "tg:") || strings.HasPrefix(handle, "tgg:"):
+		if strings.HasPrefix(kind, "button") && !rm.a.cfg.Buttons {
+			return rm.r.Send(ctx, handle, numberedOptions(options))
+		}
 		return rm.showTelegram(ctx, handle, options, batch, acts, imageURL)
 	case strings.HasPrefix(handle, "wag:"):
 		return rm.showWhatsAppGroup(ctx, *msg, options)
 	case strings.HasPrefix(handle, "wa:"):
+		if strings.HasPrefix(kind, "button") && (!rm.a.cfg.Buttons || len(options.Items) == 1) {
+			return rm.r.Send(ctx, handle, numberedOptions(options))
+		}
 		return rm.showWhatsAppPersonal(ctx, handle, options, batch, labels)
 	default:
 		// iMessage (and any other handle this router doesn't special-case)
@@ -114,6 +144,10 @@ func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *grou
 		// the person sees, hint included, so there is nothing else to send.
 		return rm.r.Send(ctx, handle, options.PlainList())
 	}
+}
+
+func numberedOptions(options rich.Options) string {
+	return options.Text() + "\n\nОтветь цифрой."
 }
 
 func telegramChatIDFromHandle(handle string) (int64, error) {
@@ -136,7 +170,8 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 	// A photo card has no equivalent inside a widget (no network, only
 	// data:/inline SVG images) — the existing SendCardPhoto below already
 	// handles it well, so only try the widget when there's no image.
-	if rm.a.cfg.TGWidgets && !options.Ephemeral && imageURL == "" && strings.HasPrefix(handle, "tg:") {
+	compact := strings.HasPrefix(batch.Kind, "button")
+	if rm.a.cfg.TGWidgets && !compact && !options.Ephemeral && imageURL == "" && strings.HasPrefix(handle, "tg:") {
 		werr := rm.showTelegramWidget(ctx, chatID, batch, options, acts)
 		if werr == nil {
 			return nil
@@ -144,6 +179,15 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		rm.a.log.Warn("widget: falling back to button card", "err", werr)
 	}
 	rows := make([][]telegram.InlineButton, 0, len(options.Items))
+	if compact {
+		for i, it := range options.Items {
+			if len(rows) == 0 || len(rows[len(rows)-1]) == 3 {
+				rows = append(rows, nil)
+			}
+			rows[len(rows)-1] = append(rows[len(rows)-1], telegram.InlineButton{Text: it.Title, Data: "btn:" + acts[i].ID})
+		}
+		return rm.r.tg.SendCard(ctx, chatID, options.Title, rows)
+	}
 	for i, it := range options.Items {
 		row := []telegram.InlineButton{{Text: fmt.Sprintf("Выбрать %d", i+1), Data: "opt:" + acts[i].ID}}
 		if it.URL != "" {
@@ -303,6 +347,11 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 		_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Не получилось")
 		return
 	}
+	if m.MessageID != 0 {
+		if err := r.tg.ClearMessageButtons(ctx, m.ChatID, m.MessageID); err != nil {
+			a.log.Warn("telegram: clear chosen buttons", "err", err)
+		}
+	}
 	_ = r.tg.AnswerCallback(ctx, m.CallbackID, "")
 	text := a.resolvedMessage(act)
 	if groupID == "" {
@@ -351,12 +400,15 @@ func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r ro
 // fed back as-is: its payload already reads like a normal chosen answer.
 func (a *app) resolvedMessage(act action.Action) string {
 	b, ok := a.actions.Batch(act.BatchID)
-	if !ok || b.Kind != "confirm" {
+	if !ok || (b.Kind != "confirm" && b.Kind != "button_confirm") {
 		return act.Payload
 	}
-	display := "Да"
-	if act.Payload != "да" {
-		display = "Нет"
+	display := act.Payload
+	for i, id := range b.Actions {
+		if id == act.ID && i < len(b.Labels) {
+			display = b.Labels[i]
+			break
+		}
 	}
 	return fmt.Sprintf("[Нажал «%s» в карточке «%s»] %s", display, b.Title, act.Payload)
 }

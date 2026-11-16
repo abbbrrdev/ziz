@@ -30,3 +30,14 @@
   SVG, а карточка с фото уже умеет показать картинку по URL. 2 варианта с choice «да»/«нет» —
   отдельный шаблон confirm, не options. Тап редактирует то же сообщение (`editMessageWidgetData`)
   через `app.updateWidgetAfterTap`, а не просто отвечает на запрос.
+- Короткие вопросы — `Choices{Title, Buttons, Confirmation}` в `internal/rich`, инструмент
+  `ask_choice` в `internal/agent/buttons.go`: 1–6 кнопок, подпись до 24 символов, максимум
+  три кнопки в строке. Модель задаёт только label/value; callback id генерирует сервер и
+  хранит как обычный `action.Batch`. Подтверждение `confirmation=true` сохраняет произвольный
+  payload, но помечает batch как `button_confirm`, чтобы callback вошёл в агента как
+  `[Нажал «Отправить» в карточке «…»] да` и остался явным согласием.
+- `ZIZ_BUTTONS=on` включает короткие callback-кнопки в Telegram и private WhatsApp; без
+  флага используется нумерованный список. WhatsApp Business/связанный аккаунт не использует
+  интерактивные кнопки: безопасный fallback — текст с цифрами. iMessage всегда получает
+  текстовый список. Callback-запросы идут через общий обработчик `app/telegram.go` после
+  выделенного обработчика Business; Business callbacks `biz:` не меняли свой формат.

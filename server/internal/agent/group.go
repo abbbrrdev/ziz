@@ -20,7 +20,7 @@ func groupToolAllowed(name string) bool {
 		return true
 	}
 	switch name {
-	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "remember_birthday", "gift_ideas", "group_catchup":
+	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "ask_choice", "remember_birthday", "gift_ideas", "group_catchup":
 		return true
 	default:
 		return false

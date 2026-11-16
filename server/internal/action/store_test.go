@@ -143,3 +143,20 @@ func TestSignatureIsOrderSensitiveAndStable(t *testing.T) {
 		t.Fatal("same input must give the same signature")
 	}
 }
+
+func TestSingleButtonBatchIsOneShot(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, actions, err := s.CreateBatch("tg:1", "", "", "", "button", "Скачать файл", []string{"Скачать"}, []string{"скачать файл"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Resolve(actions[0].ID, "tg:1", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Resolve(actions[0].ID, "tg:1", "", ""); !errors.Is(err, ErrExpired) {
+		t.Fatalf("second tap = %v, want ErrExpired", err)
+	}
+}

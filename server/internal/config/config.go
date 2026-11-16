@@ -157,6 +157,9 @@ type Config struct {
 	// task-13 button card, but only in a private Telegram chat — widgets are
 	// production-ready there only (core.telegram.org/bots/widgets).
 	TGWidgets bool // ZIZ_TG_WIDGETS=on
+	// Buttons enables compact callback buttons from ask_choice. Detailed
+	// show_options cards keep their existing channel-specific behaviour.
+	Buttons bool // ZIZ_BUTTONS=on
 	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
 	// default: another person's direct messages are sensitive even though the
 	// Bot API grants the bot access to them.
@@ -662,6 +665,13 @@ func Load(envFile string) (*Config, error) {
 		c.TGWidgets = true
 	default:
 		return nil, errors.New("ZIZ_TG_WIDGETS must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_BUTTONS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Buttons = true
+	default:
+		return nil, errors.New("ZIZ_BUTTONS must be on or off")
 	}
 	switch strings.ToLower(get("ZIZ_TG_BUSINESS", "off")) {
 	case "", "off", "false", "0":

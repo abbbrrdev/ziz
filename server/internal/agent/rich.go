@@ -15,9 +15,18 @@ import (
 // persisted action ids; the agent only chooses what a person should see.
 type RichActions interface {
 	ShowOptions(context.Context, string, *group.Message, rich.Options) error
+	AskChoice(context.Context, string, *group.Message, rich.Choices) error
 }
 
-func (a *Agent) SetRichActions(actions RichActions) { a.rich = actions }
+func (a *Agent) SetRichActions(actions RichActions) {
+	a.rich = actions
+	if _, exists := a.toolIndex["ask_choice"]; !exists {
+		for _, t := range buttonTools() {
+			a.toolIndex[t.def.Name] = t
+			a.toolDefs = append(a.toolDefs, t.def)
+		}
+	}
+}
 
 // BriefingSender delivers the morning briefing right now (send_briefing_now),
 // picking text or a richer form depending on the channel — see
@@ -33,7 +42,7 @@ func richTools() []tool {
 	return []tool{{
 		def: claude.Tool{
 			Name: "show_options",
-			Description: "ОБЯЗАТЕЛЬНО вызывать, когда предлагаешь человеку выбрать из 2–8 вариантов: сеансы, кинотеатры, места, рестораны, барберы, время, подтверждение да/нет. " +
+			Description: "ОБЯЗАТЕЛЬНО вызывать, когда предлагаешь человеку выбрать из 2–8 развёрнутых вариантов: сеансы, кинотеатры, места, рестораны, барберы. Для короткого вопроса, быстрых действий или подтверждения используй ask_choice. " +
 				"Показывает красивую карточку с кнопками/опросом вместо текстового списка — никогда не перечисляй варианты текстом и не спрашивай «какой удобнее?», если можно вызвать этот инструмент. " +
 				"choice — точная фраза, которую ты должен получить после выбора; url — ссылка «Билеты», если она есть; image_url — необязательная публичная HTTPS-картинка одного варианта; " +
 				"map_url — если у find_places для места не было адреса с улицей, оно вернёт готовую короткую ссылку на карту в этом поле места — передай её сюда как есть, НЕ печатай и не придумывай координаты сам.",

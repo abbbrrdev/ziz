@@ -14,3 +14,10 @@
   `business_message`, `edited_business_message`, `deleted_business_messages`;
   они маршрутизируются отдельно в `app/telegram_business.go`, не в обычный
   dispatcher. `SendBusinessMessage` всегда передаёт `business_connection_id`.
+- Короткие варианты `ask_choice` (задача 35) используют тот же `action.Store`, что
+  `show_options`, с отдельным callback-префиксом `btn:`. Общий маршрутизатор обрабатывает
+  `biz:` раньше `btn:`/`opt:`, поэтому Business «Отправить/Изменить/Пропустить» идёт
+  прежним путём. Успешный callback резолвит сохранённый value в обычное входящее сообщение
+  агента и очищает клавиатуру методом `editMessageReplyMarkup`; callback содержит только
+  короткий случайный id. Однокнопочные действия доступны только для `button*` batch и
+  разрешаются один раз. Развёрнутые карточки `show_options` остаются прежними.

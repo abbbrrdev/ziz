@@ -126,13 +126,13 @@ func Open(dir string) (*Store, error) {
 }
 
 // CreateBatch creates a selection action for every payload. Labels are the
-// short visible poll labels and must have the same order as payloads.
+// short visible poll/button labels and must have the same order as payloads.
 // signature is the dedup key from Signature (pass "" to opt out — never
 // treated as a duplicate of anything); kind is "options" or "confirm" and
 // title is the card's title, both kept for resolvedMessage-style callers.
 func (s *Store) CreateBatch(owner, group, author, signature, kind, title string, labels, payloads []string) (Batch, []Action, error) {
-	if strings.TrimSpace(owner) == "" || len(payloads) < 2 || len(payloads) != len(labels) {
-		return Batch{}, nil, errors.New("action batch needs owner and matching 2+ labels/payloads")
+	if strings.TrimSpace(owner) == "" || len(payloads) < 1 || len(payloads) != len(labels) {
+		return Batch{}, nil, errors.New("action batch needs owner and matching labels/payloads")
 	}
 	now := s.now()
 	expires := now.Add(defaultTTL)
@@ -254,6 +254,9 @@ func (s *Store) Resolve(id, owner, group, author string) (Action, error) {
 	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
 		return Action{}, ErrForbidden
 	}
+	if b, ok := s.disk.Batches[a.BatchID]; ok && strings.HasPrefix(b.Kind, "button") && !b.AnsweredAt.IsZero() {
+		return Action{}, ErrExpired
+	}
 	s.markAnsweredLocked(a.BatchID, now)
 	return a, nil
 }
@@ -316,7 +319,7 @@ func (s *Store) ResolveNumber(owner, group, author, value string) (Action, error
 	now := s.now()
 	var newest Batch
 	for _, b := range s.disk.Batches {
-		if b.Owner == owner && b.Group == group && (b.Author == "" || b.Author == author) && now.Before(b.Expires) && len(b.Actions) > index && (newest.Expires.IsZero() || b.Expires.After(newest.Expires)) {
+		if b.Owner == owner && b.Group == group && (b.Author == "" || b.Author == author) && now.Before(b.Expires) && len(b.Actions) > index && (!strings.HasPrefix(b.Kind, "button") || b.AnsweredAt.IsZero()) && (newest.Expires.IsZero() || b.Expires.After(newest.Expires)) {
 			newest = b
 		}
 	}
@@ -381,6 +384,9 @@ func (s *Store) resolveLocked(id, owner, group, author string, now time.Time) (A
 	}
 	if a.Owner != owner || a.Group != group || (a.Author != "" && a.Author != author) {
 		return Action{}, ErrForbidden
+	}
+	if b, ok := s.disk.Batches[a.BatchID]; ok && strings.HasPrefix(b.Kind, "button") && !b.AnsweredAt.IsZero() {
+		return Action{}, ErrExpired
 	}
 	s.markAnsweredLocked(a.BatchID, now)
 	return a, nil

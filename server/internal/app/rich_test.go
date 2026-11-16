@@ -357,6 +357,100 @@ func TestShowOptionsDefaultChannelSendsPlainListWithHint(t *testing.T) {
 	}
 }
 
+func TestAskChoiceTelegramTapRemovesButtonsAndFeedsAgent(t *testing.T) {
+	var keyboard, cleared map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = jsonDecode(r, &body)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sendMessage") && body["reply_markup"] != nil:
+			keyboard = body
+		case strings.HasSuffix(r.URL.Path, "/editMessageReplyMarkup"):
+			cleared = body
+		}
+		w.Write([]byte(`{"ok":true,"result":{}}`))
+	}))
+	defer srv.Close()
+	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = srv.URL
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := st2(t)
+	loc, _ := time.LoadLocation("Asia/Almaty")
+	llm := &stubLLM{text: "ок"}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
+	a := &app{cfg: &config.Config{Buttons: true, AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions}
+	r := router{tg: tg}
+	rm := newRichManager(a, r, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+
+	choices := rich.Choices{Title: "Когда?", Buttons: []rich.Choice{
+		{Label: "Сегодня", Value: "сегодня"}, {Label: "Завтра", Value: "завтра"},
+		{Label: "В пятницу", Value: "в пятницу"}, {Label: "Другая дата", Value: "выбрать дату"},
+	}}
+	if err := rm.AskChoice(ctx, "tg:42", nil, choices); err != nil {
+		t.Fatal(err)
+	}
+	markup, ok := keyboard["reply_markup"].(map[string]any)
+	if !ok {
+		t.Fatalf("button keyboard = %#v", keyboard)
+	}
+	rows := markup["inline_keyboard"].([]any)
+	if len(rows) != 2 || len(rows[0].([]any)) != 3 || len(rows[1].([]any)) != 1 {
+		t.Fatalf("button rows = %#v, want 3 + 1", rows)
+	}
+	data := rows[0].([]any)[1].(map[string]any)["callback_data"].(string)
+	if !strings.HasPrefix(data, "btn:") {
+		t.Fatalf("callback data = %q", data)
+	}
+	a.handleTelegramOption(ctx, d, r, telegram.Message{ChatID: 42, MessageID: 77, CallbackID: "cb", CallbackData: data}, strings.TrimPrefix(data, "btn:"))
+	deadline := time.Now().Add(3 * time.Second)
+	for len(llm.reqs) == 0 && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if prompt := llm.lastPrompt(); prompt != "завтра" {
+		t.Fatalf("agent prompt = %q", prompt)
+	}
+	if cleared == nil || cleared["chat_id"] != 42.0 || cleared["message_id"] != 77.0 {
+		t.Fatalf("clear markup = %#v", cleared)
+	}
+	if _, err := actions.Resolve(strings.TrimPrefix(data, "btn:"), "tg:42", "", ""); !errors.Is(err, action.ErrExpired) {
+		t.Fatalf("selected button remains active: %v", err)
+	}
+}
+
+func TestAskChoiceFallsBackToNumberedTextOutsideTelegram(t *testing.T) {
+	choices := rich.Choices{Title: "Когда?", Buttons: []rich.Choice{{Label: "Сегодня", Value: "сегодня"}, {Label: "Завтра", Value: "завтра"}}}
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wa := &fakePollChannel{}
+	a := &app{cfg: &config.Config{}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), actions: actions}
+	rm := newRichManager(a, router{plugins: []Channel{wa}}, nil)
+	if err := rm.AskChoice(context.Background(), "wa:1", nil, choices); err != nil {
+		t.Fatal(err)
+	}
+	if len(wa.sent) != 1 || !strings.Contains(wa.sent[0], "Ответь цифрой.") || len(wa.polls) != 0 {
+		t.Fatalf("whatsapp fallback = sent:%v polls:%v", wa.sent, wa.polls)
+	}
+
+	im := &fakeIMessage{}
+	rm = newRichManager(a, router{im: im}, nil)
+	if err := rm.AskChoice(context.Background(), "+77011234567", nil, choices); err != nil {
+		t.Fatal(err)
+	}
+	if len(im.sent) != 1 || !strings.Contains(im.sent[0], "1. Сегодня") || !strings.Contains(im.sent[0], "Напиши номер") {
+		t.Fatalf("imessage fallback = %v", im.sent)
+	}
+}
+
 // TestIncomingResolvesNumberedOptionReply checks that a clean "2" reply to a
 // show_options card feeds the agent the chosen option's exact phrase, not
 // the digit — this is what lets a "да"/"нет" choice satisfy explicitYes.

@@ -174,6 +174,15 @@ func (c *Client) SendCard(ctx context.Context, chatID int64, markdown string, ro
 	return c.sendText(ctx, chatID, markdown, 0, inlineKeyboard(rows))
 }
 
+// ClearMessageButtons removes an inline keyboard after its one-shot action
+// was selected. The visible text stays as an audit trail for the person.
+func (c *Client) ClearMessageButtons(ctx context.Context, chatID, messageID int64) error {
+	return c.call(ctx, "editMessageReplyMarkup", map[string]any{
+		"chat_id": chatID, "message_id": messageID,
+		"reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{}},
+	}, nil)
+}
+
 // SendCardPhoto delivers a card whose one item has a public image: a photo
 // (fetched by Telegram itself from the URL) with a Markdown caption and the
 // same keyboard as SendCard. The caption is capped at Telegram's 1024-byte limit.

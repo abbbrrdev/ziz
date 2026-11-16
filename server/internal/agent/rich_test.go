@@ -11,14 +11,20 @@ import (
 )
 
 type fakeRichActions struct {
-	err  error
-	last rich.Options
-	n    int
+	err    error
+	last   rich.Options
+	choice rich.Choices
+	n      int
 }
 
 func (f *fakeRichActions) ShowOptions(_ context.Context, _ string, _ *group.Message, options rich.Options) error {
 	f.n++
 	f.last = options
+	return f.err
+}
+func (f *fakeRichActions) AskChoice(_ context.Context, _ string, _ *group.Message, choices rich.Choices) error {
+	f.n++
+	f.choice = choices
 	return f.err
 }
 
@@ -70,5 +76,22 @@ func TestRunShowOptionsOtherErrorStillSurfaces(t *testing.T) {
 	in := json.RawMessage(`{"title":"Кино","items":[{"title":"Дюна"},{"title":"Аватар"}]}`)
 	if _, err := a.toolIndex["show_options"].run(context.Background(), a, toolCtx{handle: "u1"}, in); err == nil {
 		t.Fatal("a real error must still surface")
+	}
+}
+
+func TestRunAskChoiceKeepsCallbackDataServerSide(t *testing.T) {
+	a, _ := newTestAgent(t, nil)
+	fake := &fakeRichActions{}
+	a.SetRichActions(fake)
+
+	out, err := a.toolIndex["ask_choice"].run(context.Background(), a, toolCtx{handle: "u1"}, json.RawMessage(`{"title":"Когда?","buttons":[{"label":"Сегодня","value":"сегодня"},{"label":"Завтра","value":"завтра"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.n != 1 || fake.choice.Buttons[1].Value != "завтра" {
+		t.Fatalf("choice = %#v", fake.choice)
+	}
+	if result := out.(map[string]any); result["shown"] != true {
+		t.Fatalf("result = %#v", result)
 	}
 }

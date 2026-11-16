@@ -217,6 +217,19 @@ func TestLoadGroupCatchupRequiresEncryptedRetention(t *testing.T) {
 	}
 }
 
+func TestLoadButtonsSetting(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_BUTTONS", "on")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Buttons {
+		t.Fatalf("buttons config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_BUTTONS", "sometimes")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("invalid buttons setting accepted")
+	}
+}
+
 func TestLoadRFQSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_RFQ", "on")
