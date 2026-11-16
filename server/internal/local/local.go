@@ -92,7 +92,7 @@ type response struct {
 func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Response, error) {
 	body := request{
 		Model:       c.Model,
-		Messages:    toMessages(req, c.NoThink),
+		Messages:    toMessages(req, c.NoThink && supportsNoThink(c.Model)),
 		MaxTokens:   max(req.MaxTokens*2, 2048), // reasoning models also spend tokens thinking
 		Temperature: c.Temperature,
 	}
@@ -131,6 +131,14 @@ func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Respon
 		return nil, fmt.Errorf("local: empty response")
 	}
 	return fromMessage(r.Choices[0].Message, r.Usage.PromptTokens, r.Usage.CompletionTokens), nil
+}
+
+// supportsNoThink applies the /no_think prompt switch only to Qwen3 thinking
+// checkpoints. Instruct checkpoints are trained without that mode; adding the
+// switch there is unnecessary and may be interpreted as prompt text.
+func supportsNoThink(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(name, "qwen3") && !strings.Contains(name, "instruct")
 }
 
 // toMessages flattens Claude-style blocks into chat messages: tool_use blocks

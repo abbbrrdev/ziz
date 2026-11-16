@@ -106,7 +106,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `voice-messages.md` — Голосовые сообщения
 - `mcp-servers.md` — MCP-серверы (дополнительные инструменты агента)
 - `connectors-oauth.md` — Личные MCP-коннекторы и OAuth
-- `model-cascade.md` — Каскад моделей (локальная → облачная)
+- `model-cascade.md` — каскад моделей (локальная → облачная; `/no_think` только для Qwen3 thinking, не Instruct)
 - `whatsapp-bookings.md` — Брони через WhatsApp (рестораны, барберы, салоны…)
 
 ## Хэндлы (id собеседника)

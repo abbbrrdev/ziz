@@ -59,7 +59,7 @@ type Config struct {
 	LocalURL      string        // ZIZ_LOCAL_URL, e.g. http://127.0.0.1:11434/v1; empty = cloud only
 	LocalModel    string        // ZIZ_LOCAL_MODEL, e.g. qwen3:8b
 	LocalKey      string        // ZIZ_LOCAL_KEY, optional
-	LocalNoThink  bool          // ZIZ_LOCAL_THINK=off (default for qwen3*): skip the thinking phase
+	LocalNoThink  bool          // ZIZ_LOCAL_THINK=off (default for Qwen3 thinking checkpoints): skip the thinking phase
 	LocalTimeout  time.Duration // ZIZ_LOCAL_TIMEOUT, per local call
 	Router        string        // ZIZ_ROUTER: local-first | cloud | local
 	LocalMaxSteps int           // ZIZ_LOCAL_MAX_STEPS: model calls per message before escalating
@@ -360,7 +360,7 @@ func Load(envFile string) (*Config, error) {
 		c.LocalNoThink = true
 	case "on", "true", "1":
 	default:
-		c.LocalNoThink = strings.HasPrefix(strings.ToLower(c.LocalModel), "qwen3")
+		c.LocalNoThink = defaultLocalNoThink(c.LocalModel)
 	}
 	if c.LocalTimeout, err = time.ParseDuration(get("ZIZ_LOCAL_TIMEOUT", "40s")); err != nil {
 		return nil, fmt.Errorf("ZIZ_LOCAL_TIMEOUT: %w", err)
@@ -858,6 +858,11 @@ func Load(envFile string) (*Config, error) {
 	}
 
 	return c, nil
+}
+
+func defaultLocalNoThink(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(name, "qwen3") && !strings.Contains(name, "instruct")
 }
 
 // Has reports whether a channel is enabled.

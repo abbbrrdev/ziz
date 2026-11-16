@@ -27,6 +27,19 @@ func TestNormalizeHandle(t *testing.T) {
 	}
 }
 
+func TestDefaultLocalNoThink(t *testing.T) {
+	for model, want := range map[string]bool{
+		"qwen3:30b-a3b":                      true,
+		"qwen3:30b-a3b-instruct-2507-q4_K_M": false,
+		"Qwen3:8b-INSTRUCT":                  false,
+		"llama3.1:8b":                        false,
+	} {
+		if got := defaultLocalNoThink(model); got != want {
+			t.Errorf("defaultLocalNoThink(%q) = %t, want %t", model, got, want)
+		}
+	}
+}
+
 func TestLoadIMessageRelaySettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_CHANNEL", "telegram,imessage")

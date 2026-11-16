@@ -58,3 +58,33 @@ func TestChatCompletionsRoundTrip(t *testing.T) {
 		t.Fatalf("tools = %v", tool)
 	}
 }
+
+func TestNoThinkOnlyForThinkingQwen3(t *testing.T) {
+	for model, want := range map[string]bool{
+		"qwen3:30b-a3b":                      true,
+		"qwen3:30b-a3b-thinking-2507-q4_K_M": true,
+		"qwen3:30b-a3b-instruct-2507-q4_K_M": false,
+		"llama3.1:8b":                        false,
+	} {
+		if got := supportsNoThink(model); got != want {
+			t.Errorf("supportsNoThink(%q) = %t, want %t", model, got, want)
+		}
+	}
+
+	var got request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "qwen3:30b-a3b-instruct-2507-q4_K_M")
+	c.NoThink = true // even an explicit setting must not inject /no_think into Instruct.
+	if _, err := c.Create(context.Background(), claude.Request{System: []claude.Block{{Text: "Ты помощник."}}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Content != "Ты помощник." {
+		t.Fatalf("Instruct system message got injected switch: %#v", got.Messages)
+	}
+}
