@@ -38,3 +38,19 @@ func TestRelayHubSendDocumentRejectsEmptyOrOversized(t *testing.T) {
 		t.Fatal("expected an error for a missing filename")
 	}
 }
+
+func TestRelayHubSendAudioEnqueuesAndClearsPayload(t *testing.T) {
+	h := newTestRelay("secret")
+	data := []byte("OggS-fake-opus")
+	if err := h.SendAudio(context.Background(), "+77011234567", "voice.ogg", data); err != nil {
+		t.Fatal(err)
+	}
+	d := h.poll(context.Background(), "")
+	if d == nil || d.AudioName != "voice.ogg" || string(d.Audio) != string(data) {
+		t.Fatalf("delivery=%+v", d)
+	}
+	h.poll(context.Background(), d.ID)
+	if len(h.queue) != 0 {
+		t.Fatalf("queue after ack = %+v", h.queue)
+	}
+}

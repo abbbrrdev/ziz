@@ -58,3 +58,33 @@ func TestSendDocumentAPIErrorPropagates(t *testing.T) {
 		t.Fatal("expected the Telegram API error to propagate")
 	}
 }
+
+func TestSendVoiceUsesTelegramSendVoiceEndpoint(t *testing.T) {
+	data := []byte("OggS-fake-opus")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bottoken/sendVoice" {
+			t.Errorf("path=%s", r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatal(err)
+		}
+		if r.FormValue("chat_id") != "42" {
+			t.Errorf("chat_id=%s", r.FormValue("chat_id"))
+		}
+		f, header, err := r.FormFile("voice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		got, _ := io.ReadAll(f)
+		if header.Filename != "voice.ogg" || string(got) != string(data) {
+			t.Errorf("file=%s data=%q", header.Filename, got)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer srv.Close()
+	c := &Client{Token: "token", BaseURL: srv.URL, HTTP: srv.Client()}
+	if err := c.SendVoice(context.Background(), 42, data); err != nil {
+		t.Fatal(err)
+	}
+}

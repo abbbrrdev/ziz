@@ -65,7 +65,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `group.md` — `internal/group` + `grouphistory`: группы, опросы и opt-in зашифрованные сводки до 48 ч (`ZIZ_GROUP_CATCHUP=on`)
 - `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
 - `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
-- `speech.md` — `internal/speech`: расшифровка голосовых через OpenAI
+- `speech.md` — `internal/speech`: распознавание голосовых и TTS OpenAI (OGG/Opus)
 - `mcp.md` — `internal/mcp`: минимальный клиент Model Context Protocol
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`

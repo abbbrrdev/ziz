@@ -10,6 +10,7 @@
 |---|------|-----|-----------|
 | 11 | 11-billing.md | Тарифы и оплата | ИП и договор с платёжкой |
 | 32 | 32-telegram-business.md | Telegram Business: черновики ответов | Telegram Premium для владельца |
+| 36 | 36-voice-replies.md | Голосовые ответы в личных чатах | — |
 
 Выполнено и удалено: 06, 17–19, 22–28, 30 (живые проверки — в `todo/task-NN.md`).
 Выполнено, файл оставлен: 31 — `31-doc-generate.md` (дублирует план в `30b-doc-generate.md`),
@@ -17,6 +18,7 @@
 `todo/task-33.md`; 34 — `34-deep-research.md`, архитектура — `docs/architecture/research.md`,
 живая проверка — `todo/task-34.md`; 35 — `35-telegram-buttons.md`, живая проверка —
 `todo/task-35.md`.
+Задача 36 — `36-voice-replies.md`, живая проверка — `todo/task-36.md`.
 
 ## Общие правила
 

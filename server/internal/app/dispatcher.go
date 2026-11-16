@@ -48,6 +48,7 @@ type dispatcher struct {
 
 	// offerLocation marks contacts who get the "📍" button after Ziz's next reply.
 	offerLocation sync.Map
+	voiceNext     sync.Map // replies prompted by an incoming voice note default to voice
 }
 
 // dispatch queues a message for its sender's worker. replyTo is the address the
@@ -102,9 +103,26 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 			d.a.log.Error("agent", "from", handle, "err", err)
 			replies = []string{"Секунду, у меня что-то подвисло 🙈 Напиши ещё раз чуть позже"}
 		}
+		voiceNext, _ := d.voiceNext.LoadAndDelete(handle)
+		wantVoice, speed := d.voiceSettings(handle, voiceNext == true)
 		for i, text := range replies {
 			if i > 0 {
 				time.Sleep(700 * time.Millisecond)
+			}
+			if wantVoice && d.a.cfg != nil && d.a.cfg.TTS && d.a.tts != nil {
+				if audioOut, ok := d.out.(interface {
+					SendAudio(context.Context, string, []byte) error
+				}); ok {
+					voiceText := voiceReplyText(text)
+					audio, err := d.a.tts.Synthesize(d.ctx, voiceText, speed)
+					if err != nil {
+						d.a.log.Warn("tts failed", "chars", len([]rune(voiceText)), "error", true)
+					} else if err := audioOut.SendAudio(d.ctx, replyTo, audio); err != nil {
+						d.a.log.Warn("send voice failed", "bytes", len(audio), "error", true)
+					} else {
+						d.a.log.Info("tts sent", "chars", len([]rune(voiceText)), "bytes", len(audio))
+					}
+				}
 			}
 			if err := d.out.Send(d.ctx, replyTo, text); err != nil {
 				d.a.log.Error("send", "to", replyTo, "err", err)
@@ -117,4 +135,33 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 			d.out.OfferLocation(d.ctx, replyTo)
 		}
 	}
+}
+
+func (d *dispatcher) voiceSettings(handle string, incomingVoice bool) (enabled bool, speed float64) {
+	user := d.a.store.User(handle, 0)
+	speed = 1
+	if d.a.cfg != nil && d.a.cfg.TTSSpeed > 0 {
+		speed = d.a.cfg.TTSSpeed
+	}
+	elderMode := false
+	if d.a.elders != nil {
+		if e, ok := d.a.elders.FindByPhone(handle); ok && e.ConsentHelp {
+			elderMode = true
+		}
+	}
+	switch user.VoiceReplies {
+	case "on":
+		enabled = true
+	case "off":
+		enabled = false
+	default:
+		enabled = incomingVoice || elderMode
+	}
+	if elderMode {
+		speed *= 0.8
+		if speed < 0.25 {
+			speed = 0.25
+		}
+	}
+	return enabled, speed
 }

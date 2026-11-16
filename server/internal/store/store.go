@@ -26,10 +26,11 @@ type Turn struct {
 }
 
 type User struct {
-	Handle  string   `json:"handle"`
-	City    int      `json:"city,omitempty"`
-	Facts   []string `json:"facts,omitempty"`
-	History []Turn   `json:"history,omitempty"`
+	Handle       string   `json:"handle"`
+	City         int      `json:"city,omitempty"`
+	Facts        []string `json:"facts,omitempty"`
+	History      []Turn   `json:"history,omitempty"`
+	VoiceReplies string   `json:"voice_replies,omitempty"` // "on" | "off"; empty uses automatic defaults
 
 	// BriefingTime is the local "HH:MM" the morning briefing is sent at;
 	// empty means it's off. BriefingSent is the local date (YYYY-MM-DD) it
@@ -68,6 +69,17 @@ type User struct {
 	// they get a daily cap separate from ordinary calls.
 	HoldDate  string `json:"hold_date,omitempty"`
 	HoldCount int    `json:"hold_count,omitempty"`
+}
+
+// SetVoiceReplies stores the person's explicit outgoing voice preference.
+func (st *Store) SetVoiceReplies(handle, mode string) error {
+	if mode != "on" && mode != "off" {
+		return errors.New("voice replies mode must be on or off")
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.userLocked(handle, 0).VoiceReplies = mode
+	return st.saveLocked()
 }
 
 // ProactiveEnabled reports whether Ziz may message this person first.

@@ -47,6 +47,12 @@ type DocumentChannel interface {
 	SendDocument(ctx context.Context, to, filename string, data []byte) error
 }
 
+// AudioChannel optionally sends an Ogg/Opus voice note.
+type AudioChannel interface {
+	Channel
+	SendAudio(ctx context.Context, to string, data []byte) error
+}
+
 // Host is what Ziz offers to a channel plugin.
 type Host interface {
 	Config() *config.Config

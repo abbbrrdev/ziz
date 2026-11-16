@@ -36,6 +36,7 @@ type iMessageSender interface {
 	SendGroup(context.Context, string, string) error
 	SendPhoto(context.Context, string, []byte, string) error
 	SendDocument(ctx context.Context, to, filename string, data []byte) error
+	SendAudio(ctx context.Context, to, filename string, data []byte) error
 }
 
 func (r router) plugin(to string) Channel {
@@ -97,6 +98,31 @@ func (r router) SendDocument(ctx context.Context, to, filename string, data []by
 		return fmt.Errorf("no channel can deliver a document to %q", to)
 	}
 	return r.im.SendDocument(ctx, to, filename, data)
+}
+
+// SendAudio routes Ogg/Opus voice notes to the selected direct-message channel.
+func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
+	if p := r.plugin(to); p != nil {
+		audio, ok := p.(AudioChannel)
+		if !ok {
+			return fmt.Errorf("%s cannot deliver voice notes", p.Name())
+		}
+		return audio.SendAudio(ctx, to, data)
+	}
+	if id, ok := strings.CutPrefix(to, "tg:"); ok {
+		if r.tg == nil {
+			return errors.New("telegram channel is not enabled")
+		}
+		chatID, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return fmt.Errorf("bad telegram handle %q", to)
+		}
+		return r.tg.SendVoice(ctx, chatID, data)
+	}
+	if r.im == nil {
+		return fmt.Errorf("no channel can deliver audio to %q", to)
+	}
+	return r.im.SendAudio(ctx, to, "voice.ogg", data)
 }
 
 func (r router) Send(ctx context.Context, to, text string) error {

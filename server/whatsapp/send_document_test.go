@@ -74,3 +74,18 @@ func TestDocumentMimeByExt(t *testing.T) {
 		}
 	}
 }
+
+func TestSendWhatsAppAudioUsesPTTMessage(t *testing.T) {
+	data := []byte("OggS-fake-opus")
+	client := &fakeWhatsAppDocumentClient{uploadResult: whatsmeow.UploadResponse{URL: "https://media.example/audio", DirectPath: "/v/a", MediaKey: []byte{1}, FileEncSHA256: []byte{2}, FileSHA256: []byte{3}, FileLength: uint64(len(data))}}
+	to, _ := types.ParseJID("77070000001@s.whatsapp.net")
+	if err := sendWhatsAppAudio(context.Background(), client, to, data); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(client.uploaded, data) || client.uploadType != whatsmeow.MediaAudio || client.sent.AudioMessage == nil {
+		t.Fatalf("upload type=%q sent=%#v", client.uploadType, client.sent)
+	}
+	if !client.sent.AudioMessage.GetPTT() || client.sent.AudioMessage.GetMimetype() != "audio/ogg; codecs=opus" {
+		t.Fatalf("audio message = %#v", client.sent.AudioMessage)
+	}
+}

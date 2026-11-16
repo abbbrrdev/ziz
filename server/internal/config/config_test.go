@@ -79,6 +79,29 @@ func TestLoadChannels(t *testing.T) {
 	}
 }
 
+func TestLoadTTSSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_TTS", "on")
+	t.Setenv("ZIZ_TTS_VOICE", "nova")
+	t.Setenv("ZIZ_TTS_SPEED", "0.8")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.TTS || c.TTSVoice != "nova" || c.TTSSpeed != 0.8 {
+		t.Fatalf("TTS settings = %#v", c)
+	}
+	t.Setenv("ZIZ_TTS", "off")
+	c, err = Load("does-not-exist.env")
+	if err != nil || c.TTS {
+		t.Fatalf("off setting: config=%#v err=%v", c, err)
+	}
+	t.Setenv("ZIZ_TTS_SPEED", "5")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("out-of-range TTS speed accepted")
+	}
+}
+
 func TestLoadBrowserMaxMustBePositive(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_BROWSER_MAX", "0")

@@ -22,10 +22,16 @@ import (
 var ErrUnsupported = errors.New("голосовые сообщения сейчас не поддерживаются")
 
 type Client struct {
-	APIKey  string
-	Model   string
-	BaseURL string
-	HTTP    *http.Client
+	APIKey   string
+	Model    string
+	TTSVoice string
+	BaseURL  string
+	HTTP     *http.Client
+}
+
+// Synthesizer is the replaceable boundary used to create outgoing voice notes.
+type Synthesizer interface {
+	Synthesize(ctx context.Context, text string, speed float64) ([]byte, error)
 }
 
 // New returns nil when apiKey is empty, so callers can hold a *Client that's
@@ -38,9 +44,52 @@ func New(apiKey, model string) *Client {
 		model = "gpt-4o-mini-transcribe"
 	}
 	return &Client{
-		APIKey: apiKey, Model: model, BaseURL: "https://api.openai.com/v1",
+		APIKey: apiKey, Model: model, TTSVoice: "alloy", BaseURL: "https://api.openai.com/v1",
 		HTTP: &http.Client{Timeout: 60 * time.Second},
 	}
+}
+
+// Synthesize returns Ogg/Opus bytes directly, which Telegram and WhatsApp
+// accept as a voice message without a runtime audio-conversion dependency.
+func (c *Client) Synthesize(ctx context.Context, text string, speed float64) ([]byte, error) {
+	if c == nil {
+		return nil, ErrUnsupported
+	}
+	if strings.TrimSpace(text) == "" || len([]rune(text)) > 600 {
+		return nil, errors.New("tts text must contain 1–600 characters")
+	}
+	if speed < 0.25 || speed > 4 {
+		return nil, errors.New("tts speed must be between 0.25 and 4")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"model": "tts-1", "voice": c.TTSVoice, "input": text,
+		"response_format": "opus", "speed": speed,
+	})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audio/speech", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("openai tts: HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
+	}
+	if len(data) < 4 || string(data[:4]) != "OggS" {
+		return nil, errors.New("openai tts returned an unexpected audio format")
+	}
+	return data, nil
 }
 
 // Transcribe sends audio bytes to OpenAI and returns the recognized text.

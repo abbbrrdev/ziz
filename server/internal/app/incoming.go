@@ -95,6 +95,19 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 }
 
 func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, identities ...string) {
+	if mode, ok := voiceReplyCommand(text); ok {
+		if err := a.store.SetVoiceReplies(handle, mode); err != nil {
+			a.log.Error("save voice reply preference", "from", handle, "err", err)
+			_ = r.Send(d.ctx, handle, "Не получилось сохранить настройку. Попробуй ещё раз.")
+			return
+		}
+		if mode == "on" {
+			_ = r.Send(d.ctx, handle, "Хорошо, буду отвечать голосом и текстом.")
+		} else {
+			_ = r.Send(d.ctx, handle, "Хорошо, буду отвечать текстом.")
+		}
+		return
+	}
 	if a.routeTicketOwner(d.ctx, r, handle, text) {
 		return
 	}
@@ -172,7 +185,12 @@ func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte
 			"Спроси, что я хотел сказать, или попроси написать текстом.]")
 		return
 	}
+	if _, ok := voiceReplyCommand(text); ok {
+		a.processIncomingText(d, r, handle, text, identities...)
+		return
+	}
 	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
+	d.voiceNext.Store(handle, true)
 	d.dispatch(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
 }
 

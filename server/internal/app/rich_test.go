@@ -323,6 +323,7 @@ func (f *fakeIMessage) Send(_ context.Context, _, text string) error {
 func (f *fakeIMessage) SendGroup(context.Context, string, string) error            { return nil }
 func (f *fakeIMessage) SendPhoto(context.Context, string, []byte, string) error    { return nil }
 func (f *fakeIMessage) SendDocument(context.Context, string, string, []byte) error { return nil }
+func (f *fakeIMessage) SendAudio(context.Context, string, string, []byte) error    { return nil }
 
 // TestShowOptionsDefaultChannelSendsPlainListWithHint is the regression test
 // for the iMessage bug: no buttons exist there, so show_options must fall

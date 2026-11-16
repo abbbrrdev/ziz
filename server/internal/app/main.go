@@ -127,6 +127,7 @@ type app struct {
 	store  *store.Store
 	agent  *agent.Agent
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
+	tts    speech.Synthesizer
 
 	outreach    *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	calls       *voice.Service    // nil when phone calls are off or not configured
@@ -210,7 +211,8 @@ func setup() (*app, error) {
 	}
 
 	webSrv := web.New(cfg.PublicURL, log)
-	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv, mcpServers: mcpServers}
+	speechClient := newSpeechClient(cfg)
+	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, web: webSrv, mcpServers: mcpServers}
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)

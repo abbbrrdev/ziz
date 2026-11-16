@@ -2,6 +2,7 @@ package speech
 
 import (
 	"context"
+	"encoding/json"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -55,6 +56,29 @@ func TestTranscribe(t *testing.T) {
 	}
 	if gotContent != "fake-audio-bytes" {
 		t.Fatalf("content = %q", gotContent)
+	}
+}
+
+func TestSynthesizeUsesOggOpusAndCountersOnlyPayload(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/audio/speech" || r.Header.Get("Authorization") != "Bearer sk-test" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "audio/opus")
+		_, _ = w.Write([]byte("OggS-fake-opus"))
+	}))
+	defer srv.Close()
+	c := &Client{APIKey: "sk-test", TTSVoice: "alloy", BaseURL: srv.URL, HTTP: srv.Client()}
+	audio, err := c.Synthesize(context.Background(), "Сәлеметсіз бе", 0.8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(audio[:4]) != "OggS" || got["response_format"] != "opus" || got["speed"] != 0.8 || got["voice"] != "alloy" {
+		t.Fatalf("audio=%q payload=%v", audio, got)
 	}
 }
 

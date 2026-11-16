@@ -48,7 +48,10 @@ type Config struct {
 	// Provider — voice transcription always goes through OpenAI even when
 	// the chat model is Anthropic. Empty means voice is unsupported.
 	OpenAIKey string
-	STTModel  string // OpenAI audio transcription model, ZIZ_STT_MODEL
+	STTModel  string  // OpenAI audio transcription model, ZIZ_STT_MODEL
+	TTS       bool    // ZIZ_TTS=on|off, outgoing Ogg/Opus voice replies
+	TTSVoice  string  // ZIZ_TTS_VOICE, OpenAI voice name
+	TTSSpeed  float64 // ZIZ_TTS_SPEED, 0.25–4; elder replies use a slower multiplier
 
 	MCPServers []MCPServer // ZIZ_MCP_SERVERS=name=url,name2=url2
 
@@ -290,6 +293,18 @@ func Load(envFile string) (*Config, error) {
 	}
 	c.OpenAIKey = openaiKey
 	c.STTModel = get("ZIZ_STT_MODEL", "gpt-4o-mini-transcribe")
+	switch strings.ToLower(get("ZIZ_TTS", "on")) {
+	case "", "on", "true", "1":
+		c.TTS = openaiKey != ""
+	case "off", "false", "0":
+		c.TTS = false
+	default:
+		return nil, errors.New("ZIZ_TTS must be on or off")
+	}
+	c.TTSVoice = get("ZIZ_TTS_VOICE", "alloy")
+	if c.TTSSpeed, err = strconv.ParseFloat(get("ZIZ_TTS_SPEED", "1.0"), 64); err != nil || c.TTSSpeed < 0.25 || c.TTSSpeed > 4 {
+		return nil, errors.New("ZIZ_TTS_SPEED must be between 0.25 and 4")
+	}
 	if c.TelegramToken, err = resolveSecret(os.Getenv("TELEGRAM_BOT_TOKEN")); err != nil {
 		return nil, fmt.Errorf("TELEGRAM_BOT_TOKEN: %w", err)
 	}
