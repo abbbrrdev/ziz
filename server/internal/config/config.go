@@ -723,7 +723,13 @@ func Load(envFile string) (*Config, error) {
 			return nil, fmt.Errorf("ZIZ_MCP_SERVERS: bad entry %q, want name=url", entry)
 		}
 		envName := strings.ToUpper(name)
-		token, err := resolveSecret(os.Getenv("ZIZ_MCP_" + envName + "_TOKEN"))
+		tokenValue := os.Getenv("ZIZ_MCP_" + envName + "_TOKEN")
+		if strings.EqualFold(name, "search") {
+			if apiKey := os.Getenv("ZIZ_MCP_SEARCH_API_KEY"); apiKey != "" {
+				tokenValue = apiKey
+			}
+		}
+		token, err := resolveSecret(tokenValue)
 		if err != nil {
 			return nil, fmt.Errorf("ZIZ_MCP_%s_TOKEN: %w", envName, err)
 		}

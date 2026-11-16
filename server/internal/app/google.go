@@ -64,10 +64,16 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 		web.WriteHTML(w, http.StatusOK, "Не получилось подключить Google", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
 		return
 	}
+	reconnect := a.google.ReconnectPending(q.Get("state"))
 	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
 	if err != nil {
 		a.log.Warn("google oauth callback", "err", err)
 		web.WriteHTML(w, http.StatusBadRequest, "Не получилось подключить Google", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
+		return
+	}
+	if reconnect {
+		a.finishGoogleReconnect(r.Context(), d, handle, scopes)
+		web.WriteHTML(w, http.StatusOK, "Google подключён", "<p>Доступ восстановлен. Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
 		return
 	}
 

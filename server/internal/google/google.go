@@ -53,6 +53,9 @@ const (
 	pendingTTL = 10 * time.Minute
 )
 
+// ErrInvalidGrant means Google's refresh token has been revoked or expired.
+var ErrInvalidGrant = errors.New("Google invalid_grant")
+
 // Config is the OAuth client registered in Google Cloud Console.
 type Config struct {
 	ClientID     string
@@ -67,16 +70,18 @@ type Token struct {
 	Expiry       time.Time `json:"expiry"`
 	Scope        string    `json:"scope"` // space-separated, the full granted set
 	Email        string    `json:"email,omitempty"`
+	Invalid      bool      `json:"invalid,omitempty"` // refresh returned invalid_grant; reauthorization required
 }
 
 func (t Token) hasScope(scope string) bool { return slices.Contains(strings.Fields(t.Scope), scope) }
 
 type pendingAuth struct {
-	handle   string
-	verifier string
-	scopes   []string
-	authURL  string // the full Google URL — only ever handed to the browser via a 302, never retyped by the model
-	created  time.Time
+	handle    string
+	verifier  string
+	scopes    []string
+	authURL   string // the full Google URL — only ever handed to the browser via a 302, never retyped by the model
+	created   time.Time
+	reconnect bool
 }
 
 // Service manages Google OAuth connections for every person Ziz talks to.
@@ -97,7 +102,8 @@ type Service struct {
 	// Overridable for tests; default to the real Google endpoints.
 	AuthEndpoint, TokenEndpoint, RevokeEndpoint string
 
-	now func() time.Time
+	now            func() time.Time
+	onInvalidGrant func(context.Context, string)
 
 	mu      sync.Mutex
 	tokens  map[string]Token // handle -> decrypted token, mirrors the file on disk
@@ -182,6 +188,40 @@ func (s *Service) save() error {
 // whenever handle has no grant yet, or is asking for scopes it doesn't
 // already have — Google only returns a refresh token on those runs.
 func (s *Service) Connect(handle string, scopes []string) (string, error) {
+	return s.connect(handle, scopes, false)
+}
+
+// Reconnect starts one consent flow for every scope previously granted to a
+// handle after a refresh-token invalid_grant. This restores connected products
+// together instead of requiring separate links for mail, calendar, tasks and Classroom.
+func (s *Service) Reconnect(handle string) (string, error) {
+	s.mu.Lock()
+	t, ok := s.tokens[handle]
+	scopes := strings.Fields(t.Scope)
+	s.mu.Unlock()
+	if !ok || !t.Invalid || len(scopes) == 0 {
+		return "", errors.New("google: cannot reauthorize without saved scopes")
+	}
+	return s.connect(handle, scopes, true)
+}
+
+// ReconnectPending reports whether a pending callback was issued by Reconnect.
+func (s *Service) ReconnectPending(state string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepPendingLocked()
+	return s.pending[state].reconnect
+}
+
+// SetInvalidGrantHandler installs the app notification hook. It is called
+// once, after the invalid status has been persisted and the lock released.
+func (s *Service) SetInvalidGrantHandler(fn func(context.Context, string)) {
+	s.mu.Lock()
+	s.onInvalidGrant = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) connect(handle string, scopes []string, reconnect bool) (string, error) {
 	if s.cfg.ClientID == "" || s.cfg.RedirectURL == "" {
 		return "", errors.New("google: OAuth не настроен (ZIZ_GOOGLE_CLIENT_ID / ZIZ_PUBLIC_URL)")
 	}
@@ -199,6 +239,7 @@ func (s *Service) Connect(handle string, scopes []string) (string, error) {
 	s.mu.Lock()
 	s.sweepPendingLocked()
 	existing, known := s.tokens[handle]
+	known = known && !existing.Invalid
 	needsConsent := !known
 	for _, sc := range scopes {
 		if known && !existing.hasScope(sc) {
@@ -221,7 +262,7 @@ func (s *Service) Connect(handle string, scopes []string) (string, error) {
 		q.Set("prompt", "consent")
 	}
 	authURL := s.AuthEndpoint + "?" + q.Encode()
-	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, authURL: authURL, created: s.now()}
+	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, authURL: authURL, created: s.now(), reconnect: reconnect}
 	s.mu.Unlock()
 
 	return s.PublicURL("/oauth/google/start/" + state), nil
@@ -277,10 +318,13 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, []s
 	t.AccessToken = raw.AccessToken
 	if raw.RefreshToken != "" { // Google omits it on re-consent without prompt=consent
 		t.RefreshToken = raw.RefreshToken
+	} else if t.Invalid {
+		return "", nil, errors.New("Google не выдал новый refresh-токен для восстановления доступа — попробуй подключить заново ещё раз")
 	}
 	if t.RefreshToken == "" {
 		return "", nil, errors.New("Google не выдал refresh-токен — убедись, что это первое подключение или сними доступ в myaccount.google.com/permissions и попробуй снова")
 	}
+	t.Invalid = false
 	t.Expiry = s.now().Add(time.Duration(raw.ExpiresIn) * time.Second)
 	if raw.Scope != "" {
 		t.Scope = raw.Scope
@@ -290,118 +334,6 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, []s
 		return "", nil, err
 	}
 	return p.handle, p.scopes, nil
-}
-
-// Token returns a valid access token for handle, refreshing it first if it
-// has expired.
-func (s *Service) Token(ctx context.Context, handle string) (string, error) {
-	s.mu.Lock()
-	t, ok := s.tokens[handle]
-	s.mu.Unlock()
-	if !ok {
-		return "", errors.New("почта не подключена — предложи connect_email")
-	}
-	if s.now().Before(t.Expiry.Add(-1 * time.Minute)) {
-		return t.AccessToken, nil
-	}
-
-	form := url.Values{
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {t.RefreshToken},
-		"client_id":     {s.cfg.ClientID},
-		"client_secret": {s.cfg.ClientSecret},
-	}
-	var raw tokenResponse
-	if err := s.postForm(ctx, s.TokenEndpoint, form, &raw); err != nil {
-		return "", fmt.Errorf("обновление токена: %w", err)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t = s.tokens[handle] // re-read in case Callback raced us
-	t.AccessToken = raw.AccessToken
-	t.Expiry = s.now().Add(time.Duration(raw.ExpiresIn) * time.Second)
-	if raw.Scope != "" {
-		t.Scope = raw.Scope
-	}
-	s.tokens[handle] = t
-	if err := s.save(); err != nil {
-		return "", err
-	}
-	return t.AccessToken, nil
-}
-
-// SetEmail records the account's address (e.g. from mail.Profile right after
-// connecting), shown back to the person so they know which inbox is linked.
-func (s *Service) SetEmail(handle, email string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t, ok := s.tokens[handle]
-	if !ok {
-		return errors.New("почта не подключена")
-	}
-	t.Email = email
-	s.tokens[handle] = t
-	return s.save()
-}
-
-// Connected reports whether handle has an active Google grant.
-func (s *Service) Connected(handle string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.tokens[handle]
-	return ok
-}
-
-// Email is the connected account's address, if known.
-func (s *Service) Email(handle string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.tokens[handle].Email
-}
-
-// HasScopes reports whether handle's grant already covers every scope.
-func (s *Service) HasScopes(handle string, scopes []string) bool {
-	s.mu.Lock()
-	t, ok := s.tokens[handle]
-	s.mu.Unlock()
-	if !ok {
-		return false
-	}
-	for _, sc := range scopes {
-		if !t.hasScope(sc) {
-			return false
-		}
-	}
-	return true
-}
-
-// Handles lists everyone currently connected (for background polling).
-func (s *Service) Handles() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]string, 0, len(s.tokens))
-	for h := range s.tokens {
-		out = append(out, h)
-	}
-	return out
-}
-
-// Disconnect revokes and forgets handle's grant. Revocation failing (e.g. the
-// token was already invalid) doesn't stop the local record from being erased.
-func (s *Service) Disconnect(ctx context.Context, handle string) error {
-	s.mu.Lock()
-	t, ok := s.tokens[handle]
-	s.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	_ = s.postForm(ctx, s.RevokeEndpoint, url.Values{"token": {t.RefreshToken}}, nil)
-	s.mu.Lock()
-	delete(s.tokens, handle)
-	err := s.save()
-	s.mu.Unlock()
-	return err
 }
 
 func (s *Service) sweepPendingLocked() {
@@ -444,6 +376,9 @@ func (s *Service) postForm(ctx context.Context, endpoint string, form url.Values
 		return fmt.Errorf("bad response (status %d): %w", resp.StatusCode, err)
 	}
 	if out.Error != "" {
+		if out.Error == "invalid_grant" {
+			return ErrInvalidGrant
+		}
 		return fmt.Errorf("%s: %s", out.Error, out.ErrorDesc)
 	}
 	if resp.StatusCode != http.StatusOK {

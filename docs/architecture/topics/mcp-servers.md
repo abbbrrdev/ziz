@@ -2,7 +2,10 @@
 
 - `ZIZ_MCP_SERVERS=имя=url,имя2=url2` — список через запятую. Токен сервера
   (если нужен) — `ZIZ_MCP_<ИМЯ>_TOKEN` (имя в верхнем регистре); поддерживает
-  `keychain:...` как остальные секреты.
+  `keychain:...` как остальные секреты. Для Parallel Search используйте
+  `ZIZ_MCP_SEARCH_API_KEY` — он передаётся общим MCP-клиентом как
+  `Authorization: Bearer <key>`; при одновременной настройке он приоритетнее
+  `ZIZ_MCP_SEARCH_TOKEN`.
 - При старте (`internal/app/app.go:connectMCPServers`) Ziz подключается к
   каждому серверу (`mcp.Connect`, таймаут 15с), берёт его `tools/list` и
   передаёт в `agent.New(..., []agent.MCPServer)`. Сервер недоступен — Ziz
@@ -16,7 +19,8 @@
 - Вызов идёт через `mcp.Client.CallTool`; если текстовый результат — валидный
   JSON, он передаётся модели как есть (`json.RawMessage`), иначе как строка.
 - Первый подключённый сервер — Parallel Search MCP (`mcp.parallel.ai/mcp`),
-  бесплатный веб-поиск без ключа (keyless, для личного использования,
-  документация — docs.parallel.ai/integrations/mcp). persona.go подсказывает
+  веб-поиск. API-ключ можно получить на [Parallel Platform](https://platform.parallel.ai/)
+  и задать через `ZIZ_MCP_SEARCH_API_KEY`; официальный MCP guide указывает
+  Bearer-аутентификацию. persona.go подсказывает
   агенту искать через `search__web_search`, когда нужен свежий факт (часы
   работы, новости, цены), которого нет в других инструментах.

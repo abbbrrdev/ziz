@@ -59,6 +59,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	a.startHTTP(ctx, r, &wg)
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	a.setGoogleInvalidGrantHandler(r)
 	var groups *groupManager
 	if a.cfg.Groups != "off" {
 		groups = newGroupManager(a, d)

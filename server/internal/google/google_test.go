@@ -3,12 +3,14 @@ package google
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -204,6 +206,95 @@ func TestTokenRefreshesWhenExpired(t *testing.T) {
 	if tok != "access-2" {
 		t.Fatalf("expected refreshed token, got %q", tok)
 	}
+}
+
+func TestInvalidGrantDisablesRefreshUntilReconnect(t *testing.T) {
+	var refreshCalls, authCalls atomic.Int32
+	allScopes := strings.Join([]string{ScopeGmailReadonly, ScopeCalendarEvents, ScopeTasks, ScopeClassroomCourses, ScopeClassroomCourseWorkMe}, " ")
+	oauth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Form.Get("grant_type") {
+		case "authorization_code":
+			n := authCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(tokenResponse{AccessToken: "access-new", RefreshToken: "refresh-new", ExpiresIn: 3600, Scope: allScopes, Error: ""})
+			if n == 1 { // the initial grant has a one-hour expiry; the test clock advances past it
+				return
+			}
+		case "refresh_token":
+			refreshCalls.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"revoked"}`))
+		default:
+			t.Errorf("grant_type=%q", r.Form.Get("grant_type"))
+		}
+	}))
+	defer oauth.Close()
+	dir := t.TempDir()
+	s := newTestService(t, dir, oauth.URL)
+	scopes := []string{ScopeGmailReadonly, ScopeCalendarEvents, ScopeTasks, ScopeClassroomCourses, ScopeClassroomCourseWorkMe}
+	link, err := s.Connect("tg:1", scopes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := stateFromStart(t, link)
+	if _, _, err := s.Callback(context.Background(), "initial", state); err != nil {
+		t.Fatal(err)
+	}
+
+	fixed := time.Now().Add(2 * time.Hour)
+	s.now = func() time.Time { return fixed }
+	var notices atomic.Int32
+	s.SetInvalidGrantHandler(func(_ context.Context, handle string) {
+		if handle != "tg:1" {
+			t.Errorf("handler handle=%q", handle)
+		}
+		notices.Add(1)
+	})
+	if _, err := s.Token(context.Background(), "tg:1"); !errors.Is(err, ErrInvalidGrant) {
+		t.Fatalf("first refresh err=%v", err)
+	}
+	if s.Connected("tg:1") || len(s.Handles()) != 0 || s.HasScopes("tg:1", []string{ScopeTasks}) {
+		t.Fatal("invalid grant must no longer be treated as connected or polled")
+	}
+	if _, err := s.Token(context.Background(), "tg:1"); !errors.Is(err, ErrInvalidGrant) {
+		t.Fatalf("second refresh err=%v", err)
+	}
+	if refreshCalls.Load() != 1 || notices.Load() != 1 {
+		t.Fatalf("refreshes=%d notices=%d", refreshCalls.Load(), notices.Load())
+	}
+	reopened := newTestService(t, dir, oauth.URL)
+	if _, err := reopened.Token(context.Background(), "tg:1"); !errors.Is(err, ErrInvalidGrant) {
+		t.Fatalf("reopened token err=%v", err)
+	}
+	if refreshCalls.Load() != 1 {
+		t.Fatalf("restart repeated refresh: %d calls", refreshCalls.Load())
+	}
+
+	state = stateFromStart(t, mustReconnect(t, s, "tg:1"))
+	if !s.ReconnectPending(state) {
+		t.Fatal("reconnect callback wasn't marked")
+	}
+	if _, _, err := s.Callback(context.Background(), "reauth", state); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Connected("tg:1") || len(s.Handles()) != 1 {
+		t.Fatal("successful reauthorization did not restore connection")
+	}
+	if token, err := s.Token(context.Background(), "tg:1"); err != nil || token != "access-new" {
+		t.Fatalf("token=%q err=%v", token, err)
+	}
+}
+
+func mustReconnect(t *testing.T, s *Service, handle string) string {
+	t.Helper()
+	link, err := s.Reconnect(handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return link
 }
 
 func TestDisconnect(t *testing.T) {

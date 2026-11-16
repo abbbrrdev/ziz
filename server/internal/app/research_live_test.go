@@ -41,9 +41,8 @@ func (m *countingModel) Create(ctx context.Context, req claude.Request) (*claude
 	return resp, err
 }
 
-// defaultSearchMCP is the same keyless Parallel Search MCP server
-// documented in .env.example — public, no secret involved in using it as a
-// fallback default when ZIZ_MCP_SERVERS isn't set for this live run.
+// defaultSearchMCP is the Parallel MCP server documented in .env.example;
+// the live test can use it without a key, or with the configured API key.
 const defaultSearchMCP = "https://mcp.parallel.ai/mcp"
 
 // TestLiveResearchReport runs задача 34's real pipeline end to end — real
@@ -70,7 +69,11 @@ func TestLiveResearchReport(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	client := mcp.New("search", searchURL, os.Getenv("ZIZ_MCP_SEARCH_TOKEN"))
+	searchKey := os.Getenv("ZIZ_MCP_SEARCH_API_KEY")
+	if searchKey == "" { // keep older local test setups working
+		searchKey = os.Getenv("ZIZ_MCP_SEARCH_TOKEN")
+	}
+	client := mcp.New("search", searchURL, searchKey)
 	if err := client.Initialize(ctx); err != nil {
 		t.Skipf("search MCP server unreachable, skipping live demo: %v", err)
 	}

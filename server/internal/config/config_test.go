@@ -126,6 +126,7 @@ func TestLoadGovFlag(t *testing.T) {
 func TestLoadMCPServers(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_MCP_SERVERS", "search=https://mcp.parallel.ai/mcp, docs = https://example.com/mcp ")
+	t.Setenv("ZIZ_MCP_SEARCH_API_KEY", "parallel-secret")
 	t.Setenv("ZIZ_MCP_DOCS_TOKEN", "secret")
 	c, err := Load("does-not-exist.env")
 	if err != nil {
@@ -134,11 +135,17 @@ func TestLoadMCPServers(t *testing.T) {
 	if len(c.MCPServers) != 2 {
 		t.Fatalf("servers = %+v", c.MCPServers)
 	}
-	if c.MCPServers[0] != (MCPServer{Name: "search", URL: "https://mcp.parallel.ai/mcp"}) {
+	if c.MCPServers[0] != (MCPServer{Name: "search", URL: "https://mcp.parallel.ai/mcp", Token: "parallel-secret"}) {
 		t.Fatalf("search = %+v", c.MCPServers[0])
 	}
 	if c.MCPServers[1] != (MCPServer{Name: "docs", URL: "https://example.com/mcp", Token: "secret"}) {
 		t.Fatalf("docs = %+v", c.MCPServers[1])
+	}
+	t.Setenv("ZIZ_MCP_SEARCH_TOKEN", "legacy-token")
+	t.Setenv("ZIZ_MCP_SEARCH_API_KEY", "")
+	c, err = Load("does-not-exist.env")
+	if err != nil || c.MCPServers[0].Token != "legacy-token" {
+		t.Fatalf("legacy search token = %+v, err=%v", c.MCPServers, err)
 	}
 
 	t.Setenv("ZIZ_MCP_SERVERS", "badentry")
