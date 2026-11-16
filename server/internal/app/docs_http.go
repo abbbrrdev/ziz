@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 
 	"github.com/rauan/ziz/internal/docgen"
+	"github.com/rauan/ziz/internal/ogimage"
+	"github.com/rauan/ziz/internal/web"
 )
 
 // registerDocsRoutes opens data/docs.json, wires /d/{token} and builds the
@@ -45,10 +48,51 @@ func (a *app) handleDocDownload(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if r.URL.Query().Get("dl") != "1" {
+		label, image, ok := docPreviewInfo(doc.Kind)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		web.WritePreview(w, web.Preview{
+			Title:          doc.Filename,
+			Description:    fmt.Sprintf("%s · %s", label, formatDocSize(doc.SizeBytes)),
+			ImageURL:       a.web.URL("/og/" + image + ".png"),
+			ImageWidth:     ogimage.Width,
+			ImageHeight:    ogimage.Height,
+			ButtonLabel:    "Скачать",
+			TargetURL:      a.web.URL("/d/" + url.PathEscape(token) + "?dl=1"),
+			NoAutoRedirect: true,
+		})
+		return
+	}
 	w.Header().Set("Content-Type", docMimeType(doc.Kind))
 	w.Header().Set("Content-Disposition", docContentDisposition(doc.Filename))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func docPreviewInfo(kind docgen.Kind) (label, image string, ok bool) {
+	switch kind {
+	case docgen.Xlsx:
+		return "Таблица Excel", "doc-xlsx", true
+	case docgen.Docx:
+		return "Документ Word", "doc-docx", true
+	case docgen.Pptx:
+		return "Презентация PowerPoint", "doc-pptx", true
+	default:
+		return "", "", false
+	}
+}
+
+func formatDocSize(size int) string {
+	if size < 1024 {
+		return fmt.Sprintf("%d Б", size)
+	}
+	if size < 1024*1024 {
+		return fmt.Sprintf("%d КБ", (size+1023)/1024)
+	}
+	return fmt.Sprintf("%.1f МБ", float64(size)/(1024*1024))
 }
 
 func docMimeType(kind docgen.Kind) string {

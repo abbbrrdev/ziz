@@ -9,7 +9,7 @@ import (
 const maxAssetBytes = 60 * 1024
 
 func TestEmbeddedAssetsAreValidAndWithinBudget(t *testing.T) {
-	for _, provider := range []string{"google", "github", "mcp", "bank", "helper-meal", "helper-gym", "helper-focus", "helper-custom"} {
+	for _, provider := range []string{"google", "github", "mcp", "bank", "helper-meal", "helper-gym", "helper-focus", "helper-custom", "doc-xlsx", "doc-docx", "doc-pptx"} {
 		b, ok := Asset(provider)
 		if !ok {
 			t.Fatalf("%s: Asset not found", provider)

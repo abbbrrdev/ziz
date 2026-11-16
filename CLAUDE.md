@@ -91,7 +91,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `watch.md` — `internal/watch`: RSS/Atom-наблюдатели (`ZIZ_WATCHERS=on`)
 - `elder.md` — `internal/elder`: режим для старших (`ZIZ_ELDER=on`, задача 19)
 - `helpers.md` — `internal/helpers`: мини-помощники, `/h/<slug>` (`ZIZ_HELPERS=on`)
-- `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint по просьбе, `/d/<token>` (`ZIZ_DOCS=on`, задача 30);
+- `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint, OG-preview `/d/<token>` + `?dl=1` (`ZIZ_DOCS=on`, задача 30);
   `docgenai`+`wikimedia`: `doc_generate` сам пишет содержимое через Qwen/облако, факт-чек, фото Commons (задача 30b)
 - `business.md` — `internal/business`: Telegram Business, приватные черновики ответов с TTL (`ZIZ_TG_BUSINESS=on`, задача 32)
 - `research.md` — `internal/research`: `research_start` — план, веб-поиски, чтение страниц (robots.txt), отчёт в Word (`ZIZ_RESEARCH=on`, задача 34)

@@ -12,6 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/docstore"
+	"github.com/rauan/ziz/internal/web"
 )
 
 // fakeDocumentChannel is a fakeChannel that also supports SendDocument, so
@@ -208,6 +209,7 @@ func TestDocManagerGetListDelete(t *testing.T) {
 
 func TestHandleDocDownloadServesFileWithContentDisposition(t *testing.T) {
 	a, store := newDocsTestApp(t)
+	a.web = web.New("https://ziz.example.kz", a.log)
 	doc, _, err := store.Create("wa:1", "Расходы ноябрь 2026", simpleXlsxDocSpec())
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +217,7 @@ func TestHandleDocDownloadServesFileWithContentDisposition(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /d/{token}", a.handleDocDownload)
 
-	req := httptest.NewRequest(http.MethodGet, "/d/"+doc.Token, nil)
+	req := httptest.NewRequest(http.MethodGet, "/d/"+doc.Token+"?dl=1", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -231,6 +233,49 @@ func TestHandleDocDownloadServesFileWithContentDisposition(t *testing.T) {
 	}
 	if rec.Body.Len() == 0 {
 		t.Fatal("empty body")
+	}
+}
+
+func TestHandleDocDownloadRendersOGPreviewAndDownloadButton(t *testing.T) {
+	a, store := newDocsTestApp(t)
+	a.web = web.New("https://ziz.example.kz", a.log)
+	doc, _, err := store.Create("wa:1", "Расходы ноябрь 2026", simpleXlsxDocSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /d/{token}", a.handleDocDownload)
+	req := httptest.NewRequest(http.MethodGet, "/d/"+doc.Token, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("status=%d content-type=%q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`property="og:title" content="` + doc.Filename + `"`,
+		`property="og:description" content="Таблица Excel · ` + formatDocSize(doc.SizeBytes) + `"`,
+		`property="og:image" content="https://ziz.example.kz/og/doc-xlsx.png"`,
+		`href="https://ziz.example.kz/d/` + doc.Token + `?dl=1">Скачать</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("preview missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `http-equiv="refresh"`) {
+		t.Fatal("document preview must stay open so the download button is usable")
+	}
+}
+
+func TestDocPreviewUsesDistinctTypeCards(t *testing.T) {
+	for kind, wantImage := range map[docgen.Kind]string{
+		docgen.Xlsx: "doc-xlsx",
+		docgen.Docx: "doc-docx",
+		docgen.Pptx: "doc-pptx",
+	} {
+		if _, image, ok := docPreviewInfo(kind); !ok || image != wantImage {
+			t.Errorf("docPreviewInfo(%q) image=%q ok=%t", kind, image, ok)
+		}
 	}
 }
 

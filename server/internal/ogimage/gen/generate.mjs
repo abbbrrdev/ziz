@@ -68,6 +68,10 @@ const providers = {
   "helper-gym": { icon: strokeIcon(readSrc("dumbbell.svg")), color: INK },
   "helper-focus": { icon: strokeIcon(readSrc("timer.svg")), color: INK },
   "helper-custom": { icon: strokeIcon(readSrc("star.svg")), color: INK },
+  // Document names are dynamic in og:title; each format gets its own icon and color.
+  "doc-xlsx": { icon: strokeIcon(readSrc("file-xlsx.svg")), color: "#217346" },
+  "doc-docx": { icon: strokeIcon(readSrc("file-docx.svg")), color: "#2B579A" },
+  "doc-pptx": { icon: strokeIcon(readSrc("file-pptx.svg")), color: "#D24726" },
 };
 
 function pageHTML(iconSvg, iconColor) {

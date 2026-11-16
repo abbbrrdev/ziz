@@ -11,14 +11,15 @@ import (
 // GET must render Ziz's own title/image rather than 302 straight to the
 // destination — see internal/app/google.go and connector.go.
 type Preview struct {
-	Title       string        // <title> and og:title
-	Description string        // one line, og:description and visible text
-	ImageURL    string        // absolute URL, og:image
-	ImageWidth  int           // og:image:width
-	ImageHeight int           // og:image:height
-	ButtonLabel string        // visible button text
-	TargetURL   string        // button href and meta-refresh target
-	Note        template.HTML // optional extra paragraph of trusted HTML
+	Title          string        // <title> and og:title
+	Description    string        // one line, og:description and visible text
+	ImageURL       string        // absolute URL, og:image
+	ImageWidth     int           // og:image:width
+	ImageHeight    int           // og:image:height
+	ButtonLabel    string        // visible button text
+	TargetURL      string        // button href and meta-refresh target
+	NoAutoRedirect bool          // keep the landing page visible (e.g. download pages)
+	Note           template.HTML // optional extra paragraph of trusted HTML
 }
 
 var previewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
@@ -34,7 +35,7 @@ var previewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
 <meta property="og:image:width" content="{{.ImageWidth}}">
 <meta property="og:image:height" content="{{.ImageHeight}}">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="refresh" content="0;url={{.TargetURL}}">
+{{if not .NoAutoRedirect}}<meta http-equiv="refresh" content="0;url={{.TargetURL}}">{{end}}
 <style>
 body{font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:18vh auto 0;padding:0 24px;text-align:center;color:#15142a}
 p{line-height:1.6;color:#55536e}

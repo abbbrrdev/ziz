@@ -19,6 +19,8 @@
 CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 ISC License: https://opensource.org/license/isc-license-txt
 
+`file-xlsx.svg`, `file-docx.svg` и `file-pptx.svg` — собственные SVG-иконки документов Ziz.
+
 `google.svg` — не open source: это товарный знак Google, используется только как логотип
 «Войти через Google» на превью OAuth-страницы Ziz, как и разрешают официальные правила бренда;
 перекрашивать его в другой цвет или менять форму нельзя.
