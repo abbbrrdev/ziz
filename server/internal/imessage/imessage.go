@@ -396,6 +396,27 @@ func (b *Bridge) SendPhoto(ctx context.Context, to string, image []byte, caption
 	return nil
 }
 
+// SendDocument delivers an arbitrary file (задача 30's generated
+// .xlsx/.docx/.pptx) under its real filename. Unlike SendPhoto this cannot
+// use a random temp name: Messages shows and labels the attachment with
+// whatever basename the file on disk has, so the file is written into its
+// own private temporary directory first.
+func (b *Bridge) SendDocument(ctx context.Context, to, filename string, data []byte) error {
+	if len(data) == 0 {
+		return errors.New("empty iMessage document")
+	}
+	dir, err := os.MkdirTemp("", "ziz-imessage-doc-*")
+	if err != nil {
+		return fmt.Errorf("create temporary iMessage document dir: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, filepath.Base(filename))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("write temporary iMessage document: %w", err)
+	}
+	return b.SendFile(ctx, to, path)
+}
+
 func osascript(ctx context.Context, script string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

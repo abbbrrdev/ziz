@@ -192,10 +192,13 @@ func relayOutgoingLoop(ctx context.Context, cfg RelayConfig, state *relayState, 
 
 func sendDelivery(ctx context.Context, bridge *Bridge, d Delivery) error {
 	if d.GroupID != "" {
-		if len(d.Photo) > 0 {
-			return errors.New("iMessage group photos are unsupported")
+		if len(d.Photo) > 0 || len(d.Document) > 0 {
+			return errors.New("iMessage group photos and documents are unsupported")
 		}
 		return bridge.SendGroup(ctx, d.GroupID, d.Text)
+	}
+	if len(d.Document) > 0 {
+		return bridge.SendDocument(ctx, d.To, d.DocumentName, d.Document)
 	}
 	if len(d.Photo) > 0 {
 		return bridge.SendPhoto(ctx, d.To, d.Photo, d.Text)

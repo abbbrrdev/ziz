@@ -134,6 +134,9 @@ type Agent struct {
 	gtasksToolsRegistered    bool
 	classroom                *classroom.Client
 	classroomToolsRegistered bool
+
+	// Documents (задача 30): nil docs means ZIZ_DOCS is off.
+	docs DocsActions
 }
 
 // Caller places a phone call in the background; the result comes back to

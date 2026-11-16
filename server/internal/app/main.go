@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +24,7 @@ import (
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/docstore"
 	"github.com/rauan/ziz/internal/elder"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/gov"
@@ -36,7 +36,6 @@ import (
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/openai"
-	"github.com/rauan/ziz/internal/osm"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
@@ -172,6 +171,9 @@ type app struct {
 	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
 	photoPairs     *photoPairer      // joins a bare photo with its adjacent reference text
 	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
+	business       *businessManager  // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
+	docStore       *docstore.Store   // nil unless ZIZ_DOCS=on (задача 30)
+	mcpServers     []agent.MCPServer // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
 	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions        *action.Store
 	groups         *group.Store
@@ -207,7 +209,7 @@ func setup() (*app, error) {
 	}
 
 	webSrv := web.New(cfg.PublicURL, log)
-	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv}
+	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speech.New(cfg.OpenAIKey, cfg.STTModel), web: webSrv, mcpServers: mcpServers}
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)
@@ -488,10 +490,4 @@ func enabledPlugins(cfg *config.Config, plugins []Channel) ([]Channel, error) {
 		}
 	}
 	return out, nil
-}
-
-// osmFinder searches the weekly OpenStreetMap extract (deploy/update-places.sh),
-// falling back to public Overpass servers while there is none.
-func osmFinder(cfg *config.Config) osm.Finder {
-	return osm.Finder{Local: osm.NewLocal(filepath.Join(cfg.DataDir, "places-kz.geojsonseq")), Overpass: osm.New()}
 }

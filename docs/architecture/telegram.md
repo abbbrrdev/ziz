@@ -10,3 +10,7 @@
   `SendWidget`/`EditWidgetData`/`AnswerWidgetQuery`, `Poll` отдаёт `widget_query` (`WidgetQueryID`/
   `WidgetData`/`WidgetMessageID` в `Message`); `shared_widget_query` не обрабатывается — Ziz никогда
   не шлёт `is_shared`-виджеты.
+- Telegram Business (задача 32): `Poll` запрашивает `business_connection`,
+  `business_message`, `edited_business_message`, `deleted_business_messages`;
+  они маршрутизируются отдельно в `app/telegram_business.go`, не в обычный
+  dispatcher. `SendBusinessMessage` всегда передаёт `business_connection_id`.

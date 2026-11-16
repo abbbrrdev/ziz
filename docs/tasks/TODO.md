@@ -34,3 +34,6 @@
 | `todo/task-25.md` | После задачи 25 (поиск вещи по фото) | 5 |
 | `todo/task-27.md` | После задачи 27 (PDF-выписки банка) | 5 |
 | `todo/task-28.md` | После задачи 28 (ИИ-программисты Codex/Claude Code/Cursor) | 10 |
+| `todo/task-30.md` | После задачи 30 (документы Excel/Word/PowerPoint) | 11 |
+| `todo/task-31.md` | После задачи 31/30b (doc_generate — содержание пишет Qwen/облако) | 10 |
+| `todo/task-32.md` | После задачи 32 (Telegram Business) | 6 |

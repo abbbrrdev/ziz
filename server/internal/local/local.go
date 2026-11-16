@@ -26,12 +26,15 @@ type Client struct {
 	// NoThink turns off Qwen3's "thinking" phase (the /no_think switch) — on a
 	// CPU server it is the difference between seconds and a minute per answer.
 	NoThink bool
-	HTTP    *http.Client
+	// Temperature defaults to 0.4 (New's default) — lower it on a dedicated
+	// Client instance for calls that must not improvise facts (задача 30b).
+	Temperature float64
+	HTTP        *http.Client
 }
 
 func New(baseURL, model string) *Client {
 	return &Client{
-		BaseURL: strings.TrimRight(baseURL, "/"), Model: model,
+		BaseURL: strings.TrimRight(baseURL, "/"), Model: model, Temperature: 0.4,
 		HTTP: &http.Client{Timeout: 5 * time.Minute}, // the router sets its own, tighter deadline
 	}
 }
@@ -91,7 +94,7 @@ func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Respon
 		Model:       c.Model,
 		Messages:    toMessages(req, c.NoThink),
 		MaxTokens:   max(req.MaxTokens*2, 2048), // reasoning models also spend tokens thinking
-		Temperature: 0.4,
+		Temperature: c.Temperature,
 	}
 	for _, t := range req.Tools {
 		body.Tools = append(body.Tools, tool{Type: "function", Function: function{Name: t.Name, Description: t.Description, Parameters: t.InputSchema}})

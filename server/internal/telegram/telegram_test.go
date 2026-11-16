@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +74,68 @@ func TestPollAndSend(t *testing.T) {
 		if !utf8.ValidString(s["text"].(string)) {
 			t.Fatal("split broke UTF-8")
 		}
+	}
+}
+
+func TestPollParsesTelegramBusinessUpdates(t *testing.T) {
+	now := time.Now().Unix()
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getUpdates") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{}})
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		allowed, _ := body["allowed_updates"].([]any)
+		if !slices.ContainsFunc(allowed, func(v any) bool { return v == "business_message" }) || !slices.ContainsFunc(allowed, func(v any) bool { return v == "deleted_business_messages" }) {
+			t.Errorf("business updates missing from allowed_updates: %#v", allowed)
+		}
+		calls++
+		if calls > 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": []any{}})
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":[
+			{"update_id":1,"business_connection":{"id":"c1","user":{"id":42},"user_chat_id":43,"date":` + itoa(now) + `,"can_reply":true,"is_enabled":true}},
+			{"update_id":2,"business_message":{"business_connection_id":"c1","message_id":9,"date":` + itoa(now) + `,"text":"привет","chat":{"id":77,"type":"private"},"from":{"id":77,"first_name":"Аня"}}},
+			{"update_id":3,"deleted_business_messages":{"business_connection_id":"c1","chat":{"id":77,"type":"private"},"message_ids":[9]}}
+		]}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var got []Message
+	for m := range c.Poll(ctx, time.Now().Add(-time.Minute)) {
+		got = append(got, m)
+		if len(got) == 3 {
+			break
+		}
+	}
+	if len(got) != 3 || got[0].BusinessConnection == nil || got[0].BusinessConnection.UserChatID != 43 || got[1].BusinessConnectionID != "c1" || got[1].Text != "привет" || len(got[2].BusinessDeletedIDs) != 1 {
+		t.Fatalf("business updates = %#v", got)
+	}
+}
+
+func TestSendBusinessMessageUsesConnectionID(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			t.Errorf("path=%s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{}})
+	}))
+	defer srv.Close()
+	c := New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c.BaseURL = srv.URL
+	if err := c.SendBusinessMessage(context.Background(), 77, "c1", "привет"); err != nil {
+		t.Fatal(err)
+	}
+	if got["chat_id"] != float64(77) || got["business_connection_id"] != "c1" {
+		t.Fatalf("sendMessage = %#v", got)
 	}
 }
 

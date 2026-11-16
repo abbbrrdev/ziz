@@ -153,6 +153,12 @@ type Config struct {
 	// task-13 button card, but only in a private Telegram chat — widgets are
 	// production-ready there only (core.telegram.org/bots/widgets).
 	TGWidgets bool // ZIZ_TG_WIDGETS=on
+	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
+	// default: another person's direct messages are sensitive even though the
+	// Bot API grants the bot access to them.
+	TGBusiness        bool   // ZIZ_TG_BUSINESS=on
+	TGBusinessTTLDays int    // ZIZ_TG_BUSINESS_TTL_DAYS, default 7
+	TGBusinessTestTo  string // ZIZ_TG_BUSINESS_TEST_TO=tg:<chat_id>, optional test-only recipient
 	// Photos enables one cloud vision classification for incoming images. It
 	// remains opt-in because a photo is sent to the configured model provider.
 	Photos     bool   // ZIZ_PHOTOS=on
@@ -211,6 +217,22 @@ type Config struct {
 	// comes with "добавь задачу" in the same conversation.
 	GTasks    bool // ZIZ_GTASKS=on
 	Classroom bool // ZIZ_CLASSROOM=on
+
+	// Docs enables задача 30 — Ziz generates real .xlsx/.docx/.pptx files by
+	// chat request (doc_create/doc_update), stores them per owner and serves
+	// a download link from a random token (see internal/docstore).
+	Docs        bool // ZIZ_DOCS=on
+	DocsPerUser int  // ZIZ_DOCS_PER_USER, active documents per owner, default 20
+
+	// DocsGen* configure задача 30b — doc_generate writes document content
+	// through a dedicated model call (local Qwen first, cloud as a fallback)
+	// instead of the main conversation model, so a chat turn that only wants
+	// "a presentation about the Moon" does not spend the main model's tokens
+	// writing eight slides of text itself.
+	DocsGenModel   string        // ZIZ_DOCS_GEN_MODEL: local | cloud | auto (default auto)
+	DocsGenTimeout time.Duration // ZIZ_DOCS_GEN_TIMEOUT, per local plan/fill call before falling back to cloud
+	DocsFactcheck  bool          // ZIZ_DOCS_FACTCHECK=on: 1-2 web_search calls before planning a factual topic
+	DocsImages     bool          // ZIZ_DOCS_IMAGES=on: Wikimedia Commons photos for pptx "image" slides
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -617,6 +639,29 @@ func Load(envFile string) (*Config, error) {
 	default:
 		return nil, errors.New("ZIZ_TG_WIDGETS must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_TG_BUSINESS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.TGBusiness = true
+	default:
+		return nil, errors.New("ZIZ_TG_BUSINESS must be on or off")
+	}
+	if c.TGBusinessTTLDays, err = strconv.Atoi(get("ZIZ_TG_BUSINESS_TTL_DAYS", "7")); err != nil || c.TGBusinessTTLDays < 1 {
+		return nil, errors.New("ZIZ_TG_BUSINESS_TTL_DAYS must be a positive integer")
+	}
+	if c.TGBusiness && !c.Has(ChannelTelegram) {
+		return nil, errors.New("ZIZ_TG_BUSINESS включён, но ZIZ_CHANNEL не содержит telegram")
+	}
+	c.TGBusinessTestTo = strings.TrimSpace(get("ZIZ_TG_BUSINESS_TEST_TO", ""))
+	if c.TGBusinessTestTo != "" {
+		id, ok := strings.CutPrefix(c.TGBusinessTestTo, "tg:")
+		if !ok {
+			return nil, errors.New("ZIZ_TG_BUSINESS_TEST_TO должен быть tg:<chat_id>")
+		}
+		if chatID, parseErr := strconv.ParseInt(id, 10, 64); parseErr != nil || chatID == 0 {
+			return nil, errors.New("ZIZ_TG_BUSINESS_TEST_TO должен содержать числовой chat_id")
+		}
+	}
 
 	for entry := range strings.SplitSeq(os.Getenv("ZIZ_MCP_SERVERS"), ",") {
 		entry = strings.TrimSpace(entry)
@@ -688,6 +733,42 @@ func Load(envFile string) (*Config, error) {
 	c.GTasks = c.GTasks || c.Classroom
 	if (c.GTasks || c.Classroom) && c.GoogleClientID == "" {
 		return nil, errors.New("ZIZ_GTASKS или ZIZ_CLASSROOM включён, но нет ZIZ_GOOGLE_CLIENT_ID")
+	}
+	switch strings.ToLower(get("ZIZ_DOCS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Docs = true
+	default:
+		return nil, errors.New("ZIZ_DOCS must be on or off")
+	}
+	if c.DocsPerUser, err = strconv.Atoi(get("ZIZ_DOCS_PER_USER", "20")); err != nil || c.DocsPerUser < 1 {
+		return nil, errors.New("ZIZ_DOCS_PER_USER must be a positive integer")
+	}
+	if c.Docs && c.PublicURL == "" {
+		return nil, errors.New("ZIZ_DOCS включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка для скачивания)")
+	}
+	c.DocsGenModel = strings.ToLower(get("ZIZ_DOCS_GEN_MODEL", "auto"))
+	switch c.DocsGenModel {
+	case "local", "cloud", "auto":
+	default:
+		return nil, errors.New("ZIZ_DOCS_GEN_MODEL must be local, cloud or auto")
+	}
+	if c.DocsGenTimeout, err = time.ParseDuration(get("ZIZ_DOCS_GEN_TIMEOUT", "60s")); err != nil {
+		return nil, fmt.Errorf("ZIZ_DOCS_GEN_TIMEOUT: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_DOCS_FACTCHECK", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.DocsFactcheck = true
+	default:
+		return nil, errors.New("ZIZ_DOCS_FACTCHECK must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_DOCS_IMAGES", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.DocsImages = true
+	default:
+		return nil, errors.New("ZIZ_DOCS_IMAGES must be on or off")
 	}
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)

@@ -9,3 +9,5 @@ build/
 macos/Ziz.xcodeproj/
 xcuserdata/
 server/internal/sites/templates/preview/
+server/internal/docgen/testdata/out/
+server/internal/docgenai/testdata/out/

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/docstore"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/sites"
@@ -49,6 +50,22 @@ func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T)
 	pending, err := filepath.Glob(filepath.Join(dir, "sites", "pending", "*", "photo_*.jpg"))
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("uncaptioned photo was not saved as pending: %v (%v)", pending, err)
+	}
+}
+
+// задача 30: every personal photo is cached for 24h so a later pptx "image"
+// slide can reference it, regardless of caption or any other feature.
+func TestIncomingPhotoIsRememberedForDocPhotos(t *testing.T) {
+	receiver := &recordingPhotoReceiver{}
+	store, err := docstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: &config.Config{}, photos: receiver, docStore: store}
+	a.incomingPhoto(&dispatcher{ctx: context.Background()}, router{}, "tg:1", photoFixture(t), "image/png", "обед")
+	pending, err := store.ListPendingPhotos("tg:1")
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending photos = %+v, err=%v", pending, err)
 	}
 }
 

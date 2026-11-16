@@ -58,6 +58,15 @@ func (a *app) processIncomingPhoto(d *dispatcher, r router, handle string, image
 			return
 		}
 	}
+	// Every personal upload also stays available to задача 30's pptx
+	// "image" layout for 24h (doc_photos lists it by id) — a silent cache,
+	// unlike sites' immediate forwarding, since nothing here needs the
+	// person to say anything for it to be useful later.
+	if a.docStore != nil {
+		if _, err := a.docStore.RememberPhoto(handle, image, mime); err != nil {
+			a.log.Warn("docs: remember photo", "owner", handle, "err", err)
+		}
+	}
 	// A photo while an active meal-tracker mini-helper exists is classified
 	// once (never written to disk) and logged straight to its journal —
 	// задача 24, see internal/app/helpers_checkin.go. It never reaches the

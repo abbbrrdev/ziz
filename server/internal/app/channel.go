@@ -38,6 +38,15 @@ type PhotoChannel interface {
 	SendPhoto(context.Context, string, []byte, string) error
 }
 
+// DocumentChannel is an optional extension for messenger plugins that can
+// send an arbitrary file (задача 30's .xlsx/.docx/.pptx) with its real,
+// human-chosen filename — unlike SendPhoto this is never a fixed name like
+// "browser.png".
+type DocumentChannel interface {
+	Channel
+	SendDocument(ctx context.Context, to, filename string, data []byte) error
+}
+
 // Host is what Ziz offers to a channel plugin.
 type Host interface {
 	Config() *config.Config

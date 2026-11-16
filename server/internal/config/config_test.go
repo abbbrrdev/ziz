@@ -339,6 +339,56 @@ func TestLoadHelpersSettings(t *testing.T) {
 	}
 }
 
+func TestLoadDocsSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_DOCS", "on")
+	if _, err := Load("does-not-exist.env"); err == nil || !strings.Contains(err.Error(), "ZIZ_PUBLIC_URL") {
+		t.Fatalf("docs without public URL: %v", err)
+	}
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Docs || c.DocsPerUser != 20 {
+		t.Fatalf("docs config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_DOCS_PER_USER", "5")
+	if c, err = Load("x"); err != nil || c.DocsPerUser != 5 {
+		t.Fatalf("docs limit = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_DOCS_PER_USER", "0")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("zero ZIZ_DOCS_PER_USER accepted")
+	}
+	t.Setenv("ZIZ_DOCS_PER_USER", "20")
+	t.Setenv("ZIZ_DOCS", "maybe")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid ZIZ_DOCS mode accepted")
+	}
+}
+
+func TestLoadTelegramBusinessSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+	t.Setenv("ZIZ_TG_BUSINESS", "on")
+	t.Setenv("ZIZ_TG_BUSINESS_TEST_TO", "tg:123")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.TGBusiness || c.TGBusinessTTLDays != 7 || c.TGBusinessTestTo != "tg:123" {
+		t.Fatalf("telegram business = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_TG_BUSINESS_TTL_DAYS", "2")
+	if c, err = Load("x"); err != nil || c.TGBusinessTTLDays != 2 {
+		t.Fatalf("telegram business TTL = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_TG_BUSINESS_TTL_DAYS", "0")
+	if _, err = Load("x"); err == nil {
+		t.Fatal("zero Telegram Business TTL accepted")
+	}
+	t.Setenv("ZIZ_TG_BUSINESS_TTL_DAYS", "7")
+	t.Setenv("ZIZ_TG_BUSINESS_TEST_TO", "+77001234567")
+	if _, err = Load("x"); err == nil {
+		t.Fatal("non-Telegram Business test target accepted")
+	}
+}
+
 func TestLoadSitesSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_SITES", "on")

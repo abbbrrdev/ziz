@@ -9,11 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"log/slog"
-	"mime/multipart"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -74,6 +71,24 @@ type Message struct {
 	Joined bool
 	// PollAnswer is delivered for a non-anonymous poll created by Ziz.
 	PollAnswer *PollAnswer
+	// BusinessConnection is set for a business_connection update. Business
+	// messages use BusinessConnectionID and are routed separately by app so
+	// they never enter the owner's ordinary conversation memory.
+	BusinessConnection   *BusinessConnection
+	BusinessConnectionID string
+	BusinessEdited       bool
+	BusinessDeletedIDs   []int64
+}
+
+// BusinessConnection is Telegram's Bot API connection record, trimmed to
+// the fields required to authorise a business reply and notify its owner.
+type BusinessConnection struct {
+	ID         string
+	UserID     int64
+	UserChatID int64
+	CanReply   bool
+	Enabled    bool
+	CreatedAt  time.Time
 }
 
 type PollAnswer struct {
@@ -316,220 +331,6 @@ func (c *Client) Me(ctx context.Context) (string, error) {
 	return u.Username, err
 }
 
-// Poll yields incoming private text messages until ctx ends.
-// Messages sent before `since` (e.g. while Ziz was offline for a long time) are skipped.
-func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
-	return func(yield func(Message) bool) {
-		offset := int64(0)
-		backoff := time.Second
-		for ctx.Err() == nil {
-			var updates []struct {
-				UpdateID int64 `json:"update_id"`
-				Message  *struct {
-					MessageID      int64  `json:"message_id"`
-					Date           int64  `json:"date"`
-					Text           string `json:"text"`
-					ReplyToMessage *struct {
-						MessageID int64  `json:"message_id"`
-						Text      string `json:"text"`
-						From      struct {
-							IsBot bool `json:"is_bot"`
-						} `json:"from"`
-					} `json:"reply_to_message"`
-					Location *struct {
-						Latitude  float64 `json:"latitude"`
-						Longitude float64 `json:"longitude"`
-					} `json:"location"`
-					Voice *struct {
-						FileID   string `json:"file_id"`
-						MIME     string `json:"mime_type"`
-						Duration int    `json:"duration"`
-					} `json:"voice"`
-					Audio *struct {
-						FileID   string `json:"file_id"`
-						MIME     string `json:"mime_type"`
-						Duration int    `json:"duration"`
-					} `json:"audio"`
-					Photo []struct {
-						FileID string `json:"file_id"`
-						Width  int    `json:"width"`
-						Height int    `json:"height"`
-					} `json:"photo"`
-					Document *struct {
-						FileID   string `json:"file_id"`
-						MIME     string `json:"mime_type"`
-						FileName string `json:"file_name"`
-					} `json:"document"`
-					Caption string `json:"caption"`
-					Chat    struct {
-						ID   int64  `json:"id"`
-						Type string `json:"type"`
-					} `json:"chat"`
-					From struct {
-						ID        int64  `json:"id"`
-						IsBot     bool   `json:"is_bot"`
-						Username  string `json:"username"`
-						FirstName string `json:"first_name"`
-					} `json:"from"`
-				} `json:"message"`
-				MyChatMember *struct {
-					Chat struct {
-						ID   int64  `json:"id"`
-						Type string `json:"type"`
-					} `json:"chat"`
-					NewChatMember struct {
-						Status string `json:"status"`
-					} `json:"new_chat_member"`
-				} `json:"my_chat_member"`
-				PollAnswer *struct {
-					PollID string `json:"poll_id"`
-					User   struct {
-						ID        int64  `json:"id"`
-						IsBot     bool   `json:"is_bot"`
-						Username  string `json:"username"`
-						FirstName string `json:"first_name"`
-					} `json:"user"`
-					OptionIDs []int `json:"option_ids"`
-				} `json:"poll_answer"`
-				Callback *struct {
-					ID      string `json:"id"`
-					Data    string `json:"data"`
-					Message struct {
-						Chat struct {
-							ID   int64  `json:"id"`
-							Type string `json:"type"`
-						} `json:"chat"`
-					} `json:"message"`
-					From struct {
-						ID        int64  `json:"id"`
-						IsBot     bool   `json:"is_bot"`
-						Username  string `json:"username"`
-						FirstName string `json:"first_name"`
-					} `json:"from"`
-				} `json:"callback_query"`
-				// WidgetQuery is a tap inside a live Widget (TelegramWidget.request
-				// in the widget's own JS). shared_widget_query is not handled: Ziz
-				// never sends is_shared widgets.
-				WidgetQuery *struct {
-					ID        string `json:"id"`
-					MessageID int64  `json:"message_id"`
-					Data      string `json:"data"`
-					Chat      struct {
-						ID   int64  `json:"id"`
-						Type string `json:"type"`
-					} `json:"chat"`
-					From struct {
-						ID        int64  `json:"id"`
-						IsBot     bool   `json:"is_bot"`
-						Username  string `json:"username"`
-						FirstName string `json:"first_name"`
-					} `json:"from"`
-				} `json:"widget_query"`
-			}
-			err := c.call(ctx, "getUpdates", map[string]any{
-				"offset": offset, "timeout": 30, "allowed_updates": []string{"message", "callback_query", "my_chat_member", "poll", "poll_answer", "widget_query"},
-			}, &updates)
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				wait := backoff
-				var ae *apiError
-				if errors.As(err, &ae) && ae.RetryAfter > 0 {
-					wait = time.Duration(ae.RetryAfter) * time.Second
-				}
-				c.Log.Warn("telegram: getUpdates failed", "err", err, "retry_in", wait)
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(wait):
-				}
-				backoff = min(backoff*2, 30*time.Second)
-				continue
-			}
-			backoff = time.Second
-
-			for _, u := range updates {
-				offset = u.UpdateID + 1 // confirms this update on the next call
-				if joined := u.MyChatMember; joined != nil {
-					if c.IncludeGroups && (joined.Chat.Type == "group" || joined.Chat.Type == "supergroup") && (joined.NewChatMember.Status == "member" || joined.NewChatMember.Status == "administrator") {
-						if !yield(Message{ChatID: joined.Chat.ID, ChatType: joined.Chat.Type, Joined: true, Date: time.Now()}) {
-							return
-						}
-					}
-					continue
-				}
-				if answer := u.PollAnswer; answer != nil {
-					if c.IncludeGroups && !answer.User.IsBot {
-						if !yield(Message{UserID: answer.User.ID, Username: answer.User.Username, FirstName: answer.User.FirstName, Date: time.Now(), PollAnswer: &PollAnswer{PollID: answer.PollID, OptionIDs: answer.OptionIDs}}) {
-							return
-						}
-					}
-					continue
-				}
-				if cb := u.Callback; cb != nil {
-					isGroup := cb.Message.Chat.Type == "group" || cb.Message.Chat.Type == "supergroup"
-					if cb.From.IsBot || (isGroup && !c.IncludeGroups) {
-						continue
-					}
-					if !yield(Message{ChatID: cb.Message.Chat.ID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {
-						return
-					}
-					continue
-				}
-				if wq := u.WidgetQuery; wq != nil {
-					if wq.From.IsBot {
-						continue
-					}
-					if !yield(Message{ChatID: wq.Chat.ID, UserID: wq.From.ID, ChatType: wq.Chat.Type, Username: wq.From.Username, FirstName: wq.From.FirstName, Date: time.Now(), WidgetQueryID: wq.ID, WidgetData: wq.Data, WidgetMessageID: wq.MessageID}) {
-						return
-					}
-					continue
-				}
-				m := u.Message
-				if m == nil || (m.Chat.Type != "private" && (!c.IncludeGroups || (m.Chat.Type != "group" && m.Chat.Type != "supergroup"))) || m.From.IsBot ||
-					(m.Text == "" && m.Location == nil && m.Voice == nil && m.Audio == nil && len(m.Photo) == 0 && m.Document == nil) {
-					continue
-				}
-				date := time.Unix(m.Date, 0)
-				if date.Before(since) {
-					continue
-				}
-				msg := Message{
-					ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username,
-					FirstName: m.From.FirstName, Text: m.Text, Date: date,
-				}
-				if m.ReplyToMessage != nil {
-					msg.ReplyText = m.ReplyToMessage.Text
-					msg.ReplyToID = m.ReplyToMessage.MessageID
-					msg.ReplyToBot = m.ReplyToMessage.From.IsBot
-				}
-				switch {
-				case m.Location != nil:
-					msg.Location = &Location{Lat: m.Location.Latitude, Lon: m.Location.Longitude}
-				case m.Voice != nil:
-					msg.Voice = &Voice{FileID: m.Voice.FileID, MIME: m.Voice.MIME, Duration: time.Duration(m.Voice.Duration) * time.Second}
-				case m.Audio != nil:
-					msg.Voice = &Voice{FileID: m.Audio.FileID, MIME: m.Audio.MIME, Duration: time.Duration(m.Audio.Duration) * time.Second}
-				case len(m.Photo) > 0:
-					largest := m.Photo[len(m.Photo)-1]
-					msg.Text = m.Caption
-					msg.Photo = &Photo{FileID: largest.FileID, MIME: "image/jpeg", Caption: m.Caption}
-				case m.Document != nil && strings.HasPrefix(m.Document.MIME, "image/"):
-					msg.Text = m.Caption
-					msg.Photo = &Photo{FileID: m.Document.FileID, MIME: m.Document.MIME, Caption: m.Caption}
-				case m.Document != nil:
-					msg.Text = m.Caption
-					msg.Document = &Document{FileID: m.Document.FileID, MIME: m.Document.MIME, FileName: m.Document.FileName, Caption: m.Caption}
-				}
-				if !yield(msg) {
-					return
-				}
-			}
-		}
-	}
-}
-
 // Send delivers Markdown to a chat as Telegram HTML. A Bot API entity parse
 // error is retried as safe plain text, so a surprising model response never
 // makes Ziz silently lose an answer.
@@ -591,63 +392,6 @@ func isParseError(err error) bool {
 	var ae *apiError
 	return errors.As(err, &ae) && ae.Code == http.StatusBadRequest &&
 		(strings.Contains(strings.ToLower(ae.Desc), "parse entities") || strings.Contains(strings.ToLower(ae.Desc), "can't parse"))
-}
-
-// SendPhoto delivers a PNG screenshot with an optional caption.
-func (c *Client) SendPhoto(ctx context.Context, chatID int64, png []byte, caption string) error {
-	err := c.sendPhoto(ctx, chatID, png, render.Telegram(caption), true)
-	if isParseError(err) {
-		return c.sendPhoto(ctx, chatID, png, render.Plain(caption), false)
-	}
-	return err
-}
-
-func (c *Client) sendPhoto(ctx context.Context, chatID int64, png []byte, caption string, html bool) error {
-	var body bytes.Buffer
-	w := multipart.NewWriter(&body)
-	_ = w.WriteField("chat_id", strconv.FormatInt(chatID, 10))
-	if caption != "" {
-		_ = w.WriteField("caption", caption)
-	}
-	if html {
-		_ = w.WriteField("parse_mode", "HTML")
-	}
-	f, err := w.CreateFormFile("photo", "browser.png")
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(png); err != nil {
-		return err
-	}
-	if err = w.Close(); err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/bot%s/sendPhoto", c.BaseURL, c.Token), &body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	var env struct {
-		OK          bool   `json:"ok"`
-		ErrorCode   int    `json:"error_code"`
-		Description string `json:"description"`
-	}
-	if err = json.Unmarshal(raw, &env); err != nil {
-		return fmt.Errorf("telegram: HTTP %d: decode: %w", resp.StatusCode, err)
-	}
-	if !env.OK {
-		return &apiError{Code: env.ErrorCode, Desc: env.Description}
-	}
-	return nil
 }
 
 // AskLocation sends text with a one-tap "share location" button under the

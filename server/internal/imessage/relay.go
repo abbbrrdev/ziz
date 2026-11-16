@@ -20,6 +20,7 @@ import (
 const (
 	relayPollWait  = 25 * time.Second
 	relayMaxPhoto  = 12 << 20
+	relayMaxDoc    = 10 << 20 // задача 30's own MaxFileBytes limit
 	relayMaxJSON   = relayMaxPhoto*4/3 + (64 << 10) // base64 image plus metadata
 	relayMaxQueued = 256
 )
@@ -27,12 +28,14 @@ const (
 // Delivery is an outgoing item waiting for the macOS relay. GroupID is a
 // Messages chat GUID; an empty GroupID addresses a person in To.
 type Delivery struct {
-	ID        string `json:"id"`
-	To        string `json:"to,omitempty"`
-	GroupID   string `json:"group_id,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Photo     []byte `json:"photo,omitempty"`
-	PhotoMIME string `json:"photo_mime,omitempty"`
+	ID           string `json:"id"`
+	To           string `json:"to,omitempty"`
+	GroupID      string `json:"group_id,omitempty"`
+	Text         string `json:"text,omitempty"`
+	Photo        []byte `json:"photo,omitempty"`
+	PhotoMIME    string `json:"photo_mime,omitempty"`
+	Document     []byte `json:"document,omitempty"`
+	DocumentName string `json:"document_name,omitempty"`
 }
 
 type pollRequest struct {
@@ -116,6 +119,18 @@ func (h *RelayHub) SendPhoto(_ context.Context, to string, photo []byte, caption
 	return h.enqueue(Delivery{To: to, Text: caption, Photo: copyPhoto, PhotoMIME: http.DetectContentType(photo)})
 }
 
+// SendDocument queues an arbitrary file under its real filename (задача 30).
+func (h *RelayHub) SendDocument(_ context.Context, to, filename string, data []byte) error {
+	if len(data) == 0 || len(data) > relayMaxDoc {
+		return errors.New("invalid iMessage document size")
+	}
+	if strings.TrimSpace(filename) == "" {
+		return errors.New("iMessage document needs a filename")
+	}
+	copyData := append([]byte(nil), data...)
+	return h.enqueue(Delivery{To: to, Document: copyData, DocumentName: filename})
+}
+
 func (h *RelayHub) enqueue(d Delivery) error {
 	if strings.TrimSpace(d.To) == "" && strings.TrimSpace(d.GroupID) == "" {
 		return errors.New("iMessage relay has no recipient")
@@ -197,12 +212,14 @@ func (h *RelayHub) ackLocked(id string) bool {
 		return false
 	}
 	h.queue[0].Photo = nil
+	h.queue[0].Document = nil
 	h.queue = h.queue[1:]
 	return true
 }
 
 func cloneDelivery(in Delivery) Delivery {
 	in.Photo = append([]byte(nil), in.Photo...)
+	in.Document = append([]byte(nil), in.Document...)
 	return in
 }
 
