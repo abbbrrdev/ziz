@@ -124,6 +124,56 @@ func TestLoadOnboardingAccess(t *testing.T) {
 	}
 }
 
+// TestLoadPrivacyURLDefaultsToFullPublicURL covers the fix: an unset
+// ZIZ_PRIVACY_URL used to default to the bare path "/privacy", which
+// Telegram renders as a bot command (a message starting with "/") rather
+// than a link when relayed in the onboarding greeting.
+func TestLoadPrivacyURLDefaultsToFullPublicURL(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz")
+	c, err := Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PrivacyURL != "https://ziz.example.kz/privacy" {
+		t.Errorf("PrivacyURL = %q, want a full URL built from ZIZ_PUBLIC_URL", c.PrivacyURL)
+	}
+
+	// A trailing slash on ZIZ_PUBLIC_URL must not produce a doubled slash.
+	t.Setenv("ZIZ_PUBLIC_URL", "https://ziz.example.kz/")
+	c, err = Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PrivacyURL != "https://ziz.example.kz/privacy" {
+		t.Errorf("PrivacyURL = %q, want no doubled slash", c.PrivacyURL)
+	}
+
+	// An explicit ZIZ_PRIVACY_URL always wins over ZIZ_PUBLIC_URL.
+	t.Setenv("ZIZ_PRIVACY_URL", "https://other.example/policy")
+	c, err = Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PrivacyURL != "https://other.example/policy" {
+		t.Errorf("PrivacyURL = %q, want the explicit override", c.PrivacyURL)
+	}
+	t.Setenv("ZIZ_PRIVACY_URL", "")
+
+	// With neither set (local dev/CLI, no public host at all) the bare path
+	// is the only thing left to fall back to — it just never reaches a
+	// messenger as a bot command, since that always implies ZIZ_PUBLIC_URL.
+	t.Setenv("ZIZ_PUBLIC_URL", "")
+	c, err = Load("does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PrivacyURL != "/privacy" {
+		t.Errorf("PrivacyURL = %q, want the bare-path fallback with no public host", c.PrivacyURL)
+	}
+}
+
 func TestLoadTTSSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_TTS", "on")

@@ -708,10 +708,12 @@ func Load(envFile string) (*Config, error) {
 	if c.InvitesPerUser, err = strconv.Atoi(get("ZIZ_INVITES_PER_USER", "0")); err != nil || c.InvitesPerUser < 0 {
 		return nil, errors.New("ZIZ_INVITES_PER_USER must be a non-negative integer")
 	}
-	c.PrivacyURL = strings.TrimSpace(get("ZIZ_PRIVACY_URL", "/privacy"))
-	if c.PrivacyURL == "" {
-		return nil, errors.New("ZIZ_PRIVACY_URL must not be empty")
-	}
+	// PrivacyURL is resolved against PublicURL further down (ZIZ_PUBLIC_URL
+	// is parsed later in Load): an empty ZIZ_PRIVACY_URL must become a full
+	// "https://.../privacy" address, never the bare "/privacy" it used to
+	// default to — Telegram renders a message that starts with "/" as a
+	// bot command, not a link.
+	c.PrivacyURL = strings.TrimSpace(get("ZIZ_PRIVACY_URL", ""))
 	c.PrivacyVersion = strings.TrimSpace(get("ZIZ_PRIVACY_VERSION", "v1"))
 	if c.PrivacyVersion == "" {
 		return nil, errors.New("ZIZ_PRIVACY_VERSION must not be empty")
@@ -896,6 +898,17 @@ func Load(envFile string) (*Config, error) {
 	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
 	if (c.Sites || c.RecipeGallery || c.Helpers) && c.PublicURL == "" {
 		return nil, errors.New("ZIZ_SITES, ZIZ_RECIPE_GALLERY или ZIZ_HELPERS включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка)")
+	}
+	if c.PrivacyURL == "" {
+		if c.PublicURL != "" {
+			c.PrivacyURL = c.PublicURL + "/privacy"
+		} else {
+			// No public host configured at all (local dev/CLI) — there is
+			// nothing to build a full URL from. The bare path is only ever
+			// relayed to a real messenger when ZIZ_PUBLIC_URL is also set,
+			// so this fallback never reaches a chat as a bot command.
+			c.PrivacyURL = "/privacy"
+		}
 	}
 
 	secretKeyRaw, err := resolveSecret(os.Getenv("ZIZ_SECRET_KEY"))

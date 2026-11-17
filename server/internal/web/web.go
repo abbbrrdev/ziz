@@ -35,7 +35,7 @@ func New(publicURL string, log *slog.Logger) *Server {
 		writeText(w, http.StatusOK, "ok")
 	})
 	s.mux.HandleFunc("GET /{$}", homePage)
-	s.mux.HandleFunc("GET /privacy", privacyPage)
+	s.mux.HandleFunc("GET /privacy", s.handlePrivacy)
 	return s
 }
 
@@ -140,16 +140,4 @@ func WriteHTML(w http.ResponseWriter, status int, title, body string) {
 
 func homePage(w http.ResponseWriter, _ *http.Request) {
 	writeHTML(w, http.StatusOK, "Ziz", "<p>Ziz — персональный ИИ-помощник в Telegram и WhatsApp.</p><p><a href=\"/privacy\">Политика конфиденциальности</a></p>")
-}
-
-func privacyPage(w http.ResponseWriter, _ *http.Request) {
-	writeHTML(w, http.StatusOK, "Политика конфиденциальности Ziz", `
-<p>Ziz — личный ИИ-помощник одного человека (закрытый тест). Этот сервер обрабатывает только
-данные тех, кто сам обратился к Ziz в Telegram или WhatsApp.</p>
-<p>Если ты подключаешь почту: Ziz читает и отправляет письма только по твоей просьбе в чате,
-хранит токен доступа к твоему аккаунту Google в зашифрованном виде и не передаёт его и
-содержимое писем третьим лицам. Отключить доступ можно в любой момент фразой «отключи почту»
-в чате с Ziz.</p>
-<p>Деньги и данные банковских карт никогда не проходят через Ziz.</p>
-<p>Вопросы — автору Ziz напрямую.</p>`)
 }
