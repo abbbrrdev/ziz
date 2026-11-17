@@ -10,6 +10,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/memory"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 func memoryTools() []tool {
@@ -98,6 +99,7 @@ func (a *Agent) indexMemory(ctx context.Context, handle string, records ...memor
 		return
 	}
 	generation := a.memory.BeginIndex(handle)
+	ctx = usage.With(ctx, handle, usage.FeatureMemory)
 	// Ollama may take seconds on botest. Indexing must never keep the reply in
 	// the dispatcher; Store.Index first retains keyword-searchable text and
 	// quietly leaves a vector pending when the embedder is down.

@@ -66,6 +66,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
 - `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
 - `speech.md` — `internal/speech`: распознавание голосовых и TTS OpenAI (OGG/Opus)
+- `usage.md` — `internal/usage`: приватный учёт использования и оценок расходов (`ZIZ_USAGE=on`)
 - `mcp.md` — `internal/mcp`: минимальный клиент Model Context Protocol
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`

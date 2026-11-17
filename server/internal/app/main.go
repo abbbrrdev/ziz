@@ -19,7 +19,6 @@ import (
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/classroom"
-	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/codeagent"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
@@ -35,13 +34,11 @@ import (
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
-	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
 	"github.com/rauan/ziz/internal/rfq"
-	llmrouter "github.com/rauan/ziz/internal/router"
 	"github.com/rauan/ziz/internal/shortlink"
 	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/speech"
@@ -50,6 +47,7 @@ import (
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
 	"github.com/rauan/ziz/internal/twogis"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/watch"
 	"github.com/rauan/ziz/internal/weather"
@@ -84,6 +82,8 @@ func Main(plugins ...Channel) {
 		err = doctor(ctx, plugins)
 	case "memory-bench":
 		err = memoryBench(ctx)
+	case "usage":
+		err = usageCmd(os.Args[2:])
 	case "send":
 		if len(os.Args) < 4 {
 			err = errors.New("usage: ziz send <+7…|email|tg:id|wa:jid> <text>")
@@ -107,7 +107,7 @@ func Main(plugins ...Channel) {
 		}
 		fmt.Printf("ziz %s (channels: %s)\n", Version, strings.Join(names, ", "))
 	default:
-		err = fmt.Errorf("unknown command %q (serve | chat | doctor | send | call | device | imessage-relay | version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve | chat | doctor | usage | send | call | device | imessage-relay | version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ziz:", err)
@@ -130,6 +130,7 @@ type app struct {
 	agent  *agent.Agent
 	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
 	tts    speech.Synthesizer
+	usage  *usage.Recorder
 
 	outreach    *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	calls       *voice.Service    // nil when phone calls are off or not configured
@@ -200,14 +201,23 @@ func setup() (*app, error) {
 		return nil, err
 	}
 	log := newLogger()
+	usageStore, err := usage.Open(cfg.DataDir, usage.Options{Enabled: cfg.Usage, Location: cfg.Location, DailyLimitUSD: cfg.UsageDailyLimitUSD, Logger: log})
+	if err != nil {
+		return nil, err
+	}
 	st, err := store.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 	mcpServers := connectMCPServers(cfg.MCPServers, log)
-	ag := agent.New(newLLM(cfg), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	for _, server := range mcpServers {
+		if server.Client != nil {
+			server.Client.Usage = usageStore
+		}
+	}
+	ag := agent.New(newLLM(cfg, usageStore), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
 	if cfg.Memory {
-		memoryStore, err := openMemory(cfg)
+		memoryStore, err := openMemory(cfg, usageStore)
 		if err != nil {
 			return nil, fmt.Errorf("memory: %w", err)
 		}
@@ -221,7 +231,7 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	speechClient := newSpeechClient(cfg)
-	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, web: webSrv, mcpServers: mcpServers}
+	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, web: webSrv, mcpServers: mcpServers}
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)
@@ -348,9 +358,9 @@ func setup() (*app, error) {
 		if cfg.LocalURL != "" && cfg.LocalModel != "" {
 			lc := local.New(cfg.LocalURL, cfg.LocalModel)
 			lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
-			localModel = lc
+			localModel = usage.WrapModel(lc, usageStore, "local", cfg.LocalModel)
 		}
-		siteService := sites.NewService(siteStore, sites.NewFiller(cloudLLM(cfg), localModel), cfg.PublicURL)
+		siteService := sites.NewService(siteStore, sites.NewFiller(cloudLLM(cfg, usageStore), localModel), cfg.PublicURL)
 		siteService.SetPerUserLimit(cfg.SitesPerUser)
 		a.sites = siteService
 		a.sitesRecovered = siteStore.RecoveredCorrupt()
@@ -435,40 +445,10 @@ func setup() (*app, error) {
 			return nil, fmt.Errorf("helpers: %w", err)
 		}
 		a.helpers = helperStore
-		a.helperMeal = helpers.NewMealClassifier(cloudPhotoLLM(cfg))
+		a.helperMeal = helpers.NewMealClassifier(cloudPhotoLLM(cfg, usageStore))
 		ag.SetHelperActions(newHelperManager(a))
 	}
 	return a, nil
-}
-
-func newLLM(cfg *config.Config) agent.LLM {
-	cloud := cloudLLM(cfg)
-	if cfg.Router == llmrouter.ModeCloud {
-		return cloud
-	}
-	lc := local.New(cfg.LocalURL, cfg.LocalModel)
-	lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
-	return &llmrouter.Router{
-		Local: lc, Cloud: cloud, Mode: cfg.Router, Timeout: cfg.LocalTimeout,
-		MaxLocalStep: cfg.LocalMaxSteps, MaxInput: cfg.LocalMaxInput, Log: newLogger(),
-	}
-}
-
-// cloudLLM is the big model: OpenAI or Anthropic.
-func cloudLLM(cfg *config.Config) agent.LLM {
-	if cfg.Provider == config.ProviderOpenAI {
-		return openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning)
-	}
-	return claude.New(cfg.APIKey, cfg.Model)
-}
-
-// cloudPhotoLLM deliberately bypasses the local-model router: photos need a
-// vision-capable cloud model and must not be flattened into local text.
-func cloudPhotoLLM(cfg *config.Config) agent.LLM {
-	if cfg.Provider == config.ProviderOpenAI {
-		return openai.New(cfg.APIKey, cfg.PhotoModel, cfg.Reasoning)
-	}
-	return claude.New(cfg.APIKey, cfg.PhotoModel)
 }
 
 // enabledPlugins returns the plugins switched on in ZIZ_CHANNEL and fails on

@@ -79,12 +79,12 @@ type Line struct {
 }
 
 type Result struct {
-	Status     string        `json:"status"` // confirmed | declined | needs_decision | no_answer | failed
-	Summary    string        `json:"summary"`
-	StartsAt   string        `json:"starts_at,omitempty"` // "YYYY-MM-DD HH:MM" local time, set when status is confirmed and a specific time was agreed
-	Address    string        `json:"address,omitempty"`   // the business's address, if mentioned or already known
-	People     int           `json:"people,omitempty"`    // party size, if relevant
-	Transcript []Line        `json:"transcript,omitempty"`
+	Status     string `json:"status"` // confirmed | declined | needs_decision | no_answer | failed
+	Summary    string `json:"summary"`
+	StartsAt   string `json:"starts_at,omitempty"` // "YYYY-MM-DD HH:MM" local time, set when status is confirmed and a specific time was agreed
+	Address    string `json:"address,omitempty"`   // the business's address, if mentioned or already known
+	People     int    `json:"people,omitempty"`    // party size, if relevant
+	Transcript []Line `json:"transcript,omitempty"`
 	// ConsentAnswers carries elder.AreaHelp/AreaAlerts/AreaDigest answers
 	// from the consent call (ElderConsent) — empty for every other call.
 	ConsentAnswers map[string]bool `json:"-"`
@@ -125,6 +125,9 @@ type Service struct {
 	// only when Identify finds nothing (see incoming.go). nil disables
 	// elder mode for incoming calls.
 	IdentifyElder func(phone string) (elder.Elder, bool)
+	// OnFinished observes completed outbound calls for local accounting. It
+	// receives metadata/counters only; callers must not retain transcripts.
+	OnFinished func(Request, Result)
 
 	slots chan struct{} // concurrent calls
 }
@@ -227,6 +230,9 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 	go func() {
 		defer func() { <-s.slots }()
 		res := s.call(ctx, req, target)
+		if s.OnFinished != nil {
+			s.OnFinished(req, res)
+		}
 		done(req, res)
 	}()
 	return target, nil

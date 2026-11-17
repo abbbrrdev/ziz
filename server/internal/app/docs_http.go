@@ -27,7 +27,7 @@ func (a *app) registerDocsRoutes(r router) error {
 	m.SetProgressNotify(func(ctx context.Context, owner, text string) {
 		_ = r.Send(ctx, owner, text)
 	})
-	m.SetGenerate(newGenModels(a.cfg, a.log), newDocFactSearcher(a.mcpServers))
+	m.SetGenerate(newGenModels(a.cfg, a.log, a.usage), newDocFactSearcher(a.mcpServers))
 	a.agent.SetDocsActions(m)
 	a.web.Handle("GET /d/{token}", a.handleDocDownload)
 	return nil

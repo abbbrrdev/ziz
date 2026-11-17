@@ -9,6 +9,7 @@ import (
 
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/research"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // registerResearchRoutes wires задача 34's research_start tool — a new,
@@ -27,7 +28,7 @@ func (a *app) registerResearchRoutes(r router) error {
 		return errors.New("ZIZ_RESEARCH включён, но docStore не инициализирован (нужен ZIZ_DOCS=on)")
 	}
 	docs := newDocManager(a, r, a.docStore)
-	gen := newGenModels(a.cfg, a.log) // задача 30b's cloud-first router, reused as-is for research
+	gen := newGenModels(a.cfg, a.log, a.usage) // задача 30b's cloud-first router, reused as-is for research
 	search := newResearchSearcher(a.mcpServers)
 	if search == nil {
 		a.log.Warn("research: no configured \"search\" MCP server with web_search — every research will find nothing")
@@ -82,6 +83,7 @@ func (m *researchManager) run(owner string, req research.Request) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 	defer cancel()
+	ctx = usage.With(ctx, owner, usage.FeatureResearch)
 
 	report, err := research.Run(ctx, research.Deps{Model: m.model, Search: m.search.Search}, req)
 	if err != nil {

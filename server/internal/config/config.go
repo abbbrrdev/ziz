@@ -152,6 +152,10 @@ type Config struct {
 	GitHubOAuthClientSecret string            // ZIZ_GITHUB_OAUTH_CLIENT_SECRET
 	OperatorChat            string            // ZIZ_OPERATOR_CHAT: Telegram group handle (tg:-100…); empty disables handoff
 	Operators               map[string]string // ZIZ_OPERATORS: tg:<id>=display name pairs allowed to operate
+	// Usage records only counters and pseudonymous owner hashes in data/usage.
+	Usage              bool    // ZIZ_USAGE=on
+	UsageDailyReport   string  // ZIZ_USAGE_DAILY_REPORT=off|HH:MM
+	UsageDailyLimitUSD float64 // ZIZ_USAGE_DAILY_LIMIT_USD; 0 disables alert
 
 	// Group chats are opt-in. In test mode only the explicit allow-list is
 	// served; all other groups get one short notice and Ziz leaves them.
@@ -645,6 +649,26 @@ func Load(envFile string) (*Config, error) {
 			// the internal transport identifier to the person in the chat.
 			c.Operators[handle] = strings.TrimSpace(name)
 		}
+	}
+	switch strings.ToLower(get("ZIZ_USAGE", "off")) {
+	case "", "off", "false", "0":
+		c.Usage = false
+	case "on", "true", "1":
+		c.Usage = true
+	default:
+		return nil, errors.New("ZIZ_USAGE must be on or off")
+	}
+	c.UsageDailyReport = strings.TrimSpace(get("ZIZ_USAGE_DAILY_REPORT", "off"))
+	if c.UsageDailyReport == "" {
+		c.UsageDailyReport = "off"
+	}
+	if !strings.EqualFold(c.UsageDailyReport, "off") {
+		if _, err := time.Parse("15:04", c.UsageDailyReport); err != nil {
+			return nil, errors.New("ZIZ_USAGE_DAILY_REPORT must be off or HH:MM")
+		}
+	}
+	if c.UsageDailyLimitUSD, err = strconv.ParseFloat(get("ZIZ_USAGE_DAILY_LIMIT_USD", "0"), 64); err != nil || c.UsageDailyLimitUSD < 0 {
+		return nil, errors.New("ZIZ_USAGE_DAILY_LIMIT_USD must be a non-negative number")
 	}
 	c.Groups = strings.ToLower(get("ZIZ_GROUPS", "off"))
 	switch c.Groups {

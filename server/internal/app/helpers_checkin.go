@@ -10,6 +10,7 @@ import (
 	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/store"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // Elder mode already proved this exact split (store ops vs. the background
@@ -98,7 +99,7 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	if captionRequestsSomethingElse(caption) {
 		return false
 	}
-	est, err := a.helperMeal.Estimate(ctx, image, mime, caption)
+	est, err := a.helperMeal.Estimate(usage.With(ctx, handle, usage.FeaturePhoto), image, mime, caption)
 	if err != nil {
 		a.log.Warn("helpers: meal photo estimate", "owner", handle, "err", err)
 		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] Не получилось распознать фото — можешь написать пару слов текстом?", active.Icon, active.Name))

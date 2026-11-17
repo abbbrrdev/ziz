@@ -16,6 +16,7 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // When no category is given, kino_events spans all of them — capped per
@@ -283,7 +284,10 @@ func mcpTools(servers []MCPServer) []tool {
 			name, toolName := s.Name+"__"+t.Name, t.Name
 			out = append(out, tool{
 				def: claude.Tool{Name: name, Description: t.Description, InputSchema: t.InputSchema},
-				run: func(ctx context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (any, error) {
+				run: func(ctx context.Context, _ *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+					if strings.EqualFold(s.Name, "search") {
+						ctx = usage.With(ctx, tc.handle, usage.FeatureSearch)
+					}
 					text, err := client.CallTool(ctx, toolName, in)
 					if err != nil {
 						return nil, err

@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // incomingPollVote resolves a vote on a native poll Ziz created for a
@@ -160,6 +162,10 @@ func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon 
 // The caller must already have checked the audio's duration — this always
 // downloads-free bytes straight into memory and never writes them to disk.
 func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte, mime string, identities ...string) {
+	a.incomingVoiceDuration(d, r, handle, audio, mime, 0, identities...)
+}
+
+func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audio []byte, mime string, duration time.Duration, identities ...string) {
 	if !a.allowed(d, r, handle, identities) {
 		return
 	}
@@ -179,6 +185,7 @@ func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte
 			"Вежливо попроси написать текстом или прислать ещё раз.]")
 		return
 	}
+	a.recordUsage(usage.With(d.ctx, handle, usage.FeatureSTT), usage.Event{Provider: "openai", Model: a.speech.Model, Requests: 1, AudioSeconds: duration.Seconds()})
 	text = strings.TrimSpace(text)
 	if text == "" {
 		d.dispatch(handle, handle, "[Я отправил голосовое, но там, кажется, не было разборчивой речи (тишина или шум). "+

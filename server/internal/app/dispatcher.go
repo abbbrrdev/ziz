@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // ---------- dispatcher: one worker per contact ----------
@@ -96,7 +98,8 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 		}
 
 		stopTyping := showTyping(d.ctx, d.out, replyTo)
-		replies, err := d.a.agent.Handle(d.ctx, handle, strings.Join(parts, "\n"))
+		chatCtx := usage.With(d.ctx, handle, usage.FeatureChat)
+		replies, err := d.a.agent.Handle(chatCtx, handle, strings.Join(parts, "\n"))
 		stopTyping()
 
 		if err != nil {
@@ -117,10 +120,13 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 					audio, err := d.a.tts.Synthesize(d.ctx, voiceText, speed)
 					if err != nil {
 						d.a.log.Warn("tts failed", "chars", len([]rune(voiceText)), "error", true)
-					} else if err := audioOut.SendAudio(d.ctx, replyTo, audio); err != nil {
-						d.a.log.Warn("send voice failed", "bytes", len(audio), "error", true)
 					} else {
-						d.a.log.Info("tts sent", "chars", len([]rune(voiceText)), "bytes", len(audio))
+						d.a.recordUsage(usage.With(d.ctx, handle, usage.FeatureTTS), usage.Event{Provider: "openai", Model: "tts-1", Requests: 1, TTSCharacters: int64(len([]rune(voiceText)))})
+						if err := audioOut.SendAudio(d.ctx, replyTo, audio); err != nil {
+							d.a.log.Warn("send voice failed", "bytes", len(audio), "error", true)
+						} else {
+							d.a.log.Info("tts sent", "chars", len([]rune(voiceText)), "bytes", len(audio))
+						}
 					}
 				}
 			}

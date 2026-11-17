@@ -219,6 +219,26 @@ func TestLoadOperatorDisplayNames(t *testing.T) {
 	}
 }
 
+func TestLoadUsageSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_USAGE", "on")
+	t.Setenv("ZIZ_USAGE_DAILY_REPORT", "23:00")
+	t.Setenv("ZIZ_USAGE_DAILY_LIMIT_USD", "4.25")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Usage || c.UsageDailyReport != "23:00" || c.UsageDailyLimitUSD != 4.25 {
+		t.Fatalf("usage config = %#v, %v", c, err)
+	}
+	t.Setenv("ZIZ_USAGE_DAILY_REPORT", "tonight")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid daily usage report time accepted")
+	}
+	t.Setenv("ZIZ_USAGE_DAILY_REPORT", "off")
+	t.Setenv("ZIZ_USAGE_DAILY_LIMIT_USD", "-1")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("negative usage limit accepted")
+	}
+}
+
 func TestLoadGroupSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_GROUPS", "test")

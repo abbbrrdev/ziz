@@ -10,15 +10,20 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/memory"
+	"github.com/rauan/ziz/internal/usage"
 )
 
-func openMemory(cfg *config.Config) (*memory.Store, error) {
+func openMemory(cfg *config.Config, meters ...*usage.Recorder) (*memory.Store, error) {
+	var meter *usage.Recorder
+	if len(meters) > 0 {
+		meter = meters[0]
+	}
 	var embedder memory.Embedder
 	switch cfg.MemoryEmbeddings {
 	case "ollama":
 		embedder = memory.NewOllamaEmbedder(cfg.MemoryOllamaURL, cfg.MemoryOllamaModel)
 	case "openai":
-		embedder = memory.NewOpenAIEmbedder(cfg.OpenAIKey, cfg.MemoryOpenAIModel)
+		embedder = memory.NewOpenAIEmbedder(cfg.OpenAIKey, cfg.MemoryOpenAIModel, meter)
 	default:
 		return nil, fmt.Errorf("unknown memory embeddings %q", cfg.MemoryEmbeddings)
 	}

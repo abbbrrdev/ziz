@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/speech"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/voice"
 )
 
@@ -42,6 +43,19 @@ func (a *app) markCallSent(handle string) {
 	}
 }
 
+func (a *app) recordCallUsage(req voice.Request, res voice.Result) {
+	if res.Duration <= 0 {
+		return
+	}
+	ctx := usage.With(context.Background(), req.Owner, usage.FeatureCalls)
+	minutes := res.Duration.Minutes()
+	a.recordUsage(ctx, usage.Event{Provider: "zadarma", Model: "outbound", Requests: 1, CallMinutes: minutes})
+	// Realtime exposes no final token usage on this legacy session path; keep
+	// the measured audio duration so an unknown-price warning is explicit
+	// instead of inventing a token estimate.
+	a.recordUsage(ctx, usage.Event{Provider: "openai", Model: a.cfg.VoiceModel, Requests: 1, AudioSeconds: res.Duration.Seconds()})
+}
+
 // onIncomingCall reacts to Service.Listen once a call to Ziz's own number is
 // over: a stranger just gets logged (there's no chat to tell), a known
 // caller gets a short note in their own conversation — whatever they asked
@@ -57,6 +71,11 @@ func (a *app) onIncomingCall(d *dispatcher, r voice.IncomingResult) {
 	if !r.Known {
 		a.log.Info("incoming call: unknown number", "from", r.From, "duration", r.Duration)
 		return
+	}
+	if r.Duration > 0 {
+		ctx := usage.With(context.Background(), r.Handle, usage.FeatureCalls)
+		a.recordUsage(ctx, usage.Event{Provider: "zadarma", Model: "inbound", Requests: 1, CallMinutes: r.Duration.Minutes()})
+		a.recordUsage(ctx, usage.Event{Provider: "openai", Model: a.cfg.VoiceModel, Requests: 1, AudioSeconds: r.Duration.Seconds()})
 	}
 	d.dispatch(r.Handle, r.Handle, incomingCallNote(r))
 }
@@ -159,4 +178,3 @@ func callOnce(ctx context.Context, phone, purpose string) error {
 	}
 	return nil
 }
-

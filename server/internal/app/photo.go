@@ -11,6 +11,7 @@ import (
 
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/photo"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 const photoTTL = 20 * time.Minute
@@ -112,6 +113,7 @@ func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
 }
 
 func (m *photoManager) classify(ctx context.Context, owner string, image []byte, mime, caption string) (photo.Classification, bool) {
+	ctx = usage.With(ctx, owner, usage.FeaturePhoto)
 	normalized, err := photo.Normalize(photo.Input{Bytes: image, MIME: mime, Caption: caption})
 	if err != nil {
 		_ = m.r.Send(ctx, owner, "Не смог разобрать это изображение: "+err.Error()+". Пришли JPEG или PNG поменьше.")

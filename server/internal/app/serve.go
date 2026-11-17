@@ -89,7 +89,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.agent.SetBriefingSender(rm)
 	}
 	if (a.cfg.Photos || a.cfg.PhotoShop) && rm != nil {
-		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg)), a.photoShop)
+		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg, a.usage)), a.photoShop)
 	}
 	if a.cfg.RFQ {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
@@ -234,6 +234,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 // by startHTTP/registerRoutes/startWebBrowser: mail, tasks, recipes, live
 // operator tickets, business outreach, Ziz Desktop and phone calls.
 func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) error {
+	a.startUsageReports(ctx, r, wg)
 	if a.google != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchMail(ctx, d) }()
@@ -290,6 +291,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 			a.log.Warn("calls disabled", "reason", err)
 		} else {
 			a.calls = svc
+			svc.OnFinished = a.recordCallUsage
 			a.agent.SetCaller(func(_ context.Context, owner string, r agent.CallRequest) (string, error) {
 				if !a.allowCall(owner) {
 					return "", errors.New("дневной лимит звонков исчерпан — попробуй написать в WhatsApp, или завтра")

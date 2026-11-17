@@ -55,6 +55,9 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.handleTelegramWidgetQuery(ctx, d, r, m)
 				continue
 			}
+			if a.handleUsageCommand(ctx, r, fmt.Sprintf("tg:%d", m.UserID), m.Text) {
+				continue
+			}
 			if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
 				if m.CallbackData != "" {
 					if strings.HasPrefix(m.CallbackData, "recipe_approve:") || strings.HasPrefix(m.CallbackData, "recipe_reject:") {
@@ -124,7 +127,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 						"Вежливо попроси прислать ещё раз или написать текстом.]", ids...)
 					continue
 				}
-				a.incomingVoice(d, r, handle, audio, m.Voice.MIME, ids...)
+				a.incomingVoiceDuration(d, r, handle, audio, m.Voice.MIME, m.Voice.Duration, ids...)
 				continue
 			}
 			if m.Photo != nil {

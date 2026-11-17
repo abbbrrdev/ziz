@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/sites/templates"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // Model is implemented by the configured cloud client and optional local Qwen.
@@ -100,6 +101,7 @@ type Result struct {
 }
 
 func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result, error) {
+	ctx = usage.With(ctx, owner, usage.FeatureSites)
 	if s.store.ActiveCount(owner) >= s.perUser {
 		return Result{}, fmt.Errorf("достигнут лимит: не больше %d активных сайтов; скрой старый через site_hide", s.perUser)
 	}
@@ -140,6 +142,7 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 // Update accepts a natural-language partial change; the model receives the
 // existing normalized content and returns a full replacement JSON object.
 func (s *Service) Update(ctx context.Context, owner, slug, change string) (Result, error) {
+	ctx = usage.With(ctx, owner, usage.FeatureSites)
 	previous, err := s.store.Get(owner, slug)
 	if err != nil {
 		return Result{}, err

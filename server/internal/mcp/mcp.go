@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/netguard"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 const protocolVersion = "2025-06-18"
@@ -45,6 +46,9 @@ type Client struct {
 	URL   string
 	Token string // optional Bearer token
 	HTTP  *http.Client
+	// Usage is optional. Only the configured `search` server is metered;
+	// bootstrap calls (Initialize/ListTools) deliberately are not.
+	Usage *usage.Recorder
 
 	sessionID atomic.Value // string, set from the server's Mcp-Session-Id
 	nextID    atomic.Int64
@@ -134,6 +138,9 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 			text = "tool reported an error"
 		}
 		return "", fmt.Errorf("tools/call %s: %s", name, text)
+	}
+	if c.Usage != nil && strings.EqualFold(c.Name, "search") {
+		_, _ = c.Usage.RecordContext(ctx, usage.Event{Provider: "parallel", Model: name, Requests: 1})
 	}
 	return text, nil
 }

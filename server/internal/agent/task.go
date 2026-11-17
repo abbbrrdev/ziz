@@ -13,6 +13,7 @@ import (
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // Tools for long-running, multi-step dealings (see internal/task): a goal
@@ -424,6 +425,7 @@ func (a *Agent) Advance(ctx context.Context, taskID, event string) (string, erro
 		return "", nil
 	}
 
+	ctx = usage.With(ctx, t.Owner, usage.FeatureChat)
 	ctx = claude.WithTurn(ctx)
 	now := a.now().In(a.loc)
 	u := a.store.User(t.Owner, a.defaultCity)

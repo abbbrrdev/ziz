@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/task"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/voice"
 )
 
@@ -84,6 +85,11 @@ func (a *app) onHoldEvent(ctx context.Context, d *dispatcher, req voice.HoldRequ
 	case "bridged":
 		a.holdProgress(ctx, d, req.Ref, 4, "соединил с оператором")
 	case "done":
+		if e.Waited > 0 {
+			usageCtx := usage.With(context.Background(), req.Owner, usage.FeatureCalls)
+			a.recordUsage(usageCtx, usage.Event{Provider: "zadarma", Model: "hold", Requests: 1, CallMinutes: e.Waited.Minutes()})
+			a.recordUsage(usageCtx, usage.Event{Provider: "openai", Model: a.cfg.VoiceModel, Requests: 1, AudioSeconds: e.Waited.Seconds()})
+		}
 		a.advanceTask(ctx, d, req.Ref, fmt.Sprintf(
 			"звонок-ожидание в «%s» завершён: %s — %s (длилось %s). Если connected — закрой дело через task_done; "+
 				"если person_no_answer — извинись и предложи повторить; иначе скажи честно, что вышло, и предложи, что дальше",

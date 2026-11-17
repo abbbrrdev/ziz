@@ -11,6 +11,7 @@ import (
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/ogimage"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/web"
 )
 
@@ -189,7 +190,7 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 		if !u.MailNotify || !a.mailWatch.Allow(handle, today, a.cfg.MailNotifyLimit) {
 			continue
 		}
-		important, reason, err := a.agent.JudgeEmail(ctx, full.From, full.Subject, full.Snippet)
+		important, reason, err := a.agent.JudgeEmail(usage.With(ctx, handle, usage.FeatureMail), full.From, full.Subject, full.Snippet)
 		if err != nil {
 			a.log.Warn("mail: judge", "handle", handle, "id", id, "err", err)
 			continue

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // OpenAIEmbedder calls OpenAI's embeddings endpoint. It is intentionally
@@ -20,10 +22,15 @@ type OpenAIEmbedder struct {
 	Model   string
 	BaseURL string
 	HTTP    *http.Client
+	Usage   *usage.Recorder
 }
 
-func NewOpenAIEmbedder(key, model string) *OpenAIEmbedder {
-	return &OpenAIEmbedder{Key: key, Model: model, BaseURL: "https://api.openai.com/v1", HTTP: &http.Client{Timeout: 30 * time.Second}}
+func NewOpenAIEmbedder(key, model string, meters ...*usage.Recorder) *OpenAIEmbedder {
+	var meter *usage.Recorder
+	if len(meters) > 0 {
+		meter = meters[0]
+	}
+	return &OpenAIEmbedder{Key: key, Model: model, BaseURL: "https://api.openai.com/v1", HTTP: &http.Client{Timeout: 30 * time.Second}, Usage: meter}
 }
 
 func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
@@ -57,6 +64,9 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 			Index     int       `json:"index"`
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
+		Usage struct {
+			PromptTokens int64 `json:"prompt_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&decoded); err != nil {
 		return nil, err
@@ -70,6 +80,11 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 			return nil, errors.New("OpenAI embeddings: invalid response")
 		}
 		out[item.Index] = item.Embedding
+	}
+	if e.Usage != nil {
+		if _, err := e.Usage.RecordContext(ctx, usage.Event{Provider: "openai", Model: e.Model, Requests: 1, InputTokens: decoded.Usage.PromptTokens, Feature: usage.FeatureMemory}); err != nil {
+			// The successful embedding remains useful even if local accounting is unavailable.
+		}
 	}
 	return out, nil
 }

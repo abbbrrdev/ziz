@@ -35,6 +35,7 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/weather"
 	"github.com/rauan/ziz/internal/widget"
 )
@@ -366,6 +367,7 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 		return nil, errors.New("group and author are required")
 	}
 	message.Text = gov.RedactSensitive(message.Text)
+	ctx = usage.With(ctx, message.GroupID, usage.FeatureChat)
 	now := a.now().In(a.loc)
 	ctx = claude.WithTurn(ctx)
 	u := a.store.User(message.GroupID, 0)
@@ -399,6 +401,7 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 // Handle processes one message from `handle` and returns the replies to send
 // (Ziz may answer with several short bubbles).
 func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, error) {
+	ctx = usage.With(ctx, handle, usage.FeatureChat)
 	text = gov.RedactSensitive(text)
 	now := a.now().In(a.loc)
 	ctx = claude.WithTurn(ctx) // routing state for all model calls of this message
@@ -628,6 +631,7 @@ func (a *Agent) BriefingWidget(ctx context.Context, handle string) (widget.Brief
 // as a card with one labeled section per kind of fact that has data.
 // The scheduler calls this once a day at the person's chosen time.
 func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
+	ctx = usage.With(ctx, handle, usage.FeatureChat)
 	now := a.now().In(a.loc)
 	sections := a.briefingFacts(ctx, handle, now)
 	if len(sections) == 0 {

@@ -15,6 +15,7 @@ import (
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/openai"
 	llmrouter "github.com/rauan/ziz/internal/router"
+	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/wikimedia"
 )
 
@@ -30,8 +31,12 @@ type genModels struct {
 
 // newGenModels builds genModels from config — called once, from
 // registerDocsRoutes, same timing as the rest of задача 30's wiring.
-func newGenModels(cfg *config.Config, log *slog.Logger) genModels {
-	cloud := buildCloudModel(cfg)
+func newGenModels(cfg *config.Config, log *slog.Logger, meters ...*usage.Recorder) genModels {
+	var meter *usage.Recorder
+	if len(meters) > 0 {
+		meter = meters[0]
+	}
+	cloud := buildCloudModel(cfg, meter)
 	mode := llmrouter.ModeLocalFirst
 	switch strings.ToLower(cfg.DocsGenModel) {
 	case "local":
@@ -39,7 +44,7 @@ func newGenModels(cfg *config.Config, log *slog.Logger) genModels {
 	case "cloud":
 		mode = llmrouter.ModeCloud
 	}
-	normalLocal, factualLocal := buildLocalModel(cfg, 0.4), buildLocalModel(cfg, 0.2)
+	normalLocal, factualLocal := buildLocalModel(cfg, 0.4, meter), buildLocalModel(cfg, 0.2, meter)
 	if normalLocal == nil {
 		mode = llmrouter.ModeCloud // no local model configured at all — ZIZ_DOCS_GEN_MODEL=local would just fail every call
 	}
@@ -60,20 +65,20 @@ func newGenModels(cfg *config.Config, log *slog.Logger) genModels {
 // duplicated rather than exported, задача 30b deliberately avoids touching
 // main.go/serve.go while an unrelated session (задача 32) is mid-refactor
 // there; this is four lines, not worth the risk of a shared-file conflict.
-func buildCloudModel(cfg *config.Config) docgenai.Model {
+func buildCloudModel(cfg *config.Config, meter *usage.Recorder) docgenai.Model {
 	if cfg.Provider == config.ProviderOpenAI {
-		return openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning)
+		return usage.WrapModel(openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning), meter, "openai", cfg.Model)
 	}
-	return claude.New(cfg.APIKey, cfg.Model)
+	return usage.WrapModel(claude.New(cfg.APIKey, cfg.Model), meter, "anthropic", cfg.Model)
 }
 
-func buildLocalModel(cfg *config.Config, temperature float64) docgenai.Model {
+func buildLocalModel(cfg *config.Config, temperature float64, meter *usage.Recorder) docgenai.Model {
 	if cfg.LocalURL == "" || cfg.LocalModel == "" {
 		return nil
 	}
 	lc := local.New(cfg.LocalURL, cfg.LocalModel)
 	lc.APIKey, lc.NoThink, lc.Temperature = cfg.LocalKey, cfg.LocalNoThink, temperature
-	return lc
+	return usage.WrapModel(lc, meter, "local", cfg.LocalModel)
 }
 
 // SetGenerate wires задача 30b's generation deps into an already-built
@@ -103,6 +108,7 @@ func documentProgressKey(owner string, req agent.GenerateRequest) string {
 // document's content through internal/docgenai, then delivers it exactly
 // like Create (same per-owner limit, same TTL, same chat delivery).
 func (m *docManager) Generate(ctx context.Context, owner string, req agent.GenerateRequest) (agent.DocResult, error) {
+	ctx = usage.With(ctx, owner, usage.FeatureDocs)
 	kind := docgen.Kind(req.Kind)
 	switch kind {
 	case docgen.Xlsx, docgen.Docx, docgen.Pptx:

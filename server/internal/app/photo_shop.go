@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/rauan/ziz/internal/photo"
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // photoShopper is deliberately small so the photo flow can be tested without
@@ -48,7 +49,7 @@ func (m *photoManager) shop(ctx context.Context, owner string, product photo.Pro
 		return
 	}
 	stop := showTyping(ctx, m.r, owner)
-	results, err := m.shopper.Search(ctx, product)
+	results, err := m.shopper.Search(usage.With(ctx, owner, usage.FeaturePhoto), product)
 	stop()
 	if err != nil {
 		m.a.log.Warn("photo shop: search", "owner", owner, "err", err)
