@@ -79,6 +79,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `rfq.md` — `internal/rfq`: параллельный запрос предложений (задача 16)
 - `web.md` — `internal/web`: публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
 - `crypt.md` — `internal/crypt`: AES-256-GCM для секретов на диске
+- `internal/redact`: `Secret(err, ...secrets)` вычищает токены/ключи из текста ошибки перед логом — любой HTTP-клиент с секретом в URL/заголовке оборачивает так ошибки `.Do()`
 - `memory.md` — `internal/memory`: зашифрованная долгая личная память, RAG и TTL (`ZIZ_MEMORY=on`)
 - `google.md` — `internal/google`: OAuth 2.0 (code+PKCE) для Google
 - `mail.md` — `internal/mail`: Gmail REST API — поиск, чтение, черновики, отправка

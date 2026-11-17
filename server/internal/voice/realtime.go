@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/rauan/ziz/internal/redact"
 	"github.com/rauan/ziz/internal/ws"
 )
 
@@ -43,7 +44,7 @@ func dialRealtime(ctx context.Context, c rtConfig, pt int) (*realtime, error) {
 	defer cancel()
 	ws, err := ws.Dial(dctx, u, http.Header{"Authorization": {"Bearer " + c.Key}})
 	if err != nil {
-		return nil, fmt.Errorf("realtime: %w", err)
+		return nil, fmt.Errorf("realtime: %w", redact.Secret(err, c.Key))
 	}
 	format := "audio/pcmu"
 	if pt == 8 {

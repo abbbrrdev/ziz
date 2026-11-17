@@ -60,6 +60,21 @@
 - Безопасность: браузер ходит только через browser/proxy.go (запрет loopback/LAN/Tailscale);
   панель 8787 требует ZIZ_HTTP_TOKEN; платёжные страницы блокируются, оплату человек открывает у себя.
 
+### Срочные фиксы 2026-11-17 (после задачи 37/43)
+- Утечка токена в логи: сетевая ошибка/таймаут HTTP-клиента содержит полный URL (Telegram `/bot<TOKEN>/...`,
+  2GIS `?key=...`) через `*url.Error`. Добавлен `internal/redact.Secret(err, ...secrets)`, применён во всех
+  клиентах с секретом в URL/заголовке (telegram, twogis, mcp, codeagent, openai, imagegen, speech, claude,
+  local, memory/embed, mail, calendar, gtasks, classroom, zadarma, imessage relay). `internal/desktop` (ghapi-
+  аналоги `ask.go`/`runner.go`) НЕ трогал — задача 44 у Codex; та же правка туда нужна отдельно.
+- Агент падал на каждом сообщении («unexpected end of JSON input» при Marshal): у `my_data` (задача 41) в
+  `internal/agent/mydata.go` InputSchema-литерал был без закрывающей `}` — `json.RawMessage` не валидирует
+  при записи, падало при каждой отправке запроса модели (т.к. tools-список общий для всех). Починено +
+  `internal/claude.Request.Sanitize()` (вызывается в начале `claude.go`/`openai.go`/`local.go` Create):
+  любой невалидный/пустой `RawMessage` в Tools[].InputSchema или tool_use.Input → `{}`, без мутации
+  исходного кэшированного слайса. Тест `TestEveryToolInputSchemaIsValidJSON` в internal/agent проверяет
+  JSON-валидность схемы каждого инструмента — поймал бы этот баг сразу. Персистентных данных (история,
+  рецепты) с битым RawMessage не нашлось — миграция не нужна.
+
 ## Дальше (обновлено 2026-11-17)
 Задачи 0–5, 7–10, 12–16, 18–24 выполнены (15, 16, 18–24 — код готов, живой тест по TODO.md). Файлы выполненных
 задач удалены (есть в git). Следующие задачи 17 и 22 — в docs/tasks/ (таблица и порядок — README.md).

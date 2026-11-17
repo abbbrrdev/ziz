@@ -102,3 +102,49 @@ func TestDropsUnsupportedReasoning(t *testing.T) {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
+
+// TestCreateSanitizesBrokenToolSchema reproduces задача 2 on the provider
+// Ziz actually runs in production (ZIZ_PROVIDER=openai): an incomplete
+// InputSchema literal (my_data's missing closing brace) used to make
+// json.Marshal of the Responses API request body fail outright — every
+// message, not just the one that would have used that tool.
+func TestCreateSanitizesBrokenToolSchema(t *testing.T) {
+	var gotParams json.RawMessage
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Tools []struct {
+				Parameters json.RawMessage `json:"parameters"`
+			} `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Tools) != 1 {
+			t.Fatalf("tools = %+v", body.Tools)
+		}
+		gotParams = body.Tools[0].Parameters
+		w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"ок"}]}]}`))
+	}))
+	defer srv.Close()
+	c := New("k", "m", "")
+	c.BaseURL = srv.URL
+	broken := json.RawMessage(`{"type":"object","properties":{"action":{"type":"string"}}`) // missing final }
+	req := claude.Request{
+		MaxTokens: 10,
+		Tools:     []claude.Tool{{Name: "my_data", InputSchema: broken}},
+		Messages:  []claude.Message{claude.UserText("мои данные")},
+	}
+	resp, err := c.Create(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Create should succeed after sanitizing, got err=%v", err)
+	}
+	if resp.Text() != "ок" {
+		t.Fatalf("resp=%v", resp)
+	}
+	if !json.Valid(gotParams) || string(gotParams) != "{}" {
+		t.Errorf("tool schema not sanitized: %s", gotParams)
+	}
+	if string(req.Tools[0].InputSchema) != string(broken) {
+		t.Error("Sanitize must not mutate the caller's original Tools slice")
+	}
+}

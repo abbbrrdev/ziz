@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/places"
+	"github.com/rauan/ziz/internal/redact"
 )
 
 type Client struct {
@@ -51,11 +52,11 @@ func (c *Client) Search(ctx context.Context, query string, lat, lon float64, rad
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"?"+q.Encode(), nil)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Key)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Key)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

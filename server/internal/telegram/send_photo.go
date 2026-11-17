@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/rauan/ziz/internal/redact"
 	"github.com/rauan/ziz/internal/render"
 )
 
@@ -44,12 +45,12 @@ func (c *Client) sendPhoto(ctx context.Context, chatID int64, png []byte, captio
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/bot%s/sendPhoto", c.BaseURL, c.Token), &body)
 	if err != nil {
-		return err
+		return redact.Secret(err, c.Token)
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return redact.Secret(err, c.Token)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

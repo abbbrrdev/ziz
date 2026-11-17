@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/redact"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -47,13 +48,13 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	url := strings.TrimRight(e.BaseURL, "/") + "/embeddings"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, e.Key)
 	}
 	req.Header.Set("Authorization", "Bearer "+e.Key)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client(e.HTTP).Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, e.Key)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 type Client struct {
@@ -130,6 +132,7 @@ func (c *Client) Create(ctx context.Context, req Request) (*Response, error) {
 	if req.Model == "" {
 		req.Model = c.Model
 	}
+	req.Sanitize()
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -159,7 +162,7 @@ func (c *Client) Create(ctx context.Context, req Request) (*Response, error) {
 func (c *Client) do(ctx context.Context, body []byte) (*Response, error) {
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	hreq.Header.Set("x-api-key", c.APIKey)
 	hreq.Header.Set("anthropic-version", "2023-06-01")
@@ -167,7 +170,7 @@ func (c *Client) do(ctx context.Context, body []byte) (*Response, error) {
 
 	hresp, err := c.HTTP.Do(hreq)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	defer hresp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(hresp.Body, 4<<20))

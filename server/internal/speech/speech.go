@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // ErrUnsupported is what Transcribe returns on a nil *Client — e.g. Ziz runs
@@ -70,13 +72,13 @@ func (c *Client) Synthesize(ctx context.Context, text string, speed float64) ([]
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audio/speech", bytes.NewReader(payload))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
@@ -115,14 +117,14 @@ func (c *Client) Transcribe(ctx context.Context, audio []byte, mimeType string) 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/audio/transcriptions", &body)
 	if err != nil {
-		return "", err
+		return "", redact.Secret(err, c.APIKey)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return "", err
+		return "", redact.Secret(err, c.APIKey)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

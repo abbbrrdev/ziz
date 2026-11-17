@@ -11,7 +11,7 @@ import (
 
 func myDataTools() []tool {
 	return []tool{{
-		def: claude.Tool{Name: "my_data", Description: "Личные данные человека. ОБЯЗАТЕЛЬНО вызывай при точных фразах «мои данные», «что ты обо мне знаешь», «выгрузи мои данные», «удали все мои данные», «удали мои документы», «удали мои сайты». Для delete_all сначала вызови action=delete_all без confirmed: сервер сам покажет кнопки с перечнем. Повторный вызов delete_all с confirmed=true допустим ТОЛЬКО после нажатия серверной кнопки «Да» в этой карточке. Не пересказывай содержание данных оператору и не проси токены.", InputSchema: schema(`{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["summary","export","delete_all","delete_documents","delete_sites"]},"confirmed":{"type":"boolean"}}`)},
+		def: claude.Tool{Name: "my_data", Description: "Личные данные человека. ОБЯЗАТЕЛЬНО вызывай при точных фразах «мои данные», «что ты обо мне знаешь», «выгрузи мои данные», «удали все мои данные», «удали мои документы», «удали мои сайты». Для delete_all сначала вызови action=delete_all без confirmed: сервер сам покажет кнопки с перечнем. Повторный вызов delete_all с confirmed=true допустим ТОЛЬКО после нажатия серверной кнопки «Да» в этой карточке. Не пересказывай содержание данных оператору и не проси токены.", InputSchema: schema(`{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["summary","export","delete_all","delete_documents","delete_sites"]},"confirmed":{"type":"boolean"}}}`)},
 		run: runMyData,
 	}}
 }

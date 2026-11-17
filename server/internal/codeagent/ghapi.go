@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // gh is a minimal GitHub REST v3 client: just the few calls codeagent needs
@@ -43,7 +45,7 @@ func (g *gh) do(ctx context.Context, method, path string, body any, out any) err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, g.BaseURL+path, r)
 	if err != nil {
-		return err
+		return redact.Secret(err, g.Token)
 	}
 	req.Header.Set("Authorization", "Bearer "+g.Token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -52,7 +54,7 @@ func (g *gh) do(ctx context.Context, method, path string, body any, out any) err
 	}
 	resp, err := g.HTTP.Do(req)
 	if err != nil {
-		return err
+		return redact.Secret(err, g.Token)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

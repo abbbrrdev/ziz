@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // OpenAIClient talks to OpenAI's image generation endpoint. It always asks
@@ -113,13 +115,13 @@ func (c *OpenAIClient) send(ctx context.Context, body []byte) (*generateResponse
 func (c *OpenAIClient) do(ctx context.Context, body []byte) (*generateResponse, bool, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/images/generations", bytes.NewReader(body))
 	if err != nil {
-		return nil, false, err
+		return nil, false, redact.Secret(err, c.APIKey)
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpResp, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		return nil, true, err
+		return nil, true, redact.Secret(err, c.APIKey)
 	}
 	defer httpResp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, 24<<20))

@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // Task is a single item on the person's default Google Tasks list.
@@ -118,7 +120,7 @@ func (c *Client) do(ctx context.Context, token, method, u string, body []byte, o
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, reader)
 	if err != nil {
-		return err
+		return redact.Secret(err, token)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -126,7 +128,7 @@ func (c *Client) do(ctx context.Context, token, method, u string, body []byte, o
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return redact.Secret(err, token)
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(resp.Body)

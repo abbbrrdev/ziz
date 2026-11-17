@@ -2,8 +2,10 @@ package twogis
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,6 +39,31 @@ func TestSearch(t *testing.T) {
 	if p.WhatsApp != "+77011234567" || p.Phones[0] != "+77172000000" || p.Rating != 4.7 || p.Hours != "11:00–23:00" ||
 		p.URL != "https://2gis.kz/firm/70000001" || p.Website != "hinkali.kz" {
 		t.Fatalf("place = %+v", p)
+	}
+}
+
+// TestSearchNetworkFailureDoesNotLeakKey reproduces the same class of bug as
+// Telegram's token leak: the API key lives in the request's query string, so
+// a plain transport failure (here, a timeout) used to surface it via
+// *url.Error's Error() method.
+func TestSearchNetworkFailureDoesNotLeakKey(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	const key = "sEcReT2gisKeyForTest"
+	c := New(key)
+	c.BaseURL = "http://" + ln.Addr().String()
+	c.HTTP.Timeout = 50 * time.Millisecond
+
+	_, err = c.Search(context.Background(), "cafe", 51.13, 71.43, 20000, 5, time.Now())
+	if err == nil {
+		t.Fatal("expected a timeout error")
+	}
+	if strings.Contains(err.Error(), key) {
+		t.Fatalf("2GIS key leaked into error: %q", err.Error())
 	}
 }
 

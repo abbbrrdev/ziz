@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rauan/ziz/internal/redact"
 	"github.com/rauan/ziz/internal/render"
 )
 
@@ -298,17 +299,17 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/bot%s/%s", c.BaseURL, c.Token, method), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return redact.Secret(err, c.Token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return redact.Secret(err, c.Token)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return err
+		return redact.Secret(err, c.Token)
 	}
 	var env struct {
 		OK          bool            `json:"ok"`
@@ -438,11 +439,11 @@ func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error
 	url := fmt.Sprintf("%s/file/bot%s/%s", c.BaseURL, c.Token, out.FilePath)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Token)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Token)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

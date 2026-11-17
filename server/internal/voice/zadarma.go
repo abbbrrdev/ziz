@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // ZadarmaBalance reads the account balance through the Zadarma API (for
@@ -40,12 +42,12 @@ func zadarmaBalanceAmount(ctx context.Context, base, key, secret string) (float6
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+method, nil)
 	if err != nil {
-		return 0, "", err
+		return 0, "", redact.Secret(err, key, secret)
 	}
 	req.Header.Set("Authorization", key+":"+sign)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, "", redact.Secret(err, key, secret)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/netguard"
+	"github.com/rauan/ziz/internal/redact"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -201,7 +202,7 @@ func (c *Client) notify(ctx context.Context, method string) error {
 func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -213,7 +214,7 @@ func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) 
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.Token)
 	}
 	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
 		c.sessionID.Store(sid)

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/redact"
 )
 
 type Client struct {
@@ -90,6 +91,7 @@ type response struct {
 
 // Create implements agent.LLM.
 func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Response, error) {
+	req.Sanitize()
 	body := request{
 		Model:       c.Model,
 		Messages:    toMessages(req, c.NoThink && supportsNoThink(c.Model)),
@@ -105,7 +107,7 @@ func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Respon
 	}
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	hreq.Header.Set("Content-Type", "application/json")
 	if c.APIKey != "" {
@@ -113,7 +115,7 @@ func (c *Client) Create(ctx context.Context, req claude.Request) (*claude.Respon
 	}
 	hresp, err := c.HTTP.Do(hreq)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, c.APIKey)
 	}
 	defer hresp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(hresp.Body, 8<<20))

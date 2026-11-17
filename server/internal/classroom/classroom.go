@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // Course is an active Classroom course the connected person is enrolled in.
@@ -130,12 +132,12 @@ func (w gCourseWork) toAssignment(courseID string, loc *time.Location) Assignmen
 func (c *Client) get(ctx context.Context, token, u string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return redact.Secret(err, token)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return redact.Secret(err, token)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
