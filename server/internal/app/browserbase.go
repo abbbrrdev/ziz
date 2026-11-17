@@ -1,0 +1,90 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/rauan/ziz/internal/browserbase"
+	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/rich"
+)
+
+// connectBrowserMCP connects Browserbase separately from connectMCPServers:
+// publishing its powerful act tool through generic mcpTools would bypass the
+// confirmation, payment and prompt-injection policy in internal/browserbase.
+func connectBrowserMCP(cfg *config.Config, log *slog.Logger) *mcp.Client {
+	if !cfg.Browserbase {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	client, tools, err := mcp.Connect(ctx, "browser", cfg.BrowserMCP.URL, cfg.BrowserMCP.Token)
+	if err != nil {
+		log.Warn("browserbase: MCP unavailable, browser disabled", "err", err)
+		return nil
+	}
+	required := map[string]bool{"start": false, "end": false, "navigate": false, "act": false, "extract": false}
+	for _, tool := range tools {
+		if _, ok := required[strings.ToLower(tool.Name)]; ok {
+			required[strings.ToLower(tool.Name)] = true
+		}
+	}
+	for name, present := range required {
+		if !present {
+			log.Warn("browserbase: MCP missing required tool, browser disabled", "tool", name)
+			return nil
+		}
+	}
+	log.Info("browserbase: MCP connected", "tools", len(tools))
+	return client
+}
+
+func (a *app) startBrowserbase(r router, rm *richManager) {
+	if !a.cfg.Browserbase {
+		return
+	}
+	if a.browserMCP == nil || rm == nil {
+		a.log.Warn("browserbase disabled", "reason", "MCP connection or confirmation buttons unavailable")
+		return
+	}
+	m, err := browserbase.Open(browserbase.Options{
+		Client: a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
+		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
+		OutreachMode: a.cfg.Outreach, Usage: a.usage,
+		AskConfirmation: func(ctx context.Context, owner, summary string) error {
+			if err := r.Send(ctx, owner, "Готово к отправке:\n"+summary); err != nil {
+				return err
+			}
+			return rm.AskChoice(ctx, owner, nil, rich.Choices{Title: "Отправить это?", Confirmation: true,
+				Buttons: []rich.Choice{{Label: "✅ Да", Value: "да"}, {Label: "✖️ Нет", Value: "нет"}}})
+		},
+	})
+	if err != nil {
+		a.log.Warn("browserbase disabled", "err", err)
+		return
+	}
+	m.OnDone = func(o browserbase.Outcome) {
+		if o.AwaitingConfirm {
+			return // AskConfirmation already sent the exact summary and the card.
+		}
+		text := strings.TrimSpace(o.Text)
+		if o.Err != nil {
+			text = "Задача остановилась: " + o.Err.Error()
+		}
+		if text == "" {
+			text = "Работа в облачном браузере завершена."
+		}
+		if o.HandoffURL != "" {
+			text += "\nПродолжи сам на сайте: " + o.HandoffURL
+		}
+		if err := r.Send(context.Background(), o.Owner, text); err != nil && !errors.Is(err, context.Canceled) {
+			a.log.Warn("browserbase result send", "err", err)
+		}
+	}
+	a.agent.SetBrowser(m)
+	a.log.Info("browserbase enabled", "max_steps", a.cfg.BrowserMaxSteps, "daily_sessions", a.cfg.BrowserDailySessions)
+}

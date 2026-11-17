@@ -34,6 +34,7 @@ import (
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
+	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
@@ -138,6 +139,7 @@ type app struct {
 	desktop     *desktop.Hub      // nil when Ziz Desktop is off
 	devices     *desktop.Registry // nil alongside desktop
 	webBrowser  *browser.Manager
+	browserMCP  *mcp.Client // Browserbase MCP, kept outside generic agent MCP tools
 
 	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
 	browserLinks   *web.OneTimeLink
@@ -215,6 +217,7 @@ func setup() (*app, error) {
 			server.Client.Usage = usageStore
 		}
 	}
+	browserMCP := connectBrowserMCP(cfg, log)
 	ag := agent.New(newLLM(cfg, usageStore), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
 	if cfg.Memory {
 		memoryStore, err := openMemory(cfg, usageStore)
@@ -231,7 +234,7 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	speechClient := newSpeechClient(cfg)
-	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, web: webSrv, mcpServers: mcpServers}
+	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, web: webSrv, mcpServers: mcpServers, browserMCP: browserMCP}
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)

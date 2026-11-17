@@ -72,7 +72,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
 - `voice.md` — `internal/voice`: звонки на stdlib, SIP по UDP
 - `desktop.md` — `internal/desktop`: Ziz управляет компьютером мышью/клавиатурой
-- `browser.md` — `internal/browser`: headless Chrome через `internal/ws` и CDP
+- `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
+- `browserbase.md` — `internal/browserbase`: Browserbase MCP с кодовой политикой безопасности (`ZIZ_BROWSERBASE=on`)
 - `outreach.md` — `internal/outreach`: переписка с заведениями в WhatsApp
 - `rfq.md` — `internal/rfq`: параллельный запрос предложений (задача 16)
 - `web.md` — `internal/web`: публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)

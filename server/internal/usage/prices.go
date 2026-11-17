@@ -15,6 +15,7 @@ type Price struct {
 	AudioMinuteUSD        float64
 	TTSCharacterUSD       float64
 	CallMinuteUSD         float64
+	BrowserMinuteUSD      float64
 }
 
 var prices = map[string]Price{
@@ -52,6 +53,9 @@ var prices = map[string]Price{
 	"zadarma/outbound": {CallMinuteUSD: .04},
 	"zadarma/hold":     {CallMinuteUSD: .04},
 	"zadarma/inbound":  {}, // virtual-number incoming calls are free
+	// Browserbase Developer overage is $0.12 per browser hour. Included plan
+	// quotas are not knowable per event, so this remains an overage estimate.
+	"browserbase/mcp": {BrowserMinuteUSD: .002},
 	// Local use is deliberately recorded, but is not a metered cloud charge.
 	"local/*": {},
 }
@@ -82,6 +86,7 @@ func Estimate(e Event) (float64, string) {
 		float64(e.Requests)*p.RequestUSD +
 		e.AudioSeconds/60*p.AudioMinuteUSD +
 		float64(e.TTSCharacters)*p.TTSCharacterUSD +
-		e.CallMinutes*p.CallMinuteUSD
+		e.CallMinutes*p.CallMinuteUSD +
+		e.BrowserMinutes*p.BrowserMinuteUSD
 	return cost, ""
 }

@@ -23,25 +23,27 @@ const (
 	FeatureSites    = "sites"
 	FeaturePhoto    = "photo"
 	FeatureMail     = "mail"
+	FeatureBrowser  = "browser"
 )
 
 // Event contains only counters and routing metadata. UserHash is SHA-256 of
 // the internal handle; raw handles and all user-controlled content are absent
 // by design.
 type Event struct {
-	At            time.Time `json:"at"`
-	UserHash      string    `json:"user_hash,omitempty"`
-	Feature       string    `json:"feature"`
-	Provider      string    `json:"provider"`
-	Model         string    `json:"model,omitempty"`
-	InputTokens   int64     `json:"input_tokens,omitempty"`
-	OutputTokens  int64     `json:"output_tokens,omitempty"`
-	CachedInput   int64     `json:"cached_input_tokens,omitempty"`
-	Requests      int64     `json:"requests,omitempty"`
-	AudioSeconds  float64   `json:"audio_seconds,omitempty"`
-	TTSCharacters int64     `json:"tts_characters,omitempty"`
-	CallMinutes   float64   `json:"call_minutes,omitempty"`
-	CostUSD       float64   `json:"cost_usd"`
+	At             time.Time `json:"at"`
+	UserHash       string    `json:"user_hash,omitempty"`
+	Feature        string    `json:"feature"`
+	Provider       string    `json:"provider"`
+	Model          string    `json:"model,omitempty"`
+	InputTokens    int64     `json:"input_tokens,omitempty"`
+	OutputTokens   int64     `json:"output_tokens,omitempty"`
+	CachedInput    int64     `json:"cached_input_tokens,omitempty"`
+	Requests       int64     `json:"requests,omitempty"`
+	AudioSeconds   float64   `json:"audio_seconds,omitempty"`
+	TTSCharacters  int64     `json:"tts_characters,omitempty"`
+	CallMinutes    float64   `json:"call_minutes,omitempty"`
+	BrowserMinutes float64   `json:"browser_minutes,omitempty"`
+	CostUSD        float64   `json:"cost_usd"`
 }
 
 // Context carries attribution across model and MCP interfaces without adding

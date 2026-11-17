@@ -12,7 +12,8 @@
   allowed), serve.go (serve → startHTTP/registerRoutes/startWatchers/
   startTelegram/startIMessage), tasks.go (advanceTask, watch/tickTasks,
   followup*), outreach.go, google.go (ICS, Google OAuth, почта), cloudbrowser.go
-  (startWebBrowser), desktop.go (startDesktop, computers), calls.go,
+  (startWebBrowser), browserbase.go (изолированное MCP-подключение и
+  подтверждение Browserbase), desktop.go (startDesktop, computers), calls.go,
   dispatcher.go, cli.go (chat | doctor | usage | send), usage.go/usage_reports.go
   (запись счётчиков, `/usage`, дневная сводка), birthday.go (проактивные напоминания о днях рождения).
   Новую функциональность — в

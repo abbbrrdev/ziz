@@ -15,7 +15,7 @@ import (
 
 func browserTools() []tool {
 	return []tool{
-		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись; бронирование/запись можно подтвердить только после явного «да» в последнем сообщении человека: передай confirmed=true. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"true только после явного подтверждения ожидающего действия в чате"}}}`)}, run: runWebTask},
+		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам показывает ask_choice с точным содержимым — продолжай с confirmed=true только после нажатия «Да» в этой карточке. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"true только после подтверждения ожидающего действия в чате"}}}`)}, run: runWebTask},
 		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.browser == nil {
 				return nil, errors.New("облачный браузер не настроен")
@@ -64,7 +64,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if tc.group != nil {
 		owner = tc.author.ID
 	}
-	if p.Confirmed && (!explicitYes(tc.userText) || !a.browser.Confirm(owner, linkID)) {
+	if p.Confirmed && (!explicitYes(tc.userText) || requiresButton(a.browser) && !buttonYes(tc.userText) || !a.browser.Confirm(owner, linkID)) {
 		return nil, errors.New("не вижу ожидающего действия для подтверждения; спроси человека ещё раз")
 	}
 	id, err := a.browser.StartAt(ctx, owner, linkID, p.Instruction, p.Site, p.Confirmed)
@@ -88,6 +88,17 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		a.groups.LinkBrowser(*tc.group, id)
 	}
 	return map[string]any{"started": true, "session_id": id, "note": "облачный браузер начал работу; напиши человеку, что займусь этим и пришлю итог"}, nil
+}
+
+type buttonConfirmationBrowser interface{ RequiresButtonConfirmation() bool }
+
+func requiresButton(b BrowserTasks) bool {
+	guard, ok := b.(buttonConfirmationBrowser)
+	return ok && guard.RequiresButtonConfirmation()
+}
+
+func buttonYes(text string) bool {
+	return strings.HasPrefix(strings.TrimSpace(text), "[Нажал «") && explicitYes(text)
 }
 
 func explicitYes(text string) bool {

@@ -107,10 +107,17 @@ type Config struct {
 	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool
 	BrowserBin    string // ZIZ_BROWSER_BIN: Chromium executable (default google-chrome-stable)
 	BrowserMax    int    // ZIZ_BROWSER_MAX: simultaneous cloud browser sessions (default 2)
-	DesktopOpen   bool   // ZIZ_DESKTOP_REGISTER=open (default) lets freshly installed apps register themselves
-	VisionModel   string // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
-	ZadarmaKey    string // ZIZ_ZADARMA_KEY, optional: balance in doctor
-	ZadarmaSecret string // ZIZ_ZADARMA_SECRET
+	// Browserbase is a separate hosted MCP browser. It deliberately does not
+	// share ZIZ_BROWSER_* limits with the local Chromium/CDP implementation.
+	Browserbase          bool      // ZIZ_BROWSERBASE=on
+	BrowserMCP           MCPServer // browser MCP, never exposed as generic agent tools
+	BrowserMaxSteps      int       // ZIZ_BROWSER_MAX_STEPS, default 12
+	BrowserDailySessions int       // ZIZ_BROWSER_DAILY_SESSIONS, default 3 per user
+	BrowserDenyDomains   []string  // built-ins plus ZIZ_BROWSER_DENY_DOMAINS
+	DesktopOpen          bool      // ZIZ_DESKTOP_REGISTER=open (default) lets freshly installed apps register themselves
+	VisionModel          string    // ZIZ_VISION_MODEL: OpenAI model that looks at the screen on ⌃⌥ (default: ZIZ_MODEL for OpenAI)
+	ZadarmaKey           string    // ZIZ_ZADARMA_KEY, optional: balance in doctor
+	ZadarmaSecret        string    // ZIZ_ZADARMA_SECRET
 
 	// IMessage enables the authenticated relay API. It is deliberately a
 	// separate opt-in from ZIZ_CHANNEL: without it neither the listener nor
@@ -271,6 +278,12 @@ type MCPServer struct {
 	Name  string
 	URL   string
 	Token string
+}
+
+var defaultBrowserDenyDomains = []string{
+	"gov.kz", "egov.kz", "adilet.zan.kz",
+	"kaspi.kz", "halykbank.kz", "homebank.kz", "jusan.kz", "forte.kz", "bcc.kz", "freedom.kz",
+	"wildberries.kz", "ozon.kz", "market.yandex.kz",
 }
 
 // Load reads .env (if present) and then the process environment.
@@ -605,6 +618,30 @@ func Load(envFile string) (*Config, error) {
 	if c.BrowserMax, err = strconv.Atoi(get("ZIZ_BROWSER_MAX", "2")); err != nil || c.BrowserMax < 1 {
 		return nil, errors.New("ZIZ_BROWSER_MAX: укажи целое число не меньше 1")
 	}
+	switch strings.ToLower(get("ZIZ_BROWSERBASE", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Browserbase = true
+	default:
+		return nil, errors.New("ZIZ_BROWSERBASE must be on or off")
+	}
+	if c.BrowserMaxSteps, err = strconv.Atoi(get("ZIZ_BROWSER_MAX_STEPS", "12")); err != nil || c.BrowserMaxSteps < 1 {
+		return nil, errors.New("ZIZ_BROWSER_MAX_STEPS: укажи целое число не меньше 1")
+	}
+	if c.BrowserDailySessions, err = strconv.Atoi(get("ZIZ_BROWSER_DAILY_SESSIONS", "3")); err != nil || c.BrowserDailySessions < 1 {
+		return nil, errors.New("ZIZ_BROWSER_DAILY_SESSIONS: укажи целое число не меньше 1")
+	}
+	c.BrowserDenyDomains = append([]string(nil), defaultBrowserDenyDomains...)
+	for domain := range strings.SplitSeq(get("ZIZ_BROWSER_DENY_DOMAINS", ""), ",") {
+		domain = strings.Trim(strings.ToLower(strings.TrimSpace(domain)), ".")
+		if domain == "" || strings.ContainsAny(domain, "/:@") {
+			if domain == "" {
+				continue
+			}
+			return nil, errors.New("ZIZ_BROWSER_DENY_DOMAINS: укажи домены через запятую, без URL")
+		}
+		c.BrowserDenyDomains = append(c.BrowserDenyDomains, domain)
+	}
 	c.DesktopOpen = !strings.EqualFold(get("ZIZ_DESKTOP_REGISTER", "open"), "closed")
 	visionDefault := ""
 	if c.Provider == "openai" {
@@ -783,11 +820,34 @@ func Load(envFile string) (*Config, error) {
 				tokenValue = apiKey
 			}
 		}
+		if strings.EqualFold(name, "browser") {
+			if apiKey := os.Getenv("ZIZ_MCP_BROWSER_API_KEY"); apiKey != "" {
+				tokenValue = apiKey
+			}
+		}
 		token, err := resolveSecret(tokenValue)
 		if err != nil {
 			return nil, fmt.Errorf("ZIZ_MCP_%s_TOKEN: %w", envName, err)
 		}
-		c.MCPServers = append(c.MCPServers, MCPServer{Name: name, URL: url, Token: token})
+		server := MCPServer{Name: name, URL: url, Token: token}
+		if strings.EqualFold(name, "browser") {
+			c.BrowserMCP = server
+			continue // browser is policy-wrapped, never a generic LLM MCP tool
+		}
+		c.MCPServers = append(c.MCPServers, server)
+	}
+	if c.Browserbase {
+		if c.BrowserMCP.URL == "" {
+			key, keyErr := resolveSecret(os.Getenv("ZIZ_MCP_BROWSER_API_KEY"))
+			if keyErr != nil {
+				return nil, fmt.Errorf("ZIZ_MCP_BROWSER_API_KEY: %w", keyErr)
+			}
+			c.BrowserMCP = MCPServer{Name: "browser", URL: "https://mcp.browserbase.com/mcp", Token: key}
+		}
+		if c.BrowserMCP.Token == "" {
+			return nil, errors.New("ZIZ_BROWSERBASE=on requires ZIZ_MCP_BROWSER_API_KEY")
+		}
+		c.BrowserMCP.Name = "browser"
 	}
 
 	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")

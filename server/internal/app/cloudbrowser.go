@@ -14,6 +14,11 @@ import (
 )
 
 func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
+	if a.cfg.Browserbase {
+		// Browserbase owns the public web_task boundary when explicitly enabled;
+		// never silently fall back to a different automation provider.
+		return
+	}
 	if a.cfg.OpenAIKey == "" {
 		a.log.Info("cloud browser disabled", "reason", "OPENAI_API_KEY is required for computer use")
 		return

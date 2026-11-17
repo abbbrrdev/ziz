@@ -167,6 +167,30 @@ func TestLoadMCPServers(t *testing.T) {
 	}
 }
 
+func TestLoadBrowserbaseSettings(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_BROWSERBASE", "on")
+	t.Setenv("ZIZ_MCP_BROWSER_API_KEY", "browser-secret")
+	t.Setenv("ZIZ_BROWSER_MAX_STEPS", "9")
+	t.Setenv("ZIZ_BROWSER_DAILY_SESSIONS", "2")
+	t.Setenv("ZIZ_BROWSER_DENY_DOMAINS", "bank.example, .market.example ")
+	c, err := Load("does-not-exist.env")
+	if err != nil || !c.Browserbase || c.BrowserMCP.Name != "browser" || c.BrowserMCP.URL != "https://mcp.browserbase.com/mcp" || c.BrowserMCP.Token != "browser-secret" || c.BrowserMaxSteps != 9 || c.BrowserDailySessions != 2 {
+		t.Fatalf("browserbase config = %#v, %v", c, err)
+	}
+	if len(c.MCPServers) != 0 || c.BrowserDenyDomains[len(c.BrowserDenyDomains)-1] != "market.example" {
+		t.Fatalf("browserbase MCP leaked into generic tools or deny list malformed: %#v", c)
+	}
+	t.Setenv("ZIZ_MCP_BROWSER_API_KEY", "")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("Browserbase without API key was accepted")
+	}
+	t.Setenv("ZIZ_BROWSERBASE", "sometimes")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid Browserbase flag was accepted")
+	}
+}
+
 func TestLoadGoogleMailRequiresPublicURLAndSecretKey(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_GOOGLE_CLIENT_ID", "client-1")

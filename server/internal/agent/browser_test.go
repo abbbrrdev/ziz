@@ -49,6 +49,10 @@ func (alreadyRunningBrowser) StartAt(context.Context, string, string, string, st
 func (alreadyRunningBrowser) Stop(string) bool            { return false }
 func (alreadyRunningBrowser) Confirm(string, string) bool { return false }
 
+type buttonOnlyBrowser struct{ fakeBrowser }
+
+func (buttonOnlyBrowser) RequiresButtonConfirmation() bool { return true }
+
 func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetTasks(newTestTasks(t))
@@ -85,6 +89,21 @@ func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
 	approved := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да подтверждаю"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: input})
 	if approved.IsError || !f.confirmed {
 		t.Fatalf("explicit approval not forwarded: %+v", approved)
+	}
+}
+
+func TestWebTaskBrowserbaseRequiresResolvedConfirmationButton(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	f := &buttonOnlyBrowser{fakeBrowser: fakeBrowser{confirmOK: true}}
+	a.SetBrowser(f)
+	in := json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)
+	plain := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: in})
+	if !plain.IsError || f.owner != "" {
+		t.Fatalf("plain text must not approve Browserbase submit: %+v browser=%+v", plain, f)
+	}
+	button := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "[Нажал «✅ Да» в карточке «Отправить это?»] да"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: in})
+	if button.IsError || !f.confirmed {
+		t.Fatalf("resolved button did not approve Browserbase submit: %+v browser=%+v", button, f)
 	}
 }
 

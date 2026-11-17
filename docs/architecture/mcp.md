@@ -8,3 +8,9 @@
   одно SSE-событие (text/event-stream) — клиент понимает оба варианта;
   Mcp-Session-Id из ответа запоминается и уходит в следующие запросы.
   `Connect(ctx, name, url, token)` — хендшейк + список инструментов одним вызовом.
+- Browserbase — специальный сервер `browser`: при `ZIZ_BROWSERBASE=on` он
+  подключается отдельно к `https://mcp.browserbase.com/mcp` с
+  `ZIZ_MCP_BROWSER_API_KEY`. Его `act`/`navigate` намеренно не попадают в
+  общий `agent.mcpTools`: они доступны только через `internal/browserbase`,
+  который проверяет домены, robots.txt/ToS, чувствительные экраны и
+  server-owned подтверждение финальной отправки.

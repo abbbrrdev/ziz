@@ -115,6 +115,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
+	a.startBrowserbase(r, rm)
 	a.startWebBrowser(ctx, d, r, &wg)
 
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
