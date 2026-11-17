@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rauan/ziz/internal/config"
@@ -63,9 +64,33 @@ func memoryBench(ctx context.Context) error {
 		return err
 	}
 	searched := time.Since(start)
-	fmt.Printf("memory benchmark (%s/%s): index 10 chunks: %s; search: %s; encrypted disk: %d bytes; matches: %d\n",
-		cfg.MemoryEmbeddings, memoryModel(cfg), indexed.Round(time.Millisecond), searched.Round(time.Millisecond), s.DiskBytes(), len(results))
+	diskBytes := s.DiskBytes()
+	fmt.Printf("memory benchmark (%s/%s): index 10 chunks: %s; search: %s; encrypted disk: %d bytes (%d bytes/chunk); matches: %d\n",
+		cfg.MemoryEmbeddings, memoryModel(cfg), indexed.Round(time.Millisecond), searched.Round(time.Millisecond), diskBytes, diskBytes/10, len(results))
 	return nil
+}
+
+// startMemoryBackfill retries chunks whose first background index ran while
+// Ollama was unavailable. It owns its goroutine so serve.go stays wiring-only.
+func (a *app) startMemoryBackfill(ctx context.Context, wg *sync.WaitGroup) {
+	if !a.cfg.Memory {
+		return
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.agent.BackfillMemory(ctx)
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.agent.BackfillMemory(ctx)
+			}
+		}
+	}()
 }
 
 func memoryModel(cfg *config.Config) string {

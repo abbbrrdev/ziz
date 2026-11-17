@@ -101,6 +101,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	a.startIMessageRelay(ctx, d, r, groups, &wg)
 	a.startGroupHistory(ctx, &wg)
+	a.startMemoryBackfill(ctx, &wg)
 
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, BriefingSender: briefingSender{a: a, r: r}, Log: a.log, Interval: 15 * time.Second,

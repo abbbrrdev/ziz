@@ -38,7 +38,9 @@ func runMemorySearch(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	results, err := a.memory.Search(ctx, tc.handle, p.Query, since, 5)
+	searchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	results, err := a.memory.Search(searchCtx, tc.handle, p.Query, since, 5)
 	if err != nil {
 		return nil, err
 	}
@@ -95,10 +97,24 @@ func (a *Agent) indexMemory(ctx context.Context, handle string, records ...memor
 	if a.memory == nil {
 		return
 	}
-	if err := a.memory.Index(ctx, handle, memoryChannel(handle), records...); err != nil {
-		// Never include a user's text in logs. A failed embedding still keeps
-		// keyword chunks, so only an encrypted write failure reaches here.
-		a.log.Warn("memory: index", "handle", handle, "err", err)
+	generation := a.memory.BeginIndex(handle)
+	// Ollama may take seconds on botest. Indexing must never keep the reply in
+	// the dispatcher; Store.Index first retains keyword-searchable text and
+	// quietly leaves a vector pending when the embedder is down.
+	go func() {
+		if err := a.memory.IndexIfCurrent(ctx, handle, memoryChannel(handle), generation, records...); err != nil {
+			// Never include a user's text in logs. Embedding failure itself is
+			// intentionally silent; this only reaches an encrypted disk failure.
+			a.log.Warn("memory: index", "handle", handle, "err", err)
+		}
+	}()
+}
+
+// BackfillMemory retries pending embeddings. App runs it in the background;
+// errors (usually a temporarily unavailable Ollama) are intentionally quiet.
+func (a *Agent) BackfillMemory(ctx context.Context) {
+	if a.memory != nil {
+		_ = a.memory.Backfill(ctx)
 	}
 }
 
@@ -116,7 +132,9 @@ func (a *Agent) memoryContext(ctx context.Context, handle, text string) string {
 	if !shouldSearchMemory(text) {
 		return strings.TrimSpace(b.String())
 	}
-	results, err := a.memory.Search(ctx, handle, text, time.Time{}, 5)
+	searchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	results, err := a.memory.Search(searchCtx, handle, text, time.Time{}, 5)
 	if err != nil {
 		a.log.Warn("memory: automatic search", "handle", handle, "err", err)
 		return strings.TrimSpace(b.String())

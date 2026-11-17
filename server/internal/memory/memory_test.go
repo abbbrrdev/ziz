@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +70,7 @@ func TestMemoryEncryptedAndForgetRemovesSourceIndex(t *testing.T) {
 	if err := s.Remember("tg:one", "живу на проспекте Мира 12", source, now); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(s.path), "memory.json"))
+	raw, err := os.ReadFile(s.pathFor("tg:one"))
 	if err != nil {
 		t.Fatal(err)
 	}

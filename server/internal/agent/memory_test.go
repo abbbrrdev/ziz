@@ -30,10 +30,12 @@ func TestPersonalMemoryIndexesAndAddsAutomaticPastContext(t *testing.T) {
 		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Ты хотел билеты в театр."}}},
 	}}
 	a, _ := newTestAgent(t, llm)
-	a.SetMemory(newAgentMemory(t))
+	m := newAgentMemory(t)
+	a.SetMemory(m)
 	if _, err := a.Handle(context.Background(), "tg:1", "Маме на день рождения хочу подарить билеты в театр"); err != nil {
 		t.Fatal(err)
 	}
+	waitForMemory(t, m, "tg:1", "билеты")
 	if _, err := a.Handle(context.Background(), "tg:1", "Помнишь, что я говорил про подарок маме?"); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +53,18 @@ func TestPersonalMemoryIndexesAndAddsAutomaticPastContext(t *testing.T) {
 	if !seen {
 		t.Fatal("personal memory_search tool was not registered")
 	}
+}
+
+func waitForMemory(t *testing.T, m *memory.Store, handle, query string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if matches, _ := m.Search(context.Background(), handle, query, time.Time{}, 1); len(matches) > 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("memory index did not appear for %s", handle)
 }
 
 func TestForgetThisAndForgetAllRemoveIndexedMemory(t *testing.T) {

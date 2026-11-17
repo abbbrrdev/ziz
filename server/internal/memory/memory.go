@@ -6,15 +6,11 @@ package memory
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/rauan/ziz/internal/crypt"
 )
 
 const maxChunkRunes = 780
@@ -29,11 +25,13 @@ type Record struct {
 // Entry is one searchable, dated conversation chunk. Vector is never exposed
 // to the model; it is only used for local brute-force cosine ranking.
 type Entry struct {
-	ID      string    `json:"id"`
-	Text    string    `json:"text"`
-	At      time.Time `json:"at"`
-	Channel string    `json:"channel"`
-	Vector  []float32 `json:"vector,omitempty"`
+	ID      string
+	Text    string
+	At      time.Time
+	Channel string
+	Vector  []float32
+
+	legacyVector bool
 }
 
 // Fact is a durable person fact along with the conversation sentence from
@@ -60,34 +58,27 @@ type Embedder interface {
 }
 
 type userMemory struct {
+	Version int     `json:"version"`
 	Entries []Entry `json:"entries,omitempty"`
 	Facts   []Fact  `json:"facts,omitempty"`
 }
 
-type diskState struct {
-	Version int                   `json:"version"`
-	Users   map[string]userMemory `json:"users"`
-}
-
-type encryptedState struct {
-	Version    int    `json:"version"`
-	Ciphertext string `json:"ciphertext"`
-}
-
-// Store is an encrypted, per-user index. Its methods return copies, and all
-// writes use temp+rename so a crash cannot leave a partially-written index.
+// Store is an encrypted, per-user index. Each user gets a separate opaque
+// filename, so changing one person's memory never rewrites another's file.
 type Store struct {
-	mu        sync.Mutex
-	path      string
-	key       []byte
-	retention time.Duration
-	embedder  Embedder
-	now       func() time.Time
-	state     diskState
+	mu         sync.Mutex
+	dir        string
+	legacyPath string
+	key        []byte
+	retention  time.Duration
+	embedder   Embedder
+	now        func() time.Time
+	generation map[string]uint64
 }
 
-// Open creates or opens data/memory.json. Memory refuses plaintext state: a
-// server configured without ZIZ_SECRET_KEY must not start this feature.
+// Open creates or opens data/memory/. Memory refuses plaintext state: a
+// server configured without ZIZ_SECRET_KEY must not start this feature. A
+// legacy data/memory.json is migrated to individual user files on open.
 func Open(dir string, key []byte, retentionDays int, embedder Embedder) (*Store, error) {
 	if len(key) != 32 {
 		return nil, errors.New("memory needs ZIZ_SECRET_KEY")
@@ -95,66 +86,43 @@ func Open(dir string, key []byte, retentionDays int, embedder Embedder) (*Store,
 	if retentionDays < 1 {
 		return nil, errors.New("memory retention must be at least one day")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
 	s := &Store{
-		path:      filepath.Join(dir, "memory.json"),
-		key:       slices.Clone(key),
-		retention: time.Duration(retentionDays) * 24 * time.Hour,
-		embedder:  embedder,
-		now:       time.Now,
-		state:     diskState{Version: 1, Users: map[string]userMemory{}},
+		dir:        memoryDir(dir),
+		legacyPath: legacyMemoryPath(dir),
+		key:        slices.Clone(key),
+		retention:  time.Duration(retentionDays) * 24 * time.Hour,
+		embedder:   embedder,
+		now:        time.Now,
+		generation: map[string]uint64{},
 	}
-	if err := s.load(); err != nil {
+	if err := s.open(); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	changed := s.pruneLocked(s.now())
-	if changed {
-		if err := s.saveLocked(); err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-	}
-	s.mu.Unlock()
 	return s, nil
 }
 
-func (s *Store) load() error {
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var wrapped encryptedState
-	if err := jsonUnmarshal(b, &wrapped); err != nil {
-		return fmt.Errorf("parse encrypted memory.json: %w", err)
-	}
-	if wrapped.Version != 1 || wrapped.Ciphertext == "" {
-		return errors.New("memory.json is not an encrypted memory file; move it away before enabling memory")
-	}
-	plain, err := crypt.Decrypt(s.key, wrapped.Ciphertext)
-	if err != nil {
-		return fmt.Errorf("decrypt memory.json: %w", err)
-	}
-	if err := jsonUnmarshal(plain, &s.state); err != nil {
-		return fmt.Errorf("parse memory.json: %w", err)
-	}
-	if s.state.Version != 1 {
-		return fmt.Errorf("unsupported memory.json version %d", s.state.Version)
-	}
-	if s.state.Users == nil {
-		s.state.Users = map[string]userMemory{}
-	}
-	return nil
+// Index adds chunks first, then makes a best-effort embedding pass. Keeping
+// these steps separate means an unavailable embedder cannot lose searchable
+// keyword text; Backfill can embed those chunks later.
+func (s *Store) Index(ctx context.Context, handle, channel string, records ...Record) error {
+	return s.index(ctx, handle, channel, records, 0, false)
 }
 
-// Index appends one personal exchange. A record is retained even when its
-// embedding service is temporarily unavailable, so keyword search is useful.
-func (s *Store) Index(ctx context.Context, handle, channel string, records ...Record) error {
+// BeginIndex obtains a generation that makes an asynchronous IndexIfCurrent
+// harmless if the person asks to forget their memory before it starts writing.
+func (s *Store) BeginIndex(handle string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.generation[handle]
+}
+
+// IndexIfCurrent is Index for a background job. It drops work queued before a
+// Forget call, preventing an old goroutine from restoring erased content.
+func (s *Store) IndexIfCurrent(ctx context.Context, handle, channel string, generation uint64, records ...Record) error {
+	return s.index(ctx, handle, channel, records, generation, true)
+}
+
+func (s *Store) index(ctx context.Context, handle, channel string, records []Record, generation uint64, guarded bool) error {
 	if strings.TrimSpace(handle) == "" {
 		return errors.New("memory handle is required")
 	}
@@ -162,27 +130,39 @@ func (s *Store) Index(ctx context.Context, handle, channel string, records ...Re
 	if len(chunks) == 0 {
 		return nil
 	}
-	vectors, err := s.embed(ctx, chunks)
-	if err != nil {
-		vectors = nil
-	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	u := s.state.Users[handle]
-	for i, text := range chunks {
+	if guarded && s.generation[handle] != generation {
+		s.mu.Unlock()
+		return nil
+	}
+	u, found, dirty, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if !found {
+		u.Version = memoryFileVersion
+	}
+	changed := s.pruneUser(&u, s.now()) || dirty
+	for _, text := range chunks {
 		at := records[0].At
 		if at.IsZero() {
 			at = s.now()
 		}
-		e := Entry{ID: newID(), Text: text, At: at.UTC(), Channel: channel}
-		if len(vectors) == len(chunks) {
-			e.Vector = vectors[i]
-		}
-		u.Entries = append(u.Entries, e)
+		u.Entries = append(u.Entries, Entry{ID: newID(), Text: text, At: at.UTC(), Channel: channel})
+		changed = true
 	}
-	s.state.Users[handle] = u
-	return s.saveLocked()
+	if changed {
+		err = s.saveUserLocked(s.pathFor(handle), u)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Embedding failures are deliberately silent: text is already stored and a
+	// periodic Backfill will make a later attempt.
+	_ = s.backfillPath(ctx, s.pathFor(handle))
+	return nil
 }
 
 func (s *Store) embed(ctx context.Context, chunks []string) ([][]float32, error) {
@@ -190,6 +170,23 @@ func (s *Store) embed(ctx context.Context, chunks []string) ([][]float32, error)
 		return nil, nil
 	}
 	return s.embedder.Embed(ctx, chunks)
+}
+
+// Backfill retries vector generation for entries written while the embedder
+// was unavailable. It is safe to invoke periodically and never removes text.
+func (s *Store) Backfill(ctx context.Context) error {
+	s.mu.Lock()
+	paths, err := s.userPathsLocked()
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := s.backfillPath(ctx, path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Remember stores a fact with source and date. The fact is separate from the
@@ -204,15 +201,20 @@ func (s *Store) Remember(handle, text, source string, at time.Time) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneLocked(s.now())
-	u := s.state.Users[handle]
+	u, found, dirty, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil {
+		return err
+	}
+	if !found {
+		u.Version = memoryFileVersion
+	}
+	_ = s.pruneUser(&u, s.now()) || dirty
 	if i := slices.IndexFunc(u.Facts, func(f Fact) bool { return strings.EqualFold(f.Text, text) }); i >= 0 {
 		u.Facts[i] = Fact{Text: text, Source: source, At: at.UTC()}
 	} else {
 		u.Facts = append(u.Facts, Fact{Text: text, Source: source, At: at.UTC()})
 	}
-	s.state.Users[handle] = u
-	return s.saveLocked()
+	return s.saveUserLocked(s.pathFor(handle), u)
 }
 
 // Facts returns a person's unexpired durable facts, including their source
@@ -220,10 +222,14 @@ func (s *Store) Remember(handle, text, source string, at time.Time) error {
 func (s *Store) Facts(handle string) []Fact {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pruneLocked(s.now()) {
-		_ = s.saveLocked()
+	u, found, dirty, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil || !found {
+		return nil
 	}
-	return slices.Clone(s.state.Users[handle].Facts)
+	if s.pruneUser(&u, s.now()) || dirty {
+		_ = s.saveUserLocked(s.pathFor(handle), u)
+	}
+	return slices.Clone(u.Facts)
 }
 
 // Forget removes an exact fact and the indexed conversation chunks containing
@@ -231,7 +237,10 @@ func (s *Store) Facts(handle string) []Fact {
 func (s *Store) Forget(handle, text string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u := s.state.Users[handle]
+	u, found, _, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil || !found {
+		return false, err
+	}
 	i := slices.IndexFunc(u.Facts, func(f Fact) bool { return strings.EqualFold(strings.TrimSpace(f.Text), strings.TrimSpace(text)) })
 	if i < 0 {
 		return false, nil
@@ -239,8 +248,8 @@ func (s *Store) Forget(handle, text string) (bool, error) {
 	fact := u.Facts[i]
 	u.Facts = slices.Delete(u.Facts, i, i+1)
 	u.Entries = removeRelated(u.Entries, fact)
-	s.state.Users[handle] = u
-	return true, s.saveLocked()
+	s.generation[handle]++
+	return true, s.saveUserLocked(s.pathFor(handle), u)
 }
 
 // ForgetLatest implements an unambiguous immediate «забудь это»: it removes
@@ -248,12 +257,11 @@ func (s *Store) Forget(handle, text string) (bool, error) {
 func (s *Store) ForgetLatest(handle string) (Fact, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u := s.state.Users[handle]
-	if len(u.Facts) == 0 {
-		return Fact{}, false, nil
+	u, found, _, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil || !found || len(u.Facts) == 0 {
+		return Fact{}, false, err
 	}
-	i := len(u.Facts) - 1
-	fact := u.Facts[i]
+	i, fact := len(u.Facts)-1, u.Facts[len(u.Facts)-1]
 	for n := len(u.Facts) - 2; n >= 0; n-- {
 		if u.Facts[n].At.After(fact.At) {
 			i, fact = n, u.Facts[n]
@@ -261,8 +269,8 @@ func (s *Store) ForgetLatest(handle string) (Fact, bool, error) {
 	}
 	u.Facts = slices.Delete(u.Facts, i, i+1)
 	u.Entries = removeRelated(u.Entries, fact)
-	s.state.Users[handle] = u
-	return fact, true, s.saveLocked()
+	s.generation[handle]++
+	return fact, true, s.saveUserLocked(s.pathFor(handle), u)
 }
 
 // ForgetAll immediately destroys every long-term fact and index entry for one
@@ -270,11 +278,8 @@ func (s *Store) ForgetLatest(handle string) (Fact, bool, error) {
 func (s *Store) ForgetAll(handle string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.state.Users[handle]; !ok {
-		return nil
-	}
-	delete(s.state.Users, handle)
-	return s.saveLocked()
+	s.generation[handle]++
+	return s.removeUserLocked(s.pathFor(handle))
 }
 
 // Search combines cosine similarity with token overlap. It performs a linear
@@ -293,13 +298,17 @@ func (s *Store) Search(ctx context.Context, handle, query string, since time.Tim
 	queryVector, embedErr := s.embed(ctx, []string{query})
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pruneLocked(s.now()) {
-		if err := s.saveLocked(); err != nil {
+	u, found, dirty, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil || !found {
+		return nil, err
+	}
+	if s.pruneUser(&u, s.now()) || dirty {
+		if err := s.saveUserLocked(s.pathFor(handle), u); err != nil {
 			return nil, err
 		}
 	}
 	var out []Result
-	for _, e := range s.state.Users[handle].Entries {
+	for _, e := range u.Entries {
 		if !since.IsZero() && e.At.Before(since) {
 			continue
 		}
@@ -333,50 +342,29 @@ func (s *Store) Search(ctx context.Context, handle, query string, since time.Tim
 	return out, nil
 }
 
-// DiskBytes reports only the encrypted index file size, never its contents.
+// DiskBytes reports the combined encrypted index size, never its contents.
 func (s *Store) DiskBytes() int64 {
-	info, err := os.Stat(s.path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths, err := s.userPathsLocked()
 	if err != nil {
 		return 0
 	}
-	return info.Size()
-}
-
-func (s *Store) pruneLocked(now time.Time) bool {
-	cutoff := now.Add(-s.retention)
-	changed := false
-	for handle, u := range s.state.Users {
-		beforeEntries, beforeFacts := len(u.Entries), len(u.Facts)
-		u.Entries = slices.DeleteFunc(u.Entries, func(e Entry) bool { return e.At.Before(cutoff) })
-		u.Facts = slices.DeleteFunc(u.Facts, func(f Fact) bool { return f.At.Before(cutoff) })
-		if len(u.Entries) == 0 && len(u.Facts) == 0 {
-			delete(s.state.Users, handle)
-		} else {
-			s.state.Users[handle] = u
+	var size int64
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil {
+			size += info.Size()
 		}
-		changed = changed || beforeEntries != len(u.Entries) || beforeFacts != len(u.Facts)
 	}
-	return changed
+	return size
 }
 
-func (s *Store) saveLocked() error {
-	plain, err := jsonMarshal(s.state)
-	if err != nil {
-		return err
-	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
-	if err != nil {
-		return fmt.Errorf("encrypt memory: %w", err)
-	}
-	b, err := jsonMarshal(encryptedState{Version: 1, Ciphertext: ciphertext})
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+func (s *Store) pruneUser(u *userMemory, now time.Time) bool {
+	cutoff := now.Add(-s.retention)
+	beforeEntries, beforeFacts := len(u.Entries), len(u.Facts)
+	u.Entries = slices.DeleteFunc(u.Entries, func(e Entry) bool { return e.At.Before(cutoff) })
+	u.Facts = slices.DeleteFunc(u.Facts, func(f Fact) bool { return f.At.Before(cutoff) })
+	return beforeEntries != len(u.Entries) || beforeFacts != len(u.Facts)
 }
 
 func removeRelated(entries []Entry, fact Fact) []Entry {
