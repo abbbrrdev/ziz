@@ -28,7 +28,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if err != nil {
 		return err
 	}
-	if len(a.cfg.AllowedHandles) == 0 {
+	if a.cfg.Access == "allowlist" && len(a.cfg.AllowedHandles) == 0 {
 		a.log.Warn("ZIZ_ALLOWED_HANDLES is empty — anyone can talk to Ziz (and spend your API credits)")
 	}
 
@@ -210,6 +210,9 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		return err
 	}
 	if err := a.registerResearchRoutes(r); err != nil {
+		return err
+	}
+	if err := a.wireStickers(r); err != nil {
 		return err
 	}
 	if a.browserLinks != nil {

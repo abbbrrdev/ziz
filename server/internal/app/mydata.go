@@ -111,7 +111,7 @@ func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string
 	if m.rich == nil {
 		return "", errors.New("подтверждение удаления сейчас недоступно")
 	}
-	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, логи обращений и usage. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
+	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
 	if err := m.r.Send(ctx, owner, plan); err != nil {
 		return "", err
 	}
@@ -385,6 +385,9 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 	}
 	if m.a.usage != nil {
 		remove("учёт использования", func() (int, error) { return m.a.usage.DeleteUser(owner) })
+	}
+	if m.a.onboarding != nil {
+		remove("онбординг и лист ожидания", func() (int, error) { return 1, m.a.onboarding.DeleteUser(owner) })
 	}
 	if m.a.actions != nil {
 		remove("ожидающие карточки", func() (int, error) { return m.a.actions.DeleteOwner(owner) })

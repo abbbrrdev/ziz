@@ -102,6 +102,28 @@ func TestLoadChannels(t *testing.T) {
 	}
 }
 
+func TestLoadOnboardingAccess(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_ACCESS", "open")
+	t.Setenv("ZIZ_NEW_USERS_PER_DAY", "7")
+	t.Setenv("ZIZ_INVITES_PER_USER", "2")
+	t.Setenv("ZIZ_PRIVACY_URL", "https://ziz.example/privacy")
+	t.Setenv("ZIZ_PRIVACY_VERSION", "2026-11")
+	c, err := Load("does-not-exist.env")
+	if err != nil || c.Access != "open" || c.NewUsersPerDay != 7 || c.InvitesPerUser != 2 || c.PrivacyVersion != "2026-11" {
+		t.Fatalf("onboarding config = %#v, err=%v", c, err)
+	}
+	t.Setenv("ZIZ_ACCESS", "outside")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("invalid access mode accepted")
+	}
+	t.Setenv("ZIZ_ACCESS", "invite")
+	t.Setenv("ZIZ_NEW_USERS_PER_DAY", "-1")
+	if _, err := Load("does-not-exist.env"); err == nil {
+		t.Fatal("negative open limit accepted")
+	}
+}
+
 func TestLoadTTSSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_TTS", "on")

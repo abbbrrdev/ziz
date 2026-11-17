@@ -37,6 +37,7 @@ import (
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/memory"
 	"github.com/rauan/ziz/internal/mydata"
+	"github.com/rauan/ziz/internal/onboarding"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
@@ -137,6 +138,8 @@ type app struct {
 	usage   *usage.Recorder
 	exports *mydata.Store
 	myData  *myDataManager
+
+	onboarding *onboarding.Store
 
 	outreach      *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	calls         *voice.Service    // nil when phone calls are off or not configured
@@ -268,6 +271,11 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("actions: %w", err)
 	}
 	a.actions = actionStore
+	onboardingStore, err := onboarding.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("onboarding: %w", err)
+	}
+	a.onboarding = onboardingStore
 
 	if cfg.GoogleClientID != "" { // config.Load already required ZIZ_PUBLIC_URL and ZIZ_SECRET_KEY alongside it
 		gsvc, err := google.Open(cfg.DataDir, google.Config{

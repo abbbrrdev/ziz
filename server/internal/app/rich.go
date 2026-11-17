@@ -355,7 +355,7 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 	_ = r.tg.AnswerCallback(ctx, m.CallbackID, "")
 	text := a.resolvedMessage(act)
 	if groupID == "" {
-		a.incoming(d, r, owner, text)
+		a.incomingNamed(d, r, owner, text, m.FirstName)
 		return
 	}
 	if manager, ok := a.agentGroupActions(); ok {

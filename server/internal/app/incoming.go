@@ -15,7 +15,7 @@ import (
 // personal show_options card and feeds the chosen option back to the agent
 // exactly as if the person had typed it (see internal/rich).
 func (a *app) incomingPollVote(d *dispatcher, r router, handle, nativeID string, optionHashes [][]byte, identities ...string) {
-	if a.actions == nil || !a.allowed(d, r, handle, identities) {
+	if a.actions == nil || !a.allowed(d, r, handle, "", identities) {
 		return
 	}
 	acts, err := a.actions.ResolveNativePoll(nativeID, handle, "", "", optionHashes)
@@ -31,20 +31,32 @@ func (a *app) agentGroupActions() (*groupManager, bool) {
 	return a.groupManager, a.groupManager != nil
 }
 
-// allowed checks the allow-list and tells strangers how to get in.
-func (a *app) allowed(d *dispatcher, r router, handle string, identities []string) bool {
-	if a.cfg.Allowed(append([]string{handle}, identities...)...) {
-		return true
+// allowed applies the access mode and sends an initial welcome or a policy
+// update before any normal message reaches the agent.
+func (a *app) allowed(d *dispatcher, r router, handle, text string, identities []string) bool {
+	result := a.allowIncoming(d.ctx, r, handle, text, identities)
+	if !result.allowed {
+		return false
 	}
-	a.log.Info("not on allow-list", "handle", handle, "ids", identities)
-	_ = r.Send(d.ctx, handle, "Привет! Я Ziz, сейчас в закрытом тесте 🔒\nТвой id: "+handle+
-		"\nПопроси создателя добавить его в список.")
-	return false
+	if result.fresh {
+		a.showOnboarding(d.ctx, r, handle)
+		return false
+	}
+	return !a.maybeShowPrivacyUpdate(d.ctx, r, handle)
 }
 
 // incoming applies the allow-list and hands a message to the dispatcher.
 // On a first contact with an unknown city, Ziz also offers the location button.
 func (a *app) incoming(d *dispatcher, r router, handle, text string, identities ...string) {
+	a.incomingNamed(d, r, handle, text, "", identities...)
+}
+
+// incomingNamed keeps a Telegram first name only for the waitlist. It never
+// enters chat history or an LLM prompt.
+func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, identities ...string) {
+	if a.handleOnboardingOperator(d.ctx, r, handle, handle, text) {
+		return
+	}
 	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
 	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
 		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
@@ -67,7 +79,15 @@ func (a *app) incoming(d *dispatcher, r router, handle, text string, identities 
 			t.Business, t.ID, strings.TrimSpace(text)))
 		return
 	}
-	if !a.allowed(d, r, handle, identities) {
+	if a.actions != nil {
+		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
+			text = a.resolvedMessage(act)
+		}
+	}
+	if a.handleOnboardingText(d.ctx, r, handle, text, name) {
+		return
+	}
+	if !a.allowed(d, r, handle, text, identities) {
 		return
 	}
 	if a.photoPairs != nil {
@@ -141,7 +161,7 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 // incomingLocation turns a shared geo point into a city. Only the city is
 // stored — never the coordinates.
 func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon float64, identities ...string) {
-	if !a.allowed(d, r, handle, identities) {
+	if !a.allowed(d, r, handle, "", identities) {
 		return
 	}
 	d.offerLocation.Delete(handle)
@@ -169,7 +189,7 @@ func (a *app) incomingVoice(d *dispatcher, r router, handle string, audio []byte
 }
 
 func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audio []byte, mime string, duration time.Duration, identities ...string) {
-	if !a.allowed(d, r, handle, identities) {
+	if !a.allowed(d, r, handle, "", identities) {
 		return
 	}
 	if a.speech == nil {

@@ -147,6 +147,9 @@ type Agent struct {
 	// ResearchActions (задача 34): nil research means ZIZ_RESEARCH is off.
 	research ResearchActions
 	myData   MyDataActions
+
+	// Stickers (задача 37): nil stickers means ZIZ_STICKERS is off.
+	stickers StickerActions
 }
 
 // Caller places a phone call in the background; the result comes back to

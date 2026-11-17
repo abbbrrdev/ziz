@@ -36,6 +36,11 @@ type Config struct {
 	Channels       []string        // telegram and/or imessage
 	TelegramToken  string          // from @BotFather
 	AllowedHandles map[string]bool // empty = everyone may talk to Ziz
+	Access         string          // ZIZ_ACCESS: allowlist | invite | open
+	NewUsersPerDay int             // ZIZ_NEW_USERS_PER_DAY: cap for open access
+	InvitesPerUser int             // ZIZ_INVITES_PER_USER: reserved invite allowance for future self-invites
+	PrivacyURL     string          // ZIZ_PRIVACY_URL shown during onboarding
+	PrivacyVersion string          // ZIZ_PRIVACY_VERSION records the accepted policy
 	ChatDB         string
 	DataDir        string
 	HTTPAddr       string
@@ -272,6 +277,15 @@ type Config struct {
 	Research         bool          // ZIZ_RESEARCH=on
 	ResearchMaxPages int           // ZIZ_RESEARCH_MAX_PAGES, pages fetched per research, default 25
 	ResearchTimeout  time.Duration // ZIZ_RESEARCH_TIMEOUT, overall deadline per research, default 300s
+
+	// Stickers enables задача 37 — create_stickers generates a themed pack
+	// (internal/imagegen) and delivers it as a real Telegram sticker set or,
+	// on other channels, as PNG files. ImageProvider is the only backend
+	// implemented so far; see docs/architecture/stickers.md for why.
+	Stickers        bool   // ZIZ_STICKERS=on
+	StickersPerDay  int    // ZIZ_STICKERS_PER_DAY, packs per owner per day, default 2
+	ImageProvider   string // ZIZ_IMAGE_PROVIDER: openai (only one implemented)
+	ImageModel      string // ZIZ_IMAGE_MODEL, default gpt-image-1-mini
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -682,6 +696,26 @@ func Load(envFile string) (*Config, error) {
 			c.AllowedHandles[h] = true
 		}
 	}
+	c.Access = strings.ToLower(strings.TrimSpace(get("ZIZ_ACCESS", "allowlist")))
+	switch c.Access {
+	case "allowlist", "invite", "open":
+	default:
+		return nil, errors.New("ZIZ_ACCESS must be allowlist, invite, or open")
+	}
+	if c.NewUsersPerDay, err = strconv.Atoi(get("ZIZ_NEW_USERS_PER_DAY", "10")); err != nil || c.NewUsersPerDay < 0 {
+		return nil, errors.New("ZIZ_NEW_USERS_PER_DAY must be a non-negative integer")
+	}
+	if c.InvitesPerUser, err = strconv.Atoi(get("ZIZ_INVITES_PER_USER", "0")); err != nil || c.InvitesPerUser < 0 {
+		return nil, errors.New("ZIZ_INVITES_PER_USER must be a non-negative integer")
+	}
+	c.PrivacyURL = strings.TrimSpace(get("ZIZ_PRIVACY_URL", "/privacy"))
+	if c.PrivacyURL == "" {
+		return nil, errors.New("ZIZ_PRIVACY_URL must not be empty")
+	}
+	c.PrivacyVersion = strings.TrimSpace(get("ZIZ_PRIVACY_VERSION", "v1"))
+	if c.PrivacyVersion == "" {
+		return nil, errors.New("ZIZ_PRIVACY_VERSION must not be empty")
+	}
 	c.OperatorChat = strings.TrimSpace(get("ZIZ_OPERATOR_CHAT", ""))
 	if c.OperatorChat != "" && !strings.HasPrefix(c.OperatorChat, "tg:") {
 		c.OperatorChat = "tg:" + c.OperatorChat
@@ -972,6 +1006,28 @@ func Load(envFile string) (*Config, error) {
 	if c.Research && !c.Docs {
 		return nil, errors.New("ZIZ_RESEARCH включён, но ZIZ_DOCS выключен (отчёт доставляется через doc_create)")
 	}
+	switch strings.ToLower(get("ZIZ_STICKERS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Stickers = true
+	default:
+		return nil, errors.New("ZIZ_STICKERS must be on or off")
+	}
+	if c.StickersPerDay, err = strconv.Atoi(get("ZIZ_STICKERS_PER_DAY", "2")); err != nil || c.StickersPerDay < 1 {
+		return nil, errors.New("ZIZ_STICKERS_PER_DAY must be a positive integer")
+	}
+	c.ImageProvider = strings.ToLower(strings.TrimSpace(get("ZIZ_IMAGE_PROVIDER", "openai")))
+	if c.Stickers {
+		switch c.ImageProvider {
+		case "openai":
+		default:
+			return nil, fmt.Errorf("ZIZ_IMAGE_PROVIDER=%q: пока реализован только openai", c.ImageProvider)
+		}
+		if c.ImageProvider == "openai" && c.OpenAIKey == "" {
+			return nil, errors.New("ZIZ_STICKERS включён с ZIZ_IMAGE_PROVIDER=openai, но нет OPENAI_API_KEY")
+		}
+	}
+	c.ImageModel = strings.TrimSpace(get("ZIZ_IMAGE_MODEL", "gpt-image-1-mini"))
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)
 	}

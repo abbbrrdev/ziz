@@ -12,6 +12,11 @@ type Cost struct {
 	USD  float64
 }
 
+type Count struct {
+	Name  string
+	Value int
+}
+
 type UserCost struct {
 	Hash string
 	USD  float64
@@ -24,6 +29,8 @@ type Report struct {
 	CostPerActiveUserDayUSD float64
 	ByFeature, ByProvider   []Cost
 	TopUsers                []UserCost
+	NewUsers                int
+	NewUsersBySource        []Count
 }
 
 // Summary reads JSONL events and aggregates inclusive local calendar days.
@@ -47,6 +54,7 @@ func (r *Recorder) Summary(days int, at time.Time) (Report, error) {
 		events = append(events, items...)
 	}
 	feature, provider, users := map[string]float64{}, map[string]float64{}, map[string]map[string]bool{}
+	newUsersBySource := map[string]int{}
 	report := Report{From: from, To: to}
 	for _, event := range events {
 		local := event.At.In(r.loc)
@@ -57,6 +65,10 @@ func (r *Recorder) Summary(days int, at time.Time) (Report, error) {
 		report.TotalUSD += event.CostUSD
 		feature[event.Feature] += event.CostUSD
 		provider[event.Provider] += event.CostUSD
+		if event.Feature == FeatureNewUser && event.NewUserSource != "" {
+			report.NewUsers++
+			newUsersBySource[event.NewUserSource]++
+		}
 		if event.UserHash != "" {
 			day := local.Format(time.DateOnly)
 			if users[day] == nil {
@@ -79,6 +91,7 @@ func (r *Recorder) Summary(days int, at time.Time) (Report, error) {
 		report.CostPerActiveUserDayUSD = report.TotalUSD / float64(report.ActiveUserDays)
 	}
 	report.ByFeature, report.ByProvider = costs(feature), costs(provider)
+	report.NewUsersBySource = counts(newUsersBySource)
 	for hash, usd := range userCost {
 		report.TopUsers = append(report.TopUsers, UserCost{Hash: hash, USD: usd})
 	}
@@ -87,6 +100,20 @@ func (r *Recorder) Summary(days int, at time.Time) (Report, error) {
 		report.TopUsers = report.TopUsers[:10]
 	}
 	return report, nil
+}
+
+func counts(values map[string]int) []Count {
+	out := make([]Count, 0, len(values))
+	for name, value := range values {
+		out = append(out, Count{Name: name, Value: value})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Value == out[j].Value {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Value > out[j].Value
+	})
+	return out
 }
 
 func costs(values map[string]float64) []Cost {
@@ -103,6 +130,7 @@ func (r Report) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Расходы за %d дн. (%s–%s): $%.4f\n", days, r.From.Format("02.01"), r.To.Format("02.01"), r.TotalUSD)
 	fmt.Fprintf(&b, "Событий: %d; на активного пользователя в день: $%.4f\n", r.Events, r.CostPerActiveUserDayUSD)
+	writeNewUsers(&b, r)
 	writeCosts(&b, "Функции", r.ByFeature)
 	writeCosts(&b, "Провайдеры", r.ByProvider)
 	if len(r.TopUsers) > 0 {
@@ -117,6 +145,9 @@ func (r Report) String() string {
 func (r Report) ShortString() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Расходы: $%.4f; событий: %d; на активного пользователя/день: $%.4f", r.TotalUSD, r.Events, r.CostPerActiveUserDayUSD)
+	if r.NewUsers > 0 {
+		fmt.Fprintf(&b, "; новых пользователей: %d", r.NewUsers)
+	}
 	if len(r.ByFeature) > 0 {
 		b.WriteString("\nФункции: ")
 		for i, item := range r.ByFeature {
@@ -130,6 +161,21 @@ func (r Report) ShortString() string {
 		}
 	}
 	return b.String()
+}
+
+func writeNewUsers(b *strings.Builder, r Report) {
+	if r.NewUsers == 0 {
+		return
+	}
+	fmt.Fprintf(b, "Новые пользователи: %d", r.NewUsers)
+	if len(r.NewUsersBySource) > 0 {
+		parts := make([]string, 0, len(r.NewUsersBySource))
+		for _, item := range r.NewUsersBySource {
+			parts = append(parts, fmt.Sprintf("%s %d", item.Name, item.Value))
+		}
+		fmt.Fprintf(b, " (%s)", strings.Join(parts, ", "))
+	}
+	b.WriteByte('\n')
 }
 
 func writeCosts(b *strings.Builder, title string, items []Cost) {

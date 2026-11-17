@@ -19,6 +19,8 @@
 живая проверка — `todo/task-34.md`; 35 — `35-telegram-buttons.md`, живая проверка —
 `todo/task-35.md`.
 Задача 36 — `36-voice-replies.md`, живая проверка — `todo/task-36.md`.
+Задача 37 — `37-stickers.md` (сравнение моделей картинок записано туда), архитектура —
+`docs/architecture/stickers.md`, живая проверка — `todo/task-37.md`. Не включено, не задеплоено.
 
 ## Общие правила
 

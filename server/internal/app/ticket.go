@@ -76,6 +76,9 @@ func (a *app) operatorMessage(ctx context.Context, d *dispatcher, r router, oper
 		a.log.Warn("ticket: unauthorized operator", "from", operator)
 		return
 	}
+	if a.handleOnboardingOperator(ctx, r, operator, a.cfg.OperatorChat, text) {
+		return
+	}
 	parts := strings.Fields(text)
 	if len(parts) < 2 {
 		return

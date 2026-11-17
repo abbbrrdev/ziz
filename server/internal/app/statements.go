@@ -121,7 +121,7 @@ func (m *statementManager) takePending(owner string) (statements.Analysis, bool)
 }
 
 func (a *app) incomingStatement(ctx context.Context, d *dispatcher, r router, handle string, pdf []byte, identities ...string) {
-	if a.statements == nil || !a.allowed(d, r, handle, identities) {
+	if a.statements == nil || !a.allowed(d, r, handle, "", identities) {
 		return
 	}
 	stop := showTyping(ctx, r, handle)

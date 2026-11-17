@@ -18,7 +18,7 @@ type photoReceiver interface {
 }
 
 func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte, mime, caption string, identities ...string) {
-	if !a.allowed(d, r, handle, identities) {
+	if !a.allowed(d, r, handle, "", identities) {
 		return
 	}
 	if unsupportedPhotoMIME(mime) {

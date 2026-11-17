@@ -131,7 +131,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				continue
 			}
 			if m.Photo != nil {
-				if !a.cfg.Allowed(append([]string{handle}, ids...)...) {
+				if !a.allowed(d, r, handle, "", ids) {
 					continue
 				}
 				image, err := r.tg.DownloadFile(ctx, m.Photo.FileID)
@@ -150,7 +150,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				if !a.cfg.Statements {
 					continue
 				}
-				if !a.cfg.Allowed(append([]string{handle}, ids...)...) {
+				if !a.allowed(d, r, handle, "", ids) {
 					continue
 				}
 				if !isStatementPDF(m.Document.MIME, m.Document.FileName) {
@@ -177,12 +177,16 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				parts := strings.Fields(text)
 				if len(parts) == 2 && strings.HasPrefix(parts[1], "recipe_") {
 					text = "рецепт " + strings.TrimPrefix(parts[1], "recipe_")
+				} else if len(parts) == 2 {
+					// Keep the start payload intact for an invite code. It is
+					// consumed by app/onboarding before chat dispatch.
+					text = "/start " + parts[1]
 				} else {
 					text = "Привет! (я только что открыл бота" + nameHint(m.FirstName) + ")"
 				}
 			}
 			text = a.withDocumentReplyContext(text, m.ReplyText)
-			a.incoming(d, r, handle, text, ids...)
+			a.incomingNamed(d, r, handle, text, m.FirstName, ids...)
 		}
 	}()
 }

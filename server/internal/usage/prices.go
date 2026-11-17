@@ -56,6 +56,10 @@ var prices = map[string]Price{
 	// Browserbase Developer overage is $0.12 per browser hour. Included plan
 	// quotas are not knowable per event, so this remains an overage estimate.
 	"browserbase/mcp": {BrowserMinuteUSD: .002},
+	// gpt-image-1-mini official per-image price at medium quality, 1024×1024
+	// (the only square size it accepts — Ziz downscales to 512×512 itself).
+	// developers.openai.com/api/docs/models/gpt-image-1-mini, reviewed 2026-11-17.
+	"openai/gpt-image-1-mini": {RequestUSD: .011},
 	// Local use is deliberately recorded, but is not a metered cloud charge.
 	"local/*": {},
 }

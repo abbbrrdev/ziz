@@ -24,6 +24,8 @@ const (
 	FeaturePhoto    = "photo"
 	FeatureMail     = "mail"
 	FeatureBrowser  = "browser"
+	FeatureNewUser  = "new_user"
+	FeatureStickers = "stickers"
 )
 
 // Event contains only counters and routing metadata. UserHash is SHA-256 of
@@ -43,7 +45,10 @@ type Event struct {
 	TTSCharacters  int64     `json:"tts_characters,omitempty"`
 	CallMinutes    float64   `json:"call_minutes,omitempty"`
 	BrowserMinutes float64   `json:"browser_minutes,omitempty"`
-	CostUSD        float64   `json:"cost_usd"`
+	// NewUserSource is set only by onboarding admission events. It has no
+	// personal data and lets an operator compare invite/waitlist/open growth.
+	NewUserSource string  `json:"new_user_source,omitempty"`
+	CostUSD       float64 `json:"cost_usd"`
 }
 
 // Context carries attribution across model and MCP interfaces without adding

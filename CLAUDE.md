@@ -67,6 +67,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
 - `speech.md` — `internal/speech`: распознавание голосовых и TTS OpenAI (OGG/Opus)
 - `usage.md` — `internal/usage`: приватный учёт использования и оценок расходов (`ZIZ_USAGE=on`)
+- `onboarding.md` — `internal/onboarding` + `app/onboarding.go`: доступ allowlist/invite/open, инвайты, лист ожидания и приватное первое знакомство
 - `mcp.md` — `internal/mcp`: минимальный клиент Model Context Protocol
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
@@ -98,6 +99,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   `docgenai`+`wikimedia`: `doc_generate` сам пишет содержимое через Qwen/облако, факт-чек, фото Commons (задача 30b)
 - `business.md` — `internal/business`: Telegram Business, приватные черновики ответов с TTL (`ZIZ_TG_BUSINESS=on`, задача 32)
 - `research.md` — `internal/research`: `research_start` — план, веб-поиски, чтение страниц (robots.txt), отчёт в Word (`ZIZ_RESEARCH=on`, задача 34)
+- `stickers.md` — `internal/imagegen`+`sticker`: `create_stickers` — пак из 6-12 картинок (OpenAI gpt-image-1-mini), Telegram-стикерсет или PNG-файлы (`ZIZ_STICKERS=on`, задача 37)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
