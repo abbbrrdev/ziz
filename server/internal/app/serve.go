@@ -121,6 +121,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
 		return err
 	}
+	a.startMyData(r, rm)
 
 	if err := a.startWatchers(ctx, d, r, &wg); err != nil {
 		return err
@@ -214,6 +215,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	if a.browserLinks != nil {
 		a.registerBrowserRoutes()
 	}
+	a.registerMyDataRoutes()
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)
 	go func() {

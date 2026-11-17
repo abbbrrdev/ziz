@@ -99,6 +99,10 @@ func safeLogPath(path string) string {
 		parts[3] = "[redacted]"
 		return strings.Join(parts, "/")
 	}
+	if len(parts) >= 3 && parts[1] == "my-data" {
+		parts[2] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
 	return path
 }
 

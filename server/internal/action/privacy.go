@@ -1,0 +1,24 @@
+package action
+
+// DeleteOwner erases pending option/confirmation payloads for an owner.
+func (s *Store) DeleteOwner(owner string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, a := range s.disk.Actions {
+		if a.Owner == owner {
+			delete(s.disk.Actions, id)
+			n++
+		}
+	}
+	for id, b := range s.disk.Batches {
+		if b.Owner == owner {
+			delete(s.disk.Batches, id)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.saveLocked()
+}

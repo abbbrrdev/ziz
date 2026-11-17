@@ -174,3 +174,19 @@ func (p *photoPairer) expireText(owner string, id uint64) {
 		entry.deliver()
 	}
 }
+
+// Forget discards the short-lived photo/text join buffers for one person.
+func (p *photoPairer) Forget(owner string) {
+	p.mu.Lock()
+	photo, hasPhoto := p.pending[owner]
+	text, hasText := p.texts[owner]
+	delete(p.pending, owner)
+	delete(p.texts, owner)
+	p.mu.Unlock()
+	if hasPhoto && photo.stop != nil {
+		photo.stop()
+	}
+	if hasText && text.stop != nil {
+		text.stop()
+	}
+}

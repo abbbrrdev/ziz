@@ -52,6 +52,14 @@ type disk struct {
 	Docs []Doc `json:"docs"`
 }
 
+// ExportedDoc contains a person's document without its public download token.
+// The bytes are supplied separately to the data-subject ZIP writer.
+type ExportedDoc struct {
+	Doc  Doc         `json:"doc"`
+	Spec docgen.Spec `json:"spec"`
+	Data []byte      `json:"-"`
+}
+
 type Store struct {
 	mu   sync.Mutex
 	dir  string
@@ -405,6 +413,56 @@ func (s *Store) Delete(owner, id string) error {
 		return err
 	}
 	return os.RemoveAll(s.blobDir(doc.ID))
+}
+
+// Export returns only this owner's active document metadata, source spec and
+// rendered bytes. Public download tokens are bearer secrets and never leave
+// the server as part of a personal data export.
+func (s *Store) Export(owner string) ([]ExportedDoc, error) {
+	docs := s.List(owner)
+	out := make([]ExportedDoc, 0, len(docs))
+	for _, meta := range docs {
+		doc, spec, err := s.Get(owner, meta.ID)
+		if err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(s.filePath(doc.ID, doc.Kind))
+		if err != nil {
+			return nil, err
+		}
+		doc.Token = ""
+		out = append(out, ExportedDoc{Doc: doc, Spec: spec, Data: data})
+	}
+	return out, nil
+}
+
+// DeleteAll removes every document and its blob directory for one owner.
+func (s *Store) DeleteAll(owner string) (int, error) {
+	s.mu.Lock()
+	s.cleanExpiredLocked(s.now())
+	var deleted []Doc
+	kept := s.disk.Docs[:0]
+	for _, doc := range s.disk.Docs {
+		if doc.Owner == owner {
+			deleted = append(deleted, doc)
+			continue
+		}
+		kept = append(kept, doc)
+	}
+	if len(deleted) > 0 {
+		s.disk.Docs = kept
+		if err := s.saveLocked(); err != nil {
+			s.mu.Unlock()
+			return 0, err
+		}
+	}
+	s.mu.Unlock()
+	for _, doc := range deleted {
+		if err := os.RemoveAll(s.blobDir(doc.ID)); err != nil {
+			return len(deleted), err
+		}
+	}
+	return len(deleted), nil
 }
 
 // GetByToken serves the public, unguessable download link — no owner check,

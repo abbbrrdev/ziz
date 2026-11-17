@@ -57,6 +57,14 @@ type disk struct {
 	RSVPs map[string][]RSVP `json:"rsvps"`
 }
 
+// ExportedSite is a private owner export. RSVP data belongs to the person
+// who created the site, while media bytes are kept out of JSON.
+type ExportedSite struct {
+	Site  Site             `json:"site"`
+	RSVPs []RSVP           `json:"rsvps,omitempty"`
+	Media map[string][]byte `json:"-"`
+}
+
 // Store writes data/sites.json atomically. No media bytes are kept here:
 // SiteContent only contains already-uploaded, safe HTTPS media URLs.
 type Store struct {
@@ -175,6 +183,56 @@ func (s *Store) List(owner string) []Site {
 		}
 	}
 	return out
+}
+
+func (s *Store) Export(owner string) ([]ExportedSite, error) {
+	sites := s.List(owner)
+	out := make([]ExportedSite, 0, len(sites))
+	for _, site := range sites {
+		rsvps, err := s.RSVPs(owner, site.Slug)
+		if err != nil {
+			return nil, err
+		}
+		item := ExportedSite{Site: site, RSVPs: rsvps, Media: map[string][]byte{}}
+		for _, photo := range site.Content.Photos {
+			if data, err := s.ReadPhoto(site, photo.URL); err == nil {
+				item.Media[photo.URL+".jpg"] = data
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// DeleteAll permanently removes an owner's sites, attendance records and
+// uploaded media. It intentionally never touches a site owned by anyone else.
+func (s *Store) DeleteAll(owner string) (int, error) {
+	s.mu.Lock()
+	var removed []Site
+	next := cloneDisk(s.disk)
+	next.Sites = next.Sites[:0]
+	for _, site := range s.disk.Sites {
+		if site.Owner == owner {
+			removed = append(removed, site)
+			delete(next.RSVPs, site.Slug)
+			continue
+		}
+		next.Sites = append(next.Sites, site)
+	}
+	if len(removed) > 0 {
+		if err := s.saveLocked(next); err != nil {
+			s.mu.Unlock()
+			return 0, err
+		}
+		s.disk = next
+	}
+	s.mu.Unlock()
+	for _, site := range removed {
+		if err := os.RemoveAll(filepath.Join(s.mediaDir, site.ID)); err != nil {
+			return len(removed), err
+		}
+	}
+	return len(removed), nil
 }
 
 func (s *Store) Update(owner, slug string, content templates.SiteContent) (Site, error) {

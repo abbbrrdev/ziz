@@ -107,3 +107,26 @@ func TestGroupsForAuthorOnlyReturnsTheirRecordedGroups(t *testing.T) {
 		t.Fatalf("groups = %#v, %v", groups, err)
 	}
 }
+
+func TestPersonalExportAndRemovalNeverExposeOtherAuthors(t *testing.T) {
+	s, err := Open(t.TempDir(), testKey(), 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Enable("tgg:family"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.Append("tgg:family", Entry{AuthorID: "tg:one", Text: "моё"})
+	_, _ = s.Append("tgg:family", Entry{AuthorID: "tg:two", Text: "чужое"})
+	export, err := s.EntriesForAuthor("tg:one")
+	if err != nil || len(export) != 1 || len(export[0].Entries) != 1 || export[0].Entries[0].Text != "моё" {
+		t.Fatalf("owner export = %#v, %v", export, err)
+	}
+	if n, err := s.RemoveAuthor("tg:one"); err != nil || n != 1 {
+		t.Fatalf("remove = %d, %v", n, err)
+	}
+	entries, _, err := s.Messages("tgg:family", time.Time{})
+	if err != nil || len(entries) != 1 || entries[0].AuthorID != "tg:two" || entries[0].Text != "чужое" {
+		t.Fatalf("other author after erase = %#v, %v", entries, err)
+	}
+}

@@ -60,6 +60,7 @@ type Manager struct {
 	starting        map[string]bool
 	pinUntil        map[string]time.Time
 	pendingApproval map[string]pendingApproval
+	forgetting      map[string]bool
 	now             func() time.Time
 	wg              sync.WaitGroup
 	closed          bool
@@ -67,7 +68,7 @@ type Manager struct {
 type RunnerFunc func(context.Context, string, string, *Session, func(string), bool, string) (string, error)
 
 func NewManager(dataDir, binary string, maxSessions int, run RunnerFunc) *Manager {
-	return &Manager{DataDir: dataDir, Binary: binary, Max: maxSessions, Runner: run, sessions: map[string]*Session{}, lastUsed: map[string]time.Time{}, runs: map[string]*taskRun{}, busy: map[string]bool{}, starting: map[string]bool{}, pinUntil: map[string]time.Time{}, pendingApproval: map[string]pendingApproval{}, now: time.Now}
+	return &Manager{DataDir: dataDir, Binary: binary, Max: maxSessions, Runner: run, sessions: map[string]*Session{}, lastUsed: map[string]time.Time{}, runs: map[string]*taskRun{}, busy: map[string]bool{}, starting: map[string]bool{}, pinUntil: map[string]time.Time{}, pendingApproval: map[string]pendingApproval{}, forgetting: map[string]bool{}, now: time.Now}
 }
 
 func (m *Manager) Start(parent context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
@@ -216,13 +217,14 @@ func (m *Manager) startSession(ctx context.Context, owner string) (*Session, err
 	}
 	m.mu.Lock()
 	delete(m.starting, owner)
-	stopped := m.closed || ctx.Err() != nil
+	stopped := m.closed || ctx.Err() != nil || m.forgetting[owner]
 	if !stopped {
 		m.sessions[owner] = s
 		m.lastUsed[owner] = m.now()
 	}
 	m.mu.Unlock()
 	if stopped {
+		s.DiscardProfile()
 		_ = s.Close()
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -259,9 +261,25 @@ func (m *Manager) finish(o Outcome) {
 	if errors.As(o.Err, &blocked) {
 		m.pendingApproval[o.Owner] = pendingApproval{taskID: o.TaskID, expires: m.now().Add(15 * time.Minute)}
 	}
+	forget := m.forgetting[o.Owner]
+	var session *Session
+	if forget {
+		delete(m.forgetting, o.Owner)
+		delete(m.pendingApproval, o.Owner)
+		session = m.sessions[o.Owner]
+		delete(m.sessions, o.Owner)
+		delete(m.lastUsed, o.Owner)
+		delete(m.pinUntil, o.Owner)
+	}
 	silentStop := run != nil && run.stopRequested && errors.Is(o.Err, context.Canceled)
 	m.mu.Unlock()
-	if !silentStop && m.OnDone != nil {
+	if session != nil {
+		session.DiscardProfile()
+		if err := session.Close(); err != nil && m.OnError != nil {
+			m.OnError(err)
+		}
+	}
+	if !silentStop && !forget && m.OnDone != nil {
 		m.OnDone(o)
 	}
 }
@@ -289,6 +307,41 @@ func (m *Manager) Stop(owner string) bool {
 		}
 	}
 	return stopped
+}
+
+// ForgetOwner cancels active work and removes the owner's encrypted Chromium
+// profile. If a task is still stopping, finish performs the final close so it
+// cannot save the profile again after this method returns.
+func (m *Manager) ForgetOwner(owner string) error {
+	m.mu.Lock()
+	m.forgetting[owner] = true
+	delete(m.pendingApproval, owner)
+	for _, run := range m.runs {
+		if run.owner == owner {
+			run.stopRequested = true
+			run.cancel()
+		}
+	}
+	session := m.sessions[owner]
+	busy := m.busy[owner]
+	if session != nil && !busy {
+		delete(m.sessions, owner)
+		delete(m.lastUsed, owner)
+		delete(m.pinUntil, owner)
+		delete(m.forgetting, owner)
+	}
+	m.mu.Unlock()
+	if session != nil && !busy {
+		session.DiscardProfile()
+		return session.Close()
+	}
+	if session == nil && !busy {
+		m.mu.Lock()
+		delete(m.forgetting, owner)
+		m.mu.Unlock()
+		return ForgetProfile(m.DataDir, owner)
+	}
+	return nil
 }
 func (m *Manager) Close() {
 	m.mu.Lock()

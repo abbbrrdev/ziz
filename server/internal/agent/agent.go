@@ -146,6 +146,7 @@ type Agent struct {
 
 	// ResearchActions (задача 34): nil research means ZIZ_RESEARCH is off.
 	research ResearchActions
+	myData   MyDataActions
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -173,6 +174,28 @@ type BrowserTasks interface {
 }
 
 func (a *Agent) SetBrowser(b BrowserTasks) { a.browser = b }
+
+// MyDataActions is app-owned because export delivery and deletion touch many
+// stores and must not expose their credentials to the model.
+type MyDataActions interface {
+	Summary(context.Context, string) (string, error)
+	Export(context.Context, string) error
+	RequestDelete(context.Context, string) (string, error)
+	ConfirmDelete(string) bool
+	Delete(context.Context, string, string) (string, error)
+	DeleteDocuments(context.Context, string) (int, error)
+	DeleteSites(context.Context, string) (int, error)
+}
+
+func (a *Agent) SetMyData(m MyDataActions) {
+	a.myData = m
+	for _, t := range myDataTools() {
+		if _, exists := a.toolIndex[t.def.Name]; !exists {
+			a.toolIndex[t.def.Name] = t
+			a.toolDefs = append(a.toolDefs, t.def)
+		}
+	}
+}
 
 type ComputerInfo struct {
 	Name         string

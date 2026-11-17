@@ -79,6 +79,40 @@ func (l *dailyLimits) release(day, hash string) {
 	}
 }
 
+func (l *dailyLimits) forget(owner string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	hash := usage.HashUser(owner)
+	changed := false
+	for day, counts := range l.days {
+		if _, ok := counts[hash]; ok {
+			delete(counts, hash)
+			changed = true
+		}
+		if len(counts) == 0 {
+			delete(l.days, day)
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return l.saveLocked()
+}
+
+// ForgetOwner removes an owner's pseudonymous session counters even when the
+// Browserbase feature is currently disabled. This prevents an old limit file
+// from becoming residual personal data after a full erasure.
+func ForgetOwner(dataDir, owner string) error {
+	if owner == "" {
+		return nil
+	}
+	limits, err := openDailyLimits(dataDir, time.Now)
+	if err != nil {
+		return err
+	}
+	return limits.forget(owner)
+}
+
 func (l *dailyLimits) pruneLocked(today string) {
 	cutoff := l.now().AddDate(0, 0, -2).Format(time.DateOnly)
 	for day := range l.days {

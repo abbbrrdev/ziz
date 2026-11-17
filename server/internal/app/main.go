@@ -35,6 +35,8 @@ import (
 	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
+	"github.com/rauan/ziz/internal/memory"
+	"github.com/rauan/ziz/internal/mydata"
 	"github.com/rauan/ziz/internal/outreach"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
@@ -125,21 +127,25 @@ func newLogger() *slog.Logger {
 }
 
 type app struct {
-	cfg    *config.Config
-	log    *slog.Logger
-	store  *store.Store
-	agent  *agent.Agent
-	speech *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
-	tts    speech.Synthesizer
-	usage  *usage.Recorder
+	cfg     *config.Config
+	log     *slog.Logger
+	store   *store.Store
+	memory  *memory.Store
+	agent   *agent.Agent
+	speech  *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
+	tts     speech.Synthesizer
+	usage   *usage.Recorder
+	exports *mydata.Store
+	myData  *myDataManager
 
-	outreach    *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
-	calls       *voice.Service    // nil when phone calls are off or not configured
-	callcenters []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
-	desktop     *desktop.Hub      // nil when Ziz Desktop is off
-	devices     *desktop.Registry // nil alongside desktop
-	webBrowser  *browser.Manager
-	browserMCP  *mcp.Client // Browserbase MCP, kept outside generic agent MCP tools
+	outreach      *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	calls         *voice.Service    // nil when phone calls are off or not configured
+	callcenters   []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
+	desktop       *desktop.Hub      // nil when Ziz Desktop is off
+	devices       *desktop.Registry // nil alongside desktop
+	webBrowser    *browser.Manager
+	browserMCP    *mcp.Client // Browserbase MCP, kept outside generic agent MCP tools
+	browserForget func(string) error
 
 	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
 	browserLinks   *web.OneTimeLink
@@ -207,6 +213,10 @@ func setup() (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	exportStore, err := mydata.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("my-data exports: %w", err)
+	}
 	st, err := store.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
@@ -219,8 +229,9 @@ func setup() (*app, error) {
 	}
 	browserMCP := connectBrowserMCP(cfg, log)
 	ag := agent.New(newLLM(cfg, usageStore), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	var memoryStore *memory.Store
 	if cfg.Memory {
-		memoryStore, err := openMemory(cfg, usageStore)
+		memoryStore, err = openMemory(cfg, usageStore)
 		if err != nil {
 			return nil, fmt.Errorf("memory: %w", err)
 		}
@@ -234,7 +245,7 @@ func setup() (*app, error) {
 
 	webSrv := web.New(cfg.PublicURL, log)
 	speechClient := newSpeechClient(cfg)
-	a := &app{cfg: cfg, log: log, store: st, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, web: webSrv, mcpServers: mcpServers, browserMCP: browserMCP}
+	a := &app{cfg: cfg, log: log, store: st, memory: memoryStore, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, exports: exportStore, web: webSrv, mcpServers: mcpServers, browserMCP: browserMCP}
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)

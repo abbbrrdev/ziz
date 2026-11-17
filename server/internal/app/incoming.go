@@ -125,6 +125,9 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 			text = a.resolvedMessage(act)
 		}
 	}
+	if a.myData != nil && a.myData.HandleText(d.ctx, handle, text) {
+		return
+	}
 	if a.photos != nil && a.photos.HandlePersonal(d.ctx, handle, text) {
 		return
 	}

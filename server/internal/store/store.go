@@ -26,11 +26,12 @@ type Turn struct {
 }
 
 type User struct {
-	Handle       string   `json:"handle"`
-	City         int      `json:"city,omitempty"`
-	Facts        []string `json:"facts,omitempty"`
-	History      []Turn   `json:"history,omitempty"`
-	VoiceReplies string   `json:"voice_replies,omitempty"` // "on" | "off"; empty uses automatic defaults
+	Handle       string    `json:"handle"`
+	FirstSeen    time.Time `json:"first_seen,omitempty"`
+	City         int       `json:"city,omitempty"`
+	Facts        []string  `json:"facts,omitempty"`
+	History      []Turn    `json:"history,omitempty"`
+	VoiceReplies string    `json:"voice_replies,omitempty"` // "on" | "off"; empty uses automatic defaults
 
 	// BriefingTime is the local "HH:MM" the morning briefing is sent at;
 	// empty means it's off. BriefingSent is the local date (YYYY-MM-DD) it
@@ -169,7 +170,7 @@ func (st *Store) User(handle string, defaultCity int) User {
 func (st *Store) userLocked(handle string, defaultCity int) *User {
 	u, ok := st.s.Users[handle]
 	if !ok {
-		u = &User{Handle: handle, City: defaultCity}
+		u = &User{Handle: handle, FirstSeen: time.Now().UTC(), City: defaultCity}
 		st.s.Users[handle] = u
 	}
 	return u
@@ -179,6 +180,11 @@ func (st *Store) AppendHistory(handle string, turns ...Turn) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	u := st.userLocked(handle, 0)
+	for _, turn := range turns {
+		if !turn.At.IsZero() && (u.FirstSeen.IsZero() || turn.At.Before(u.FirstSeen)) {
+			u.FirstSeen = turn.At.UTC()
+		}
+	}
 	u.History = append(u.History, turns...)
 	if n := len(u.History); n > maxHistory {
 		u.History = slices.Clone(u.History[n-maxHistory:])

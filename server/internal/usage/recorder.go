@@ -194,6 +194,122 @@ func (r *Recorder) eventsInMonth(at time.Time) ([]Event, error) {
 	return out, nil
 }
 
+// DeleteUser rewrites usage JSONL files without one pseudonymous owner hash.
+// It never needs the raw handle on disk and retains other people's events.
+func (r *Recorder) DeleteUser(owner string) (int, error) {
+	if r == nil || owner == "" {
+		return 0, nil
+	}
+	hash := HashUser(owner)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entries, err := os.ReadDir(r.dir)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsonl" {
+			continue
+		}
+		path := filepath.Join(r.dir, entry.Name())
+		file, err := os.Open(path)
+		if err != nil {
+			return removed, err
+		}
+		var kept []byte
+		scan := bufio.NewScanner(file)
+		scan.Buffer(make([]byte, 4096), 4<<20)
+		changed := false
+		for scan.Scan() {
+			line := append([]byte(nil), scan.Bytes()...)
+			var event Event
+			if json.Unmarshal(line, &event) == nil && event.UserHash == hash {
+				removed++
+				changed = true
+				continue
+			}
+			kept = append(kept, line...)
+			kept = append(kept, '\n')
+		}
+		scanErr := scan.Err()
+		closeErr := file.Close()
+		if scanErr != nil {
+			return removed, scanErr
+		}
+		if closeErr != nil {
+			return removed, closeErr
+		}
+		if !changed {
+			continue
+		}
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, kept, 0o600); err != nil {
+			return removed, err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
+// EventsForUser returns only records carrying this owner's hash. It is used
+// for a personal export; the hash remains in the data so the archive mirrors
+// what is actually retained without revealing any other person's events.
+func (r *Recorder) EventsForUser(owner string) ([]Event, error) {
+	if r == nil || owner == "" {
+		return nil, nil
+	}
+	hash := HashUser(owner)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entries, err := os.ReadDir(r.dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Event
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsonl" {
+			continue
+		}
+		events, err := r.readEvents(filepath.Join(r.dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			if event.UserHash == hash {
+				out = append(out, event)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *Recorder) readEvents(path string) ([]Event, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Event
+	s := bufio.NewScanner(f)
+	s.Buffer(make([]byte, 4096), 4<<20)
+	for s.Scan() {
+		var event Event
+		if json.Unmarshal(s.Bytes(), &event) == nil {
+			out = append(out, event)
+		}
+	}
+	return out, s.Err()
+}
+
 // Model is the small common interface used by OpenAI, Anthropic, local, and
 // router clients. Wrapping concrete providers keeps their HTTP code unaware
 // of personal attribution.

@@ -180,6 +180,9 @@ func (m *Manager) Stop(owner string) bool {
 	return true
 }
 
+// ForgetOwner clears pseudonymous daily session counters after a data erasure.
+func (m *Manager) ForgetOwner(owner string) error { return m.limits.forget(owner) }
+
 func (m *Manager) execute(ctx context.Context, id, owner, taskID, instruction, site string, p *pending) {
 	if p != nil {
 		m.executeConfirmed(ctx, id, owner, taskID, p)

@@ -84,6 +84,13 @@ func (s *Service) pendingPath(owner, id string) string {
 	return filepath.Join(s.pendingOwnerDir(owner), id+".jpg")
 }
 
+// DeletePendingPhotos erases unclaimed site uploads for one owner.
+func (s *Service) DeletePendingPhotos(owner string) error {
+	s.photosMu.Lock()
+	defer s.photosMu.Unlock()
+	return os.RemoveAll(s.pendingOwnerDir(owner))
+}
+
 func writePendingPhoto(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

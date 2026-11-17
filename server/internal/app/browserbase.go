@@ -86,5 +86,6 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		}
 	}
 	a.agent.SetBrowser(m)
+	a.browserForget = m.ForgetOwner
 	a.log.Info("browserbase enabled", "max_steps", a.cfg.BrowserMaxSteps, "daily_sessions", a.cfg.BrowserDailySessions)
 }

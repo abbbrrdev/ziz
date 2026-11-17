@@ -171,6 +171,19 @@ func (m *photoManager) forget(id string) {
 	m.mu.Unlock()
 }
 
+// ForgetOwner removes in-process image analysis and any pending action for a
+// person. Raw images are never durable, but their extracted result must not
+// outlive a full erasure request either.
+func (m *photoManager) ForgetOwner(owner string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, item := range m.pending {
+		if item.owner == owner || item.author == owner {
+			delete(m.pending, id)
+		}
+	}
+}
+
 func photoAction(text string) (id, verb string, ok bool) {
 	parts := strings.Split(strings.TrimSpace(text), ":")
 	returnValue := len(parts) == 3 && parts[0] == "photo" && parts[1] != "" && parts[2] != ""

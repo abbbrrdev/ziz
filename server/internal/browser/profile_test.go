@@ -2,6 +2,8 @@ package browser
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,5 +42,32 @@ func TestBrowserProfileEncryptedOnDisk(t *testing.T) {
 	}
 	if !bytes.Equal(restored, cookie) {
 		t.Fatalf("cookie restored as %q", restored)
+	}
+}
+
+func TestForgetProfileRemovesOnlyOwnerProfile(t *testing.T) {
+	data := t.TempDir()
+	for _, owner := range []string{"tg:one", "tg:two"} {
+		hash := sha256.Sum256([]byte(owner))
+		name := hex.EncodeToString(hash[:])
+		if err := os.MkdirAll(filepath.Join(data, "browser", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(data, "browser", name+".profile.enc"), []byte(owner), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ForgetProfile(data, "tg:one"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		owner string
+		want  bool
+	}{{"tg:one", false}, {"tg:two", true}} {
+		hash := sha256.Sum256([]byte(tc.owner))
+		_, err := os.Stat(filepath.Join(data, "browser", hex.EncodeToString(hash[:])+".profile.enc"))
+		if (err == nil) != tc.want {
+			t.Fatalf("profile for %s exists=%t, want %t", tc.owner, err == nil, tc.want)
+		}
 	}
 }

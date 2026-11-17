@@ -301,6 +301,19 @@ func TestDisconnect(t *testing.T) {
 	oauth := fakeOAuth(t)
 	defer oauth.Close()
 	s := newTestService(t, t.TempDir(), oauth.URL)
+	var revoked atomic.Int32
+	revoke := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Form.Get("token") != "refresh-1" {
+			t.Fatalf("revoked token = %q", r.Form.Get("token"))
+		}
+		revoked.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer revoke.Close()
+	s.RevokeEndpoint = revoke.URL
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
 	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
@@ -311,6 +324,9 @@ func TestDisconnect(t *testing.T) {
 	}
 	if s.Connected("tg:1") {
 		t.Fatal("should be disconnected")
+	}
+	if revoked.Load() != 1 {
+		t.Fatalf("revoke requests = %d", revoked.Load())
 	}
 }
 

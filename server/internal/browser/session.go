@@ -41,27 +41,29 @@ const (
 var directChromeBinary = "/opt/google/chrome/chrome"
 
 type Session struct {
-	Owner       string
-	cmd         *exec.Cmd
-	ws          *ws.Conn
-	mu          sync.Mutex
-	pending     map[int64]chan cdpResponse
-	seq         atomic.Int64
-	closeOnce   sync.Once
-	profileDir  string
-	profileFile string
-	profileKey  []byte
-	proxy       *ForwardProxy
-	stderr      *stderrTail
-	processDone chan struct{}
-	processMu   sync.Mutex
-	processErr  error
-	closeErr    error
-	pageMu      sync.Mutex
-	loadEvents  uint64
-	networkSeen uint64
-	activeNet   map[string]struct{}
-	lastNetwork time.Time
+	Owner          string
+	cmd            *exec.Cmd
+	ws             *ws.Conn
+	mu             sync.Mutex
+	pending        map[int64]chan cdpResponse
+	seq            atomic.Int64
+	closeOnce      sync.Once
+	profileDir     string
+	profileFile    string
+	profileKey     []byte
+	profileMu      sync.Mutex
+	discardProfile bool
+	proxy          *ForwardProxy
+	stderr         *stderrTail
+	processDone    chan struct{}
+	processMu      sync.Mutex
+	processErr     error
+	closeErr       error
+	pageMu         sync.Mutex
+	loadEvents     uint64
+	networkSeen    uint64
+	activeNet      map[string]struct{}
+	lastNetwork    time.Time
 }
 
 type cdpResponse struct {
@@ -951,12 +953,20 @@ func (s *Session) Close() error {
 		if s.proxy != nil {
 			s.closeErr = errors.Join(s.closeErr, s.proxy.Close())
 		}
+		s.profileMu.Lock()
 		if s.profileDir != "" && len(s.profileKey) == 32 {
-			s.closeErr = saveEncryptedProfile(s.profileDir, s.profileFile, s.profileKey)
+			if s.discardProfile {
+				if err := os.Remove(s.profileFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+					s.closeErr = errors.Join(s.closeErr, err)
+				}
+			} else {
+				s.closeErr = errors.Join(s.closeErr, saveEncryptedProfile(s.profileDir, s.profileFile, s.profileKey))
+			}
 			if err := os.RemoveAll(s.profileDir); err != nil {
 				s.closeErr = errors.Join(s.closeErr, err)
 			}
 		}
+		s.profileMu.Unlock()
 	})
 	return s.closeErr
 }

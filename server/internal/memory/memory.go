@@ -42,6 +42,14 @@ type Fact struct {
 	At     time.Time `json:"at"`
 }
 
+// Export is the readable portion of one encrypted memory file. Embedding
+// vectors are implementation detail, not personal content, so they are not
+// included in a data-subject export.
+type Export struct {
+	Entries []Entry `json:"entries,omitempty"`
+	Facts   []Fact  `json:"facts,omitempty"`
+}
+
 // Result is a safe model-facing search match. Its date is what the model can
 // cite in a reply; the transport identifier is intentionally not included.
 type Result struct {
@@ -230,6 +238,25 @@ func (s *Store) Facts(handle string) []Fact {
 		_ = s.saveUserLocked(s.pathFor(handle), u)
 	}
 	return slices.Clone(u.Facts)
+}
+
+func (s *Store) Export(handle string) (Export, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, found, dirty, err := s.loadUserLocked(s.pathFor(handle))
+	if err != nil || !found {
+		return Export{}, err
+	}
+	if s.pruneUser(&u, s.now()) || dirty {
+		if err := s.saveUserLocked(s.pathFor(handle), u); err != nil {
+			return Export{}, err
+		}
+	}
+	entries := slices.Clone(u.Entries)
+	for i := range entries {
+		entries[i].Vector = nil
+	}
+	return Export{Entries: entries, Facts: slices.Clone(u.Facts)}, nil
 }
 
 // Forget removes an exact fact and the indexed conversation chunks containing

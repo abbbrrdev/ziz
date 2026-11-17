@@ -172,6 +172,9 @@ func (s *Service) List(owner string) []Result {
 	return out
 }
 
+func (s *Service) Export(owner string) ([]ExportedSite, error) { return s.store.Export(owner) }
+func (s *Service) DeleteAll(owner string) (int, error)         { return s.store.DeleteAll(owner) }
+
 func (s *Service) Hide(owner, slug string) (Result, error) {
 	v, err := s.store.Hide(owner, slug)
 	if err != nil {

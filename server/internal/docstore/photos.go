@@ -188,3 +188,10 @@ func (s *Store) pendingPhotoOwnerDir(owner string) string {
 func (s *Store) pendingPhotoPath(owner, id string) string {
 	return filepath.Join(s.pendingPhotoOwnerDir(owner), id+".jpg")
 }
+
+// DeletePendingPhotos erases unclaimed document images for one owner.
+func (s *Store) DeletePendingPhotos(owner string) error {
+	s.photosMu.Lock()
+	defer s.photosMu.Unlock()
+	return os.RemoveAll(s.pendingPhotoOwnerDir(owner))
+}

@@ -127,6 +127,25 @@ func TestDailyLimitOnlyCrossesOnce(t *testing.T) {
 	}
 }
 
+func TestDeleteUserRemovesOnlyMatchingHash(t *testing.T) {
+	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	r := testRecorder(t, now, 0)
+	for _, owner := range []string{"tg:one", "tg:two"} {
+		if _, err := r.RecordContext(With(context.Background(), owner, FeatureChat), Event{Provider: "openai", Model: "gpt-6-luna", Requests: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := r.DeleteUser("tg:one"); err != nil || n != 1 {
+		t.Fatalf("delete = %d, %v", n, err)
+	}
+	if rows, err := r.EventsForUser("tg:one"); err != nil || len(rows) != 0 {
+		t.Fatalf("deleted rows = %#v, %v", rows, err)
+	}
+	if rows, err := r.EventsForUser("tg:two"); err != nil || len(rows) != 1 {
+		t.Fatalf("other rows = %#v, %v", rows, err)
+	}
+}
+
 type fakeModel struct{ in, out int }
 
 func (f fakeModel) Create(context.Context, claude.Request) (*claude.Response, error) {
