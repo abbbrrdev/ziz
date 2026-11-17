@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func pollLoop() async {
         while true {
             do {
-                let job = try await client.poll(device: device)
+                let job = try await client.poll(device: device, agentDesktopVersion: AgentDesktop.cachedVersion())
                 guard let job else { continue }
                 await handle(job)
             } catch is Unauthorized { // removed on the server: register again
@@ -418,6 +418,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             busy = true
             island.working("Пушу ветку…")
             await runCodeAgentJob(job) { try await CodeAgentRunner.push(job: $0) }
+        case "desk":
+            // задача 44: run one agent-desktop command and send its JSON
+            // envelope back exactly as printed — this client never parses it.
+            let result: JobResult
+            do {
+                result = try await AgentDesktop.run(job: job)
+            } catch {
+                result = JobResult(id: job.id, screenshot: nil, ok: false, error: error.localizedDescription)
+            }
+            try? await client.send(result)
         default:
             break
         }

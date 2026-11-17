@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // Ask is the quick path from the computer: the person holds the hotkey and
@@ -158,6 +160,73 @@ func (a *Asker) Decide(ctx context.Context, req AskRequest, os string, linked bo
 	return d, nil
 }
 
+// LocateByRef finds the described target in a fresh agent-desktop snapshot
+// (задача 44 п.4) and returns the pixel center of its bounds — no vision
+// model involved. app narrows the snapshot to the app in front, same as
+// the main AgentDesktopRunner loop. False means the device has no
+// agent-desktop, the tree came back empty, or no element is a plausible
+// match for target; callers fall back to the old screenshot-based Locate.
+func (a *Asker) LocateByRef(ctx context.Context, dev Hands, app, target string) (Target, bool) {
+	args := []string{"-i", "--include-bounds"}
+	if app != "" {
+		args = append(args, "--app", app)
+	}
+	res, err := dev.Do(ctx, Job{Kind: "desk", Command: "snapshot", Args: args})
+	if err != nil {
+		return Target{}, false
+	}
+	env := ParseEnvelope(res.Envelope)
+	snap, ok := parseSnapshot(env)
+	if !ok {
+		return Target{}, false
+	}
+	best, score := bestMatch(flatten(snap.Tree, 0), target)
+	if score <= 0 || best.Bounds == nil {
+		return Target{}, false
+	}
+	x, y := best.Bounds.Center()
+	return Target{X: int(x), Y: int(y), Label: shortLabel(target)}, true
+}
+
+// bestMatch scores every element's name against target by shared words
+// (case-insensitive) and returns the highest-scoring one. This is
+// deliberately simple — not a model call — since a wrong-but-plausible
+// match only misdirects a teaching pointer, never performs an action.
+func bestMatch(elements []treeNode, target string) (treeNode, int) {
+	targetWords := wordSet(target)
+	var best treeNode
+	bestScore := 0
+	for _, n := range elements {
+		score := len(targetWords.intersect(wordSet(n.Name)))
+		if score > bestScore {
+			best, bestScore = n, score
+		}
+	}
+	return best, bestScore
+}
+
+type stringSet map[string]bool
+
+func (s stringSet) intersect(other stringSet) stringSet {
+	out := stringSet{}
+	for w := range s {
+		if other[w] {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+func wordSet(s string) stringSet {
+	out := stringSet{}
+	for _, w := range strings.Fields(strings.ToLower(s)) {
+		if len([]rune(w)) >= 3 { // skip stop-word-sized noise ("на", "the", …)
+			out[w] = true
+		}
+	}
+	return out
+}
+
 // Locate finds the element on the screenshot with the computer-use model:
 // it is asked to hover over it, and the move coordinates are the answer.
 func (a *Asker) Locate(ctx context.Context, screenshot, target string) (Target, bool) {
@@ -198,13 +267,13 @@ func (a *Asker) post(ctx context.Context, body item) (*response, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.BaseURL+"/responses", bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, a.Key)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.Key)
 	hresp, err := a.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, a.Key)
 	}
 	defer hresp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(hresp.Body, 8<<20))
@@ -280,7 +349,9 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 		h.send(d.ID, Job{Kind: "answer", Text: dec.Say, Paste: dec.Write})
 	case dec.Point != "":
 		j := Job{Kind: "answer", Text: dec.Say}
-		if t, ok := h.Ask.Locate(ctx, req.Screenshot, dec.Point); ok {
+		if t, ok := h.Ask.LocateByRef(ctx, deviceRef{h, d.ID}, req.App, dec.Point); ok {
+			j.Point = &t
+		} else if t, ok := h.Ask.Locate(ctx, req.Screenshot, dec.Point); ok {
 			j.Point = &t
 		}
 		h.send(d.ID, j)

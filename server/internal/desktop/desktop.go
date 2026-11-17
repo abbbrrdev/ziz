@@ -22,12 +22,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/usage"
 )
 
 // Job is what a computer should do next.
 type Job struct {
 	ID                string   `json:"id"`
-	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push
+	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push | desk
 	Actions           []Action `json:"actions,omitempty"`
 	Text              string   `json:"text,omitempty"`               // status line / question / phrase to speak / final answer
 	Point             *Target  `json:"point,omitempty"`              // answer: fly the pointer here (screenshot pixels of the ask)
@@ -39,6 +41,17 @@ type Job struct {
 	Dir    string `json:"dir,omitempty"`
 	Agent  string `json:"agent,omitempty"` // codex | claude | cursor
 	Branch string `json:"branch,omitempty"`
+
+	// desk (задача 44): run one agent-desktop CLI command. Command is the
+	// subcommand (e.g. "click", "set-value"); Args are its positional/flag
+	// arguments, in order. Stdin — when non-empty — must be piped to the
+	// agent-desktop subprocess's own stdin (its --stdin flag) rather than
+	// appended to Args, so a password or any other sensitive text typed or
+	// set never sits in that process's argv, where any other local process
+	// could read it (e.g. via `ps`).
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args,omitempty"`
+	Stdin   string   `json:"stdin,omitempty"`
 }
 
 // Action mirrors the Responses API computer actions.
@@ -66,6 +79,11 @@ type Result struct {
 	OK         bool   `json:"ok"`                   // for confirm
 	Error      string `json:"error,omitempty"`
 
+	// desk (задача 44): the agent-desktop JSON envelope, exactly as the
+	// subprocess printed it — the client never parses or edits it, so a
+	// protocol change on agent-desktop's side never needs a client update.
+	Envelope json.RawMessage `json:"envelope,omitempty"`
+
 	// exec | push (задача 28): Diff is `git diff --stat` after the CLI ran;
 	// Remote is `git remote get-url origin`, to find owner/repo for the PR.
 	Diff   string `json:"diff,omitempty"`
@@ -81,6 +99,11 @@ type Result struct {
 type Info struct {
 	Name string
 	OS   string // mac | windows
+	// AgentDesktop reports whether the client reported an agent-desktop
+	// version on its last poll (задача 44) — DispatchRunner uses this to
+	// fall back to the legacy OpenAIRunner for a client that hasn't
+	// updated yet, even when ZIZ_DESKTOP_ENGINE prefers agent-desktop.
+	AgentDesktop bool
 }
 
 // Task says where a task came from: Helper is the chat handle that asked
@@ -140,12 +163,13 @@ type linkCode struct {
 }
 
 type conn struct {
-	jobs     chan Job
-	results  map[string]chan Result
-	lastSeen time.Time
-	os, host string
-	cancel   context.CancelFunc
-	seq      int
+	jobs         chan Job
+	results      map[string]chan Result
+	lastSeen     time.Time
+	os, host     string
+	agentDesktop string // version reported by the client's last poll, "" = legacy client
+	cancel       context.CancelFunc
+	seq          int
 }
 
 func NewHub(reg *Registry, run Runner, log *slog.Logger) *Hub {
@@ -163,17 +187,18 @@ func (h *Hub) conn(id string) *conn {
 
 // Status of one computer.
 type Status struct {
-	Device Device
-	Online bool
-	Busy   bool
-	OS     string
+	Device       Device
+	Online       bool
+	Busy         bool
+	OS           string
+	AgentDesktop string // version reported by the client, "" = legacy
 }
 
 func (h *Hub) Status(d Device) Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.conn(d.ID)
-	return Status{Device: d, Online: time.Since(c.lastSeen) < 45*time.Second, Busy: c.cancel != nil, OS: c.os}
+	return Status{Device: d, Online: time.Since(c.lastSeen) < 45*time.Second, Busy: c.cancel != nil, OS: c.os, AgentDesktop: c.agentDesktop}
 }
 
 // Start runs a task on a computer in the background.
@@ -189,8 +214,13 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 		return fmt.Errorf("на компьютере «%s» уже выполняется задача — дождись или скажи «стоп»", t.Device.Name)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
+	owner := t.Helper
+	if owner == "" {
+		owner = t.Device.Owner // a voice/ask request at the computer itself
+	}
+	ctx = usage.With(ctx, owner, usage.FeatureComputer)
 	c.cancel = cancel
-	info := Info{Name: t.Device.Name, OS: c.os}
+	info := Info{Name: t.Device.Name, OS: c.os, AgentDesktop: c.agentDesktop != ""}
 	h.mu.Unlock()
 
 	go func() {
@@ -384,6 +414,10 @@ func (h *Hub) Handler() http.Handler {
 		if v := r.URL.Query().Get("device"); v != "" {
 			c.host = v
 		}
+		// agent_desktop (задача 44): the client's own agent-desktop version,
+		// e.g. "2.6.0" — its presence is what lets DispatchRunner prefer the
+		// new engine for this device without breaking an unupdated one.
+		c.agentDesktop = r.URL.Query().Get("agent_desktop")
 		jobs := c.jobs
 		h.mu.Unlock()
 		select {

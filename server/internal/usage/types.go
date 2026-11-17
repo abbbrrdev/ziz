@@ -26,6 +26,7 @@ const (
 	FeatureBrowser  = "browser"
 	FeatureNewUser  = "new_user"
 	FeatureStickers = "stickers"
+	FeatureComputer = "computer"
 )
 
 // Event contains only counters and routing metadata. UserHash is SHA-256 of

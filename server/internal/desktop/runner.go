@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/redact"
 )
 
 // Hands is the computer a runner drives (a hub device, or a fake in tests).
@@ -357,13 +359,13 @@ func retryableResponseError(ctx context.Context, err error) bool {
 func (o *OpenAIRunner) do(ctx context.Context, raw []byte) (*response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.BaseURL+"/responses", bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, o.Key)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+o.Key)
 	hresp, err := o.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.Secret(err, o.Key)
 	}
 	defer hresp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(hresp.Body, 16<<20))

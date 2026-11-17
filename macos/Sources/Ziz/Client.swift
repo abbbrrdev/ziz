@@ -27,7 +27,7 @@ struct AskPoint: Codable {
 
 struct Job: Codable {
     var id: String
-    var kind: String // step | screenshot | confirm | say | answer | linked | done | exec | push
+    var kind: String // step | screenshot | confirm | say | answer | linked | done | exec | push | desk
     var actions: [Action]?
     var text: String?
     var point: AskPoint? // answer: fly the pointer here (pixels of the screenshot sent with the question)
@@ -38,6 +38,16 @@ struct Job: Codable {
     var dir: String?
     var agent: String?
     var branch: String?
+
+    // desk (задача 44): one agent-desktop CLI command. command is the
+    // subcommand ("click", "set-value", …), args are its positional/flag
+    // arguments in order. stdin, when present, must be piped to the
+    // agent-desktop subprocess's own stdin (its --stdin flag) rather than
+    // appended to args — never put sensitive text where another local
+    // process (`ps`) could read it.
+    var command: String?
+    var args: [String]?
+    var stdin: String?
 }
 
 struct JobResult: Codable {
@@ -55,6 +65,10 @@ struct JobResult: Codable {
     // stay nil, nothing was committed.
     var blocked: Bool?
     var reasons: [String]?
+
+    // desk: the agent-desktop JSON envelope, exactly as the subprocess
+    // printed it to stdout — this client never parses or edits it.
+    var envelope: String?
 }
 
 /// The server doesn't know this computer (it was removed): register again.
@@ -105,16 +119,37 @@ final class Client {
         }
     }
 
-    /// Waits for the next job; nil when there is none yet.
-    func poll(device: String) async throws -> Job? {
-        let (data, resp) = try await session.data(for: request("desktop/poll", query: [URLQueryItem(name: "device", value: device), URLQueryItem(name: "os", value: "mac")]))
+    /// Waits for the next job; nil when there is none yet. agentDesktopVersion
+    /// (задача 44), when non-empty, tells the server this computer can run
+    /// agent-desktop commands — empty means "legacy client", so the server
+    /// keeps driving it with the old screenshot-based engine regardless of
+    /// ZIZ_DESKTOP_ENGINE.
+    func poll(device: String, agentDesktopVersion: String) async throws -> Job? {
+        var query = [URLQueryItem(name: "device", value: device), URLQueryItem(name: "os", value: "mac")]
+        if !agentDesktopVersion.isEmpty {
+            query.append(URLQueryItem(name: "agent_desktop", value: agentDesktopVersion))
+        }
+        let (data, resp) = try await session.data(for: request("desktop/poll", query: query))
         try check(resp, data)
         if (resp as? HTTPURLResponse)?.statusCode == 204 || data.isEmpty { return nil }
         return try JSONDecoder().decode(Job.self, from: data)
     }
 
+    /// `envelope` must reach the server as nested JSON (an object), not an
+    /// escaped string — Go decodes it with json.RawMessage, which only
+    /// accepts a real JSON value in that position. JobResult is Codable for
+    /// every other field, so send() encodes it normally and then re-parses
+    /// just the envelope text back into a real JSON value before sending.
     func send(_ result: JobResult) async throws {
-        let (data, resp) = try await session.data(for: request("desktop/result", body: try JSONEncoder().encode(result)))
+        var dict = (try JSONSerialization.jsonObject(with: try JSONEncoder().encode(result)) as? [String: Any]) ?? [:]
+        if let raw = result.envelope, let rawData = raw.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: rawData) {
+            dict["envelope"] = obj
+        } else {
+            dict.removeValue(forKey: "envelope")
+        }
+        let body = try JSONSerialization.data(withJSONObject: dict)
+        let (data, resp) = try await session.data(for: request("desktop/result", body: body))
         try check(resp, data)
     }
 

@@ -57,6 +57,16 @@ type Job struct {
 	Kind    string   `json:"kind"`
 	Actions []Action `json:"actions,omitempty"`
 	Text    string   `json:"text,omitempty"`
+
+	// desk (задача 44): one agent-desktop CLI command. Command is the
+	// subcommand ("click", "set-value", …), Args are its positional/flag
+	// arguments in order. Stdin, when non-empty, must be piped to the
+	// agent-desktop subprocess's own stdin (its --stdin flag) rather than
+	// appended to Args — never put sensitive text where another local
+	// process could read it from this process's argv.
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args,omitempty"`
+	Stdin   string   `json:"stdin,omitempty"`
 }
 
 type Result struct {
@@ -64,6 +74,10 @@ type Result struct {
 	Screenshot string `json:"screenshot,omitempty"`
 	OK         bool   `json:"ok"`
 	Error      string `json:"error,omitempty"`
+
+	// desk: the agent-desktop JSON envelope, exactly as the subprocess
+	// printed it — this client never parses or edits it.
+	Envelope json.RawMessage `json:"envelope,omitempty"`
 }
 
 type config struct {
@@ -251,8 +265,16 @@ func refreshMe() {
 
 func pollLoop() {
 	host, _ := os.Hostname()
+	pollURL := "/desktop/poll?os=windows&device=" + url.QueryEscape(host)
+	// agent_desktop (задача 44): report once at startup whether this
+	// computer can run agent-desktop commands at all — empty means "legacy
+	// client", so the server keeps driving it with the old screenshot-based
+	// engine regardless of ZIZ_DESKTOP_ENGINE.
+	if v := agentDesktopVersion(); v != "" {
+		pollURL += "&agent_desktop=" + url.QueryEscape(v)
+	}
 	for {
-		resp, err := cl.post("/desktop/poll?os=windows&device="+url.QueryEscape(host), nil, "")
+		resp, err := cl.post(pollURL, nil, "")
 		if errors.Is(err, errUnauthorized) { // removed on the server: register again
 			cfg.Token = ""
 			saveConfig(cfg)
@@ -482,6 +504,15 @@ func handle(j Job) {
 		} else {
 			showAnswer("Готово! Теперь вам могут помогать из чата.", "", 8*time.Second)
 		}
+	case "desk":
+		// задача 44: run one agent-desktop command and send its JSON
+		// envelope back exactly as printed — this client never parses it.
+		envelope, err := runAgentDesktop(j.Command, j.Args, j.Stdin)
+		res := Result{ID: j.ID, OK: err == nil, Envelope: envelope}
+		if err != nil {
+			res.Error = err.Error()
+		}
+		_ = cl.call("/desktop/result", res, nil)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown job", j.Kind)
 	}

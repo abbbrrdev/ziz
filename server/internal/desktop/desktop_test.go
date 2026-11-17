@@ -77,6 +77,12 @@ func fakeComputer(ctx context.Context, url, token, os string, seen *[]Job, mu *s
 		case "confirm":
 			r, _ := post("/desktop/result", Result{ID: j.ID, OK: true})
 			r.Body.Close()
+		case "desk":
+			// this fake computer has no agent-desktop installed — callers
+			// (e.g. Asker.LocateByRef) must fall back gracefully.
+			env := `{"version":"0","ok":false,"command":"` + j.Command + `","error":{"code":"INTERNAL","message":"agent-desktop not installed (fake)"}}`
+			r, _ := post("/desktop/result", Result{ID: j.ID, Envelope: json.RawMessage(env)})
+			r.Body.Close()
 		}
 	}
 }

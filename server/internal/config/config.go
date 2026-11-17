@@ -109,9 +109,16 @@ type Config struct {
 	DesktopURL    string // ZIZ_DESKTOP_URL: how computers reach the server (goes into connection codes)
 	DesktopToken  string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
 	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
-	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool
-	BrowserBin    string // ZIZ_BROWSER_BIN: Chromium executable (default google-chrome-stable)
-	BrowserMax    int    // ZIZ_BROWSER_MAX: simultaneous cloud browser sessions (default 2)
+	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool (legacy engine) or the ordinary tool-calling model (agent-desktop engine)
+	// DesktopEngine (задача 44): "agent-desktop" drives the Mac/Windows app
+	// through https://github.com/vercel-labs/agent-desktop's accessibility
+	// tree instead of screenshots; "legacy" always uses the old OpenAI
+	// `computer` tool — only meant for the period while clients update,
+	// see internal/desktop.DispatchRunner.
+	DesktopEngine           string // ZIZ_DESKTOP_ENGINE: agent-desktop (default) | legacy
+	DesktopSnapshotMaxNodes int    // ZIZ_DESKTOP_SNAPSHOT_MAX_NODES, default 300
+	BrowserBin              string // ZIZ_BROWSER_BIN: Chromium executable (default google-chrome-stable)
+	BrowserMax              int    // ZIZ_BROWSER_MAX: simultaneous cloud browser sessions (default 2)
 	// Browserbase is a separate hosted MCP browser. It deliberately does not
 	// share ZIZ_BROWSER_* limits with the local Chromium/CDP implementation.
 	Browserbase          bool      // ZIZ_BROWSERBASE=on
@@ -282,10 +289,10 @@ type Config struct {
 	// (internal/imagegen) and delivers it as a real Telegram sticker set or,
 	// on other channels, as PNG files. ImageProvider is the only backend
 	// implemented so far; see docs/architecture/stickers.md for why.
-	Stickers        bool   // ZIZ_STICKERS=on
-	StickersPerDay  int    // ZIZ_STICKERS_PER_DAY, packs per owner per day, default 2
-	ImageProvider   string // ZIZ_IMAGE_PROVIDER: openai (only one implemented)
-	ImageModel      string // ZIZ_IMAGE_MODEL, default gpt-image-1-mini
+	Stickers       bool   // ZIZ_STICKERS=on
+	StickersPerDay int    // ZIZ_STICKERS_PER_DAY, packs per owner per day, default 2
+	ImageProvider  string // ZIZ_IMAGE_PROVIDER: openai (only one implemented)
+	ImageModel     string // ZIZ_IMAGE_MODEL, default gpt-image-1-mini
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -636,6 +643,15 @@ func Load(envFile string) (*Config, error) {
 	}
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
+	c.DesktopEngine = strings.ToLower(strings.TrimSpace(get("ZIZ_DESKTOP_ENGINE", "agent-desktop")))
+	switch c.DesktopEngine {
+	case "agent-desktop", "legacy":
+	default:
+		return nil, errors.New("ZIZ_DESKTOP_ENGINE must be agent-desktop or legacy")
+	}
+	if c.DesktopSnapshotMaxNodes, err = strconv.Atoi(get("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES", "300")); err != nil || c.DesktopSnapshotMaxNodes < 1 {
+		return nil, errors.New("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES must be a positive integer")
+	}
 	c.BrowserBin = get("ZIZ_BROWSER_BIN", "google-chrome-stable")
 	if c.BrowserMax, err = strconv.Atoi(get("ZIZ_BROWSER_MAX", "2")); err != nil || c.BrowserMax < 1 {
 		return nil, errors.New("ZIZ_BROWSER_MAX: укажи целое число не меньше 1")
