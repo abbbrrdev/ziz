@@ -122,9 +122,11 @@ type Config struct {
 	// IMessage enables the authenticated relay API. It is deliberately a
 	// separate opt-in from ZIZ_CHANNEL: without it neither the listener nor
 	// an iMessage sender is created on the Linux server.
-	IMessage               bool              // ZIZ_IMESSAGE=on
-	IMessageAddr           string            // ZIZ_IMESSAGE_ADDR, Tailscale listener
-	IMessageRelayTokenHash [sha256.Size]byte // SHA-256(ZIZ_IMESSAGE_RELAY_TOKEN), never plaintext
+	IMessage                 bool              // ZIZ_IMESSAGE=on
+	IMessageAddr             string            // ZIZ_IMESSAGE_ADDR, Tailscale listener
+	IMessageRelayTokenHash   [sha256.Size]byte // SHA-256(ZIZ_IMESSAGE_RELAY_TOKEN), never plaintext
+	IMessageRelayAlertAfter  time.Duration     // ZIZ_IMESSAGE_RELAY_ALERT_AFTER, default 5m
+	IMessageRelayAlertRepeat time.Duration     // ZIZ_IMESSAGE_RELAY_ALERT_REPEAT, default 2h
 
 	// Public HTTPS endpoint (OAuth callbacks, webhooks, one-time links),
 	// separate from the unauthenticated local panel. See docs/tasks/00-public-url.md.
@@ -611,6 +613,12 @@ func Load(envFile string) (*Config, error) {
 			return nil, errors.New("ZIZ_IMESSAGE_RELAY_TOKEN: use a random secret of at least 32 characters")
 		}
 		c.IMessageRelayTokenHash = sha256.Sum256([]byte(token))
+	}
+	if c.IMessageRelayAlertAfter, err = time.ParseDuration(get("ZIZ_IMESSAGE_RELAY_ALERT_AFTER", "5m")); err != nil || c.IMessageRelayAlertAfter <= 0 {
+		return nil, errors.New("ZIZ_IMESSAGE_RELAY_ALERT_AFTER: укажи положительную duration, например 5m")
+	}
+	if c.IMessageRelayAlertRepeat, err = time.ParseDuration(get("ZIZ_IMESSAGE_RELAY_ALERT_REPEAT", "2h")); err != nil || c.IMessageRelayAlertRepeat <= 0 {
+		return nil, errors.New("ZIZ_IMESSAGE_RELAY_ALERT_REPEAT: укажи положительную duration, например 2h")
 	}
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")

@@ -14,13 +14,13 @@ func TestRelayHubSendDocumentEnqueuesAndClearsOnAck(t *testing.T) {
 	if len(h.queue) != 1 || h.queue[0].DocumentName != "Расходы ноябрь 2026.xlsx" {
 		t.Fatalf("queue = %+v", h.queue)
 	}
-	d := h.poll(context.Background(), "")
+	d := h.poll(context.Background(), pollRequest{})
 	if d == nil || string(d.Document) != string(data) {
 		t.Fatalf("polled delivery = %+v", d)
 	}
 	// Acknowledging the delivery must drop the payload from the queue entry
 	// itself (not just advance past it) — same privacy posture as Photo.
-	h.poll(context.Background(), d.ID)
+	h.poll(context.Background(), pollRequest{Ack: d.ID})
 	if len(h.queue) != 0 {
 		t.Fatalf("queue after ack = %+v", h.queue)
 	}
@@ -45,11 +45,11 @@ func TestRelayHubSendAudioEnqueuesAndClearsPayload(t *testing.T) {
 	if err := h.SendAudio(context.Background(), "+77011234567", "voice.ogg", data); err != nil {
 		t.Fatal(err)
 	}
-	d := h.poll(context.Background(), "")
+	d := h.poll(context.Background(), pollRequest{})
 	if d == nil || d.AudioName != "voice.ogg" || string(d.Audio) != string(data) {
 		t.Fatalf("delivery=%+v", d)
 	}
-	h.poll(context.Background(), d.ID)
+	h.poll(context.Background(), pollRequest{Ack: d.ID})
 	if len(h.queue) != 0 {
 		t.Fatalf("queue after ack = %+v", h.queue)
 	}

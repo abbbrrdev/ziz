@@ -100,6 +100,28 @@ func TestRelayRequiresBearerToken(t *testing.T) {
 	}
 }
 
+func TestRelayClientPollSendsFixedFDAErrorCode(t *testing.T) {
+	var got pollRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/imessage/poll" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		_ = json.NewEncoder(w).Encode(pollResponse{})
+	}))
+	defer server.Close()
+
+	client := relayClient{base: server.URL, token: "token", http: server.Client()}
+	if _, err := client.poll(context.Background(), "", RelayErrorChatDBAccessDenied); err != nil {
+		t.Fatal(err)
+	}
+	if got.RelayError != RelayErrorChatDBAccessDenied {
+		t.Fatalf("relay error = %q", got.RelayError)
+	}
+}
+
 func TestRelayStateSurvivesRestart(t *testing.T) {
 	path := t.TempDir() + "/relay.json"
 	s, err := openRelayState(path)

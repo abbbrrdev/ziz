@@ -22,7 +22,7 @@ func (a *app) startIMessageRelay(ctx context.Context, d *dispatcher, r router, g
 		a.routeIMessageRelay(d, r, groups, message)
 	})
 	srv := &http.Server{Addr: a.cfg.IMessageAddr, Handler: r.relay.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	wg.Add(2)
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		for ctx.Err() == nil {
@@ -38,10 +38,7 @@ func (a *app) startIMessageRelay(ctx context.Context, d *dispatcher, r router, g
 			}
 		}
 	}()
-	go func() {
-		defer wg.Done()
-		r.relay.Watch(ctx)
-	}()
+	a.startIMessageRelayAlerts(ctx, r, r.relay, wg)
 	context.AfterFunc(ctx, func() { _ = srv.Close() })
 }
 

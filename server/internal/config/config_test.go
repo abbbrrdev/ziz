@@ -51,7 +51,7 @@ func TestLoadIMessageRelaySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.IMessage || c.IMessageAddr != "100.95.143.21:8789" {
+	if !c.IMessage || c.IMessageAddr != "100.95.143.21:8789" || c.IMessageRelayAlertAfter != 5*time.Minute || c.IMessageRelayAlertRepeat != 2*time.Hour {
 		t.Fatalf("iMessage relay = %#v", c)
 	}
 	want := sha256.Sum256([]byte("12345678901234567890123456789012"))
@@ -61,6 +61,16 @@ func TestLoadIMessageRelaySettings(t *testing.T) {
 	t.Setenv("ZIZ_IMESSAGE", "maybe")
 	if _, err := Load("x"); err == nil {
 		t.Fatal("invalid iMessage mode accepted")
+	}
+	t.Setenv("ZIZ_IMESSAGE", "on")
+	t.Setenv("ZIZ_IMESSAGE_RELAY_ALERT_AFTER", "never")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid relay alert duration accepted")
+	}
+	t.Setenv("ZIZ_IMESSAGE_RELAY_ALERT_AFTER", "5m")
+	t.Setenv("ZIZ_IMESSAGE_RELAY_ALERT_REPEAT", "never")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("invalid relay alert repeat accepted")
 	}
 }
 

@@ -61,7 +61,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `rich.md` — `internal/rich`: карточки выбора и короткие кнопки `ask_choice` (`ZIZ_BUTTONS=on`)
 - `widget.md` — `internal/widget`: 4 HTML-шаблона Telegram-виджета
 - `task.md` — `internal/task`: долгие дела (Task, Advance, NextCheck/Deadline)
-- `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
+- `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`), operator alerts (`ZIZ_IMESSAGE_RELAY_ALERT_*`)
 - `group.md` — `internal/group` + `grouphistory`: группы, опросы и opt-in зашифрованные сводки до 48 ч (`ZIZ_GROUP_CATCHUP=on`)
 - `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
 - `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)

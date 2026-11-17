@@ -42,7 +42,8 @@ type Delivery struct {
 }
 
 type pollRequest struct {
-	Ack string `json:"ack,omitempty"`
+	Ack        string `json:"ack,omitempty"`
+	RelayError string `json:"relay_error,omitempty"`
 }
 
 type pollResponse struct {
@@ -53,6 +54,20 @@ type incomingRequest struct {
 	Message Message `json:"message"`
 }
 
+// RelayErrorChatDBAccessDenied is the only relay error code accepted by the
+// server. Raw macOS/sqlite errors can contain local paths, so they never cross
+// the Tailscale boundary.
+const RelayErrorChatDBAccessDenied = "chat_db_access_denied"
+
+// RelayStatus is a content-free snapshot for health monitoring.
+type RelayStatus struct {
+	Started    time.Time
+	LastPoll   time.Time
+	Queued     int
+	Delivered  uint64
+	RelayError string
+}
+
 // RelayHub is the server side of the iMessage relay protocol. It holds no
 // Apple credentials and stores neither message text nor images. The relay
 // authenticates every request with a SHA-256 comparison of its bearer token.
@@ -60,13 +75,14 @@ type RelayHub struct {
 	tokenHash [sha256.Size]byte
 	log       *slog.Logger
 
-	mu       sync.Mutex
-	incoming func(context.Context, Message)
-	queue    []Delivery
-	wake     chan struct{}
-	started  time.Time
-	lastPoll time.Time
-	warned   bool
+	mu         sync.Mutex
+	incoming   func(context.Context, Message)
+	queue      []Delivery
+	wake       chan struct{}
+	started    time.Time
+	lastPoll   time.Time
+	delivered  uint64
+	relayError string
 
 	lastRowID int64
 	seenGUID  map[string]struct{}
@@ -181,18 +197,19 @@ func (h *RelayHub) handlePoll(w http.ResponseWriter, r *http.Request) {
 	if err := decodeRelayJSON(w, r, &req); err != nil {
 		return
 	}
-	delivery := h.poll(r.Context(), req.Ack)
+	delivery := h.poll(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(pollResponse{Message: delivery})
 }
 
-func (h *RelayHub) poll(ctx context.Context, ack string) *Delivery {
+func (h *RelayHub) poll(ctx context.Context, req pollRequest) *Delivery {
 	acked := false
 	for {
 		h.mu.Lock()
 		if !acked {
-			acked = h.ackLocked(ack)
-			h.lastPoll, h.warned = h.now(), false
+			acked = h.ackLocked(req.Ack)
+			h.lastPoll = h.now()
+			h.relayError = validRelayError(req.RelayError)
 		}
 		if len(h.queue) > 0 {
 			d := cloneDelivery(h.queue[0])
@@ -229,7 +246,23 @@ func (h *RelayHub) ackLocked(id string) bool {
 	h.queue[0].Document = nil
 	h.queue[0].Audio = nil
 	h.queue = h.queue[1:]
+	h.delivered++
 	return true
+}
+
+func validRelayError(raw string) string {
+	if strings.TrimSpace(raw) == RelayErrorChatDBAccessDenied {
+		return RelayErrorChatDBAccessDenied
+	}
+	return ""
+}
+
+// Status returns only transport health and counts, never a queued recipient
+// or message body.
+func (h *RelayHub) Status() RelayStatus {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return RelayStatus{Started: h.started, LastPoll: h.lastPoll, Queued: len(h.queue), Delivered: h.delivered, RelayError: h.relayError}
 }
 
 func cloneDelivery(in Delivery) Delivery {
@@ -313,33 +346,6 @@ func (h *RelayHub) signalLocked() {
 	select {
 	case h.wake <- struct{}{}:
 	default:
-	}
-}
-
-// Watch reports a disconnected relay after two minutes while preserving the
-// queue. A later poll clears the warning; its messages are then delivered.
-func (h *RelayHub) Watch(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			h.mu.Lock()
-			offline := len(h.queue) > 0 && h.now().Sub(h.lastPoll) > 2*time.Minute
-			if h.lastPoll.IsZero() {
-				offline = len(h.queue) > 0 && h.now().Sub(h.started) > 2*time.Minute
-			}
-			warn := offline && !h.warned
-			if warn {
-				h.warned = true
-			}
-			h.mu.Unlock()
-			if warn {
-				h.log.Warn("imessage relay offline for over two minutes; keeping outgoing messages queued")
-			}
-		}
 	}
 }
 

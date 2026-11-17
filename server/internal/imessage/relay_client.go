@@ -51,25 +51,23 @@ func RunRelay(ctx context.Context, cfg RelayConfig) error {
 	if cfg.HTTP == nil {
 		cfg.HTTP = &http.Client{}
 	}
+	health := &relayHealth{}
 	if err := cfg.Bridge.Check(ctx); err != nil {
-		return err
+		if code := relayErrorCode(err); code == "" {
+			return err
+		} else {
+			health.set(code)
+			cfg.Log.Warn("imessage relay chat.db unavailable; keeping heartbeat alive", "err", err)
+		}
 	}
 	state, err := openRelayState(cfg.StatePath)
 	if err != nil {
 		return err
 	}
-	if state.Cursor() == 0 {
-		cursor, err := cfg.Bridge.MaxRowID(ctx)
-		if err != nil {
-			return err
-		}
-		if err := state.SetCursor(cursor); err != nil {
-			return err
-		}
-	}
+	needsSeed := state.Cursor() == 0
 	client := relayClient{base: base, token: cfg.Token, http: cfg.HTTP}
-	go relayIncomingLoop(ctx, cfg, state, client)
-	return relayOutgoingLoop(ctx, cfg, state, client)
+	go relayIncomingLoop(ctx, cfg, state, client, health, needsSeed)
+	return relayOutgoingLoop(ctx, cfg, state, client, health)
 }
 
 func relayServerURL(raw string) (string, error) {
@@ -86,9 +84,9 @@ type relayClient struct {
 	http  *http.Client
 }
 
-func (c relayClient) poll(ctx context.Context, ack string) (*Delivery, error) {
+func (c relayClient) poll(ctx context.Context, ack, relayError string) (*Delivery, error) {
 	var response pollResponse
-	if err := c.post(ctx, "/imessage/poll", pollRequest{Ack: ack}, &response); err != nil {
+	if err := c.post(ctx, "/imessage/poll", pollRequest{Ack: ack, RelayError: relayError}, &response); err != nil {
 		return nil, err
 	}
 	return response.Message, nil
@@ -126,9 +124,34 @@ func (c relayClient) post(ctx context.Context, path string, body, out any) error
 	return nil
 }
 
-func relayIncomingLoop(ctx context.Context, cfg RelayConfig, state *relayState, client relayClient) {
+func relayIncomingLoop(ctx context.Context, cfg RelayConfig, state *relayState, client relayClient, health *relayHealth, needsSeed bool) {
 	for ctx.Err() == nil {
+		if needsSeed {
+			cursor, err := cfg.Bridge.MaxRowID(ctx)
+			if err != nil {
+				health.observe(err)
+				cfg.Log.Warn("imessage relay incoming retry", "err", err)
+				if !relayWait(ctx, 3*time.Second) {
+					return
+				}
+				continue
+			}
+			if err := state.SetCursor(cursor); err != nil {
+				cfg.Log.Warn("imessage relay incoming retry", "err", err)
+				if !relayWait(ctx, 3*time.Second) {
+					return
+				}
+				continue
+			}
+			health.clear()
+			needsSeed = false
+		}
 		messages, err := cfg.Bridge.ReadSince(ctx, state.Cursor())
+		if err == nil {
+			health.clear()
+		} else {
+			health.observe(err)
+		}
 		if err == nil {
 			for _, message := range messages {
 				if err = client.incoming(ctx, message); err != nil {
@@ -155,11 +178,11 @@ func relayIncomingLoop(ctx context.Context, cfg RelayConfig, state *relayState, 
 	}
 }
 
-func relayOutgoingLoop(ctx context.Context, cfg RelayConfig, state *relayState, client relayClient) error {
+func relayOutgoingLoop(ctx context.Context, cfg RelayConfig, state *relayState, client relayClient, health *relayHealth) error {
 	for ctx.Err() == nil {
 		ack := state.Ack()
 		pollCtx, cancel := context.WithTimeout(ctx, relayPollWait+10*time.Second)
-		delivery, err := client.poll(pollCtx, ack)
+		delivery, err := client.poll(pollCtx, ack, health.code())
 		cancel()
 		if err != nil {
 			cfg.Log.Warn("imessage relay outgoing retry", "err", err)
@@ -188,6 +211,50 @@ func relayOutgoingLoop(ctx context.Context, cfg RelayConfig, state *relayState, 
 		}
 	}
 	return nil
+}
+
+// relayHealth is shared only between the Mac's reader and its poll loop. The
+// server receives one fixed code, never the original local error text.
+type relayHealth struct {
+	mu    sync.Mutex
+	error string
+}
+
+func (h *relayHealth) observe(err error) {
+	if code := relayErrorCode(err); code != "" {
+		h.set(code)
+	}
+}
+
+func (h *relayHealth) set(code string) {
+	h.mu.Lock()
+	h.error = code
+	h.mu.Unlock()
+}
+
+func (h *relayHealth) clear() {
+	h.mu.Lock()
+	h.error = ""
+	h.mu.Unlock()
+}
+
+func (h *relayHealth) code() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.error
+}
+
+func relayErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := strings.ToLower(err.Error())
+	for _, marker := range []string{"authorization denied", "not authorized", "permission denied", "operation not permitted", "access denied"} {
+		if strings.Contains(text, marker) {
+			return RelayErrorChatDBAccessDenied
+		}
+	}
+	return ""
 }
 
 func sendDelivery(ctx context.Context, bridge *Bridge, d Delivery) error {
