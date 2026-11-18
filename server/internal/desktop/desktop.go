@@ -29,7 +29,7 @@ import (
 // Job is what a computer should do next.
 type Job struct {
 	ID                string   `json:"id"`
-	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push | desk | paste | open_url
+	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push | desk | paste | open_url | read_file | write_file
 	Actions           []Action `json:"actions,omitempty"`
 	Text              string   `json:"text,omitempty"`               // status line / question / phrase to speak / final answer
 	Point             *Target  `json:"point,omitempty"`              // answer: fly the pointer here (screenshot pixels of the ask)
@@ -65,6 +65,14 @@ type Job struct {
 	// the field and typing needs Enter afterward, both unreliable through
 	// agent-desktop (живой тест, "desktop ux round 2" п.7).
 	URL string `json:"url,omitempty"`
+
+	// read_file | write_file (задача 46, документы по образцу): the client
+	// fuzzy-finds a file by name in a short allowlist of folders (~/Desktop,
+	// ~/Documents, ~/Downloads only) and returns its bytes, or saves bytes
+	// there — see files.go for the matching rules both clients share.
+	FileQuery string `json:"file_query,omitempty"` // read_file: name to find
+	FileName  string `json:"file_name,omitempty"`  // write_file: name to save as
+	FileData  string `json:"file_data,omitempty"`  // write_file: base64 bytes to save
 }
 
 // Action mirrors the Responses API computer actions.
@@ -96,6 +104,14 @@ type Result struct {
 	// subprocess printed it — the client never parses or edits it, so a
 	// protocol change on agent-desktop's side never needs a client update.
 	Envelope json.RawMessage `json:"envelope,omitempty"`
+
+	// read_file (задача 46): exactly one match → FileData (base64) +
+	// FileMime/FileName; several plausible matches → FileCandidates, so the
+	// server can ask which one instead of guessing.
+	FileName       string          `json:"file_name,omitempty"`
+	FileMime       string          `json:"file_mime,omitempty"`
+	FileData       string          `json:"file_data,omitempty"` // base64
+	FileCandidates []FileCandidate `json:"file_candidates,omitempty"`
 
 	// exec | push (задача 28): Diff is `git diff --stat` after the CLI ran;
 	// Remote is `git remote get-url origin`, to find owner/repo for the PR.

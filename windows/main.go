@@ -55,6 +55,20 @@ type Job struct {
 	// url (п.7): open this address with the system's default browser
 	// instead of typing it into an address bar.
 	URL string `json:"url,omitempty"`
+
+	// read_file | write_file (задача 46, документы по образцу): fuzzy-find
+	// a named file in ~/Desktop, ~/Documents, ~/Downloads only, or save
+	// bytes there — see fileaccess.go for the matching rules.
+	FileQuery string `json:"file_query,omitempty"` // read_file: name to find
+	FileName  string `json:"file_name,omitempty"`  // write_file: name to save as
+	FileData  string `json:"file_data,omitempty"`  // write_file: base64 bytes to save
+}
+
+// FileCandidate is one fuzzy-match candidate read_file found when the name
+// wasn't unique.
+type FileCandidate struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 type Result struct {
@@ -65,6 +79,15 @@ type Result struct {
 	// desk: the agent-desktop JSON envelope, exactly as the subprocess
 	// printed it — this client never parses or edits it.
 	Envelope json.RawMessage `json:"envelope,omitempty"`
+
+	// read_file (задача 46): exactly one match → FileData (base64) +
+	// FileMime/FileName; several plausible matches → FileCandidates, so
+	// the server can ask which one instead of guessing. write_file just
+	// echoes FileName back on success.
+	FileName       string          `json:"file_name,omitempty"`
+	FileMime       string          `json:"file_mime,omitempty"`
+	FileData       string          `json:"file_data,omitempty"`
+	FileCandidates []FileCandidate `json:"file_candidates,omitempty"`
 }
 
 type config struct {
@@ -461,6 +484,18 @@ func handle(j Job) {
 		if err != nil {
 			res.Error = err.Error()
 		}
+		_ = cl.call("/desktop/result", res, nil)
+	case "read_file":
+		// задача 46 (документы по образцу): fuzzy-find a named file in
+		// ~/Desktop, ~/Documents, ~/Downloads only — never its contents.
+		res := runReadFile(j.FileQuery)
+		res.ID = j.ID
+		_ = cl.call("/desktop/result", res, nil)
+	case "write_file":
+		// задача 46: save the generated document to ~/Desktop when Google
+		// Docs isn't connected.
+		res := runWriteFile(j.FileName, j.FileData)
+		res.ID = j.ID
 		_ = cl.call("/desktop/result", res, nil)
 	case "paste":
 		// задача "desktop ux round 2" п.4

@@ -46,6 +46,12 @@ const (
 	ScopeClassroomCourses      = "https://www.googleapis.com/auth/classroom.courses.readonly"
 	ScopeClassroomCourseWorkMe = "https://www.googleapis.com/auth/classroom.coursework.me.readonly"
 
+	// ScopeDocuments is requested incrementally too (задача 46, документы
+	// по образцу: computer_task's document_from_template creates the
+	// result as a Google Doc, when the person's own Google account has
+	// this scope — docgen's .docx is the fallback otherwise).
+	ScopeDocuments = "https://www.googleapis.com/auth/documents"
+
 	defaultAuthEndpoint   = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultTokenEndpoint  = "https://oauth2.googleapis.com/token"
 	defaultRevokeEndpoint = "https://oauth2.googleapis.com/revoke"

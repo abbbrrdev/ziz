@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
-	"unicode/utf8"
 )
 
 const maxPDFBytes = 20 << 20
@@ -63,6 +61,13 @@ func ExtractText(pdf []byte) (string, error) {
 	if !bytes.HasPrefix(bytes.TrimSpace(pdf), []byte("%PDF-")) {
 		return "", errors.New("это не PDF")
 	}
+	// fonts (задача 46 live test): real-world PDFs almost always embed
+	// subset fonts under Identity-H encoding — every Tj/TJ string is 2-byte
+	// CIDs, not character codes, and the only way back to text is each
+	// font's own /ToUnicode CMap. Without this, decode either produces
+	// control-character garbage or nothing at all. See pdf_cmap.go.
+	fonts := buildFontCMaps(parseObjects(pdf))
+
 	var parts []string
 	remaining := pdf
 	for {
@@ -92,9 +97,10 @@ func ExtractText(pdf []byte) (string, error) {
 			}
 			stream = decoded
 		}
-		parts = append(parts, textOperators(stream)...)
+		parts = append(parts, textOperators(stream, fonts)...)
 		remaining = remaining[start+endRel+len("endstream"):]
 	}
+	parts = mergeCharByCharRuns(parts)
 	text := strings.TrimSpace(strings.Join(parts, "\n"))
 	if printableCount(text) < 8 {
 		return "", ErrNoText
@@ -111,11 +117,57 @@ func inflate(in []byte) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(zr, maxPDFBytes))
 }
 
-func textOperators(stream []byte) []string {
+// textOperators walks one content stream's Tj/TJ operands. fonts (keyed
+// by resource name, e.g. "F1") lets it decode Identity-H CID strings
+// through the active font's ToUnicode table — tracked via the stream's own
+// "/F1 12 Tf" operator — falling back to the plain-byte decode for a font
+// with no CMap (or none at all, e.g. a synthetic test fixture).
+//
+// A tagged/accessible PDF (задача 46's real memo fixture) draws one
+// character per Tj call, each in its own BT/ET block, with no other
+// signal that a run of them forms one word or line — except the
+// surrounding /P <</MCID n>>BDC … EMC marked-content span, which is
+// exactly one paragraph/line's worth of glyphs. So: inside a BDC…EMC span,
+// every decoded piece is concatenated directly into that span (reusing the
+// font's own space-CID mappings for word breaks, already correct);
+// outside one — the untagged, "whole words per Tj/TJ call" PDFs most
+// other real documents and all of this package's synthetic test fixtures
+// are — each call's result stays its own line, exactly as before.
+func textOperators(stream []byte, fonts map[string]cmapTable) []string {
 	var out []string
+	var span *strings.Builder
+	currentFont := ""
+	decode := func(raw []byte) string {
+		if cm, ok := fonts[currentFont]; ok {
+			if s := decodeCIDBytes(raw, cm); s != "" {
+				return s
+			}
+		}
+		return decodePDFString(raw)
+	}
+	emit := func(s string) {
+		if span != nil {
+			span.WriteString(s)
+			return
+		}
+		if s != "" {
+			out = append(out, s)
+		}
+	}
 	for i := 0; i < len(stream); {
-		switch stream[i] {
-		case '(':
+		switch {
+		case stream[i] == '/':
+			name, end := pdfName(stream, i)
+			j := skipSpace(stream, end)
+			if numEnd := skipNumberToken(stream, j); numEnd > j {
+				if k := skipSpace(stream, numEnd); hasOperator(stream, k, "Tf") {
+					currentFont = name
+					i = k + len("Tf")
+					continue
+				}
+			}
+			i = end
+		case stream[i] == '(':
 			raw, end, ok := pdfString(stream, i)
 			if !ok {
 				i++
@@ -123,10 +175,34 @@ func textOperators(stream []byte) []string {
 			}
 			j := skipSpace(stream, end)
 			if hasOperator(stream, j, "Tj") {
-				out = append(out, decodePDFString(raw))
+				emit(decode(raw))
 			}
 			i = end
-		case '[':
+		case stream[i] == '<':
+			// "<<" opens a dictionary (e.g. a BDC marked-content properties
+			// dict) — never a hex string; skip it, its contents never matter
+			// here. A single "<" is a hex string, the other Tj/TJ operand
+			// form (one CID per character is common — see задача 46 live
+			// test on a real memo PDF).
+			if i+1 < len(stream) && stream[i+1] == '<' {
+				if end := bytes.Index(stream[i:], []byte(">>")); end >= 0 {
+					i += end + 2
+				} else {
+					i++
+				}
+				continue
+			}
+			raw, end, ok := pdfHexString(stream, i)
+			if !ok {
+				i++
+				continue
+			}
+			j := skipSpace(stream, end)
+			if hasOperator(stream, j, "Tj") {
+				emit(decode(raw))
+			}
+			i = end
+		case stream[i] == '[':
 			end := pdfArrayEnd(stream, i)
 			if end < 0 {
 				i++
@@ -136,135 +212,55 @@ func textOperators(stream []byte) []string {
 			if hasOperator(stream, j, "TJ") {
 				var stringsInArray []string
 				for p := i + 1; p < end; p++ {
-					if stream[p] != '(' {
-						continue
+					switch stream[p] {
+					case '(':
+						raw, after, ok := pdfString(stream, p)
+						if !ok {
+							p = end // bail out of the array, not the whole stream
+							continue
+						}
+						stringsInArray = append(stringsInArray, decode(raw))
+						p = after - 1
+					case '<':
+						raw, after, ok := pdfHexString(stream, p)
+						if !ok {
+							p = end
+							continue
+						}
+						stringsInArray = append(stringsInArray, decode(raw))
+						p = after - 1
 					}
-					raw, after, ok := pdfString(stream, p)
-					if !ok {
-						break
-					}
-					stringsInArray = append(stringsInArray, decodePDFString(raw))
-					p = after - 1
 				}
-				if joined := strings.TrimSpace(strings.Join(stringsInArray, "")); joined != "" {
-					out = append(out, joined)
-				}
+				emit(strings.TrimSpace(strings.Join(stringsInArray, "")))
 			}
 			i = end
+		case isAlpha(stream[i]):
+			wordEnd := i
+			for wordEnd < len(stream) && isAlpha(stream[wordEnd]) {
+				wordEnd++
+			}
+			switch string(stream[i:wordEnd]) {
+			case "BDC":
+				span = &strings.Builder{}
+			case "EMC":
+				if span != nil {
+					if s := strings.TrimSpace(span.String()); s != "" {
+						out = append(out, s)
+					}
+					span = nil
+				}
+			}
+			i = wordEnd
 		default:
 			i++
+		}
+	}
+	if span != nil {
+		if s := strings.TrimSpace(span.String()); s != "" { // an unclosed BDC — flush what we have
+			out = append(out, s)
 		}
 	}
 	return out
-}
-
-func pdfString(in []byte, start int) ([]byte, int, bool) {
-	var out []byte
-	depth := 0
-	for i := start + 1; i < len(in); i++ {
-		switch in[i] {
-		case '\\':
-			if i+1 >= len(in) {
-				return nil, i, false
-			}
-			i++
-			switch in[i] {
-			case 'n':
-				out = append(out, '\n')
-			case 'r':
-				out = append(out, '\r')
-			case 't':
-				out = append(out, '\t')
-			case 'b':
-				out = append(out, '\b')
-			case 'f':
-				out = append(out, '\f')
-			case '\r':
-				if i+1 < len(in) && in[i+1] == '\n' {
-					i++
-				}
-			case '\n':
-				// Line continuation has no byte in a PDF literal string.
-			case '0', '1', '2', '3', '4', '5', '6', '7':
-				end := i + 1
-				for end < len(in) && end < i+3 && in[end] >= '0' && in[end] <= '7' {
-					end++
-				}
-				v, _ := strconv.ParseUint(string(in[i:end]), 8, 8)
-				out = append(out, byte(v))
-				i = end - 1
-			default:
-				out = append(out, in[i])
-			}
-		case '(':
-			depth++
-			out = append(out, in[i])
-		case ')':
-			if depth == 0 {
-				return out, i + 1, true
-			}
-			depth--
-			out = append(out, in[i])
-		default:
-			out = append(out, in[i])
-		}
-	}
-	return nil, len(in), false
-}
-
-func pdfArrayEnd(in []byte, start int) int {
-	for i := start + 1; i < len(in); i++ {
-		switch in[i] {
-		case '(':
-			_, end, ok := pdfString(in, i)
-			if !ok {
-				return -1
-			}
-			i = end - 1
-		case ']':
-			return i + 1
-		}
-	}
-	return -1
-}
-
-func skipSpace(in []byte, at int) int {
-	for at < len(in) && (in[at] == ' ' || in[at] == '\t' || in[at] == '\r' || in[at] == '\n') {
-		at++
-	}
-	return at
-}
-
-func hasOperator(in []byte, at int, operator string) bool {
-	if at+len(operator) > len(in) || string(in[at:at+len(operator)]) != operator {
-		return false
-	}
-	end := at + len(operator)
-	return end == len(in) || in[end] == ' ' || in[end] == '\t' || in[end] == '\r' || in[end] == '\n'
-}
-
-func decodePDFString(in []byte) string {
-	if len(in) >= 2 && in[0] == 0xfe && in[1] == 0xff {
-		units := make([]uint16, 0, (len(in)-2)/2)
-		for i := 2; i+1 < len(in); i += 2 {
-			units = append(units, uint16(in[i])<<8|uint16(in[i+1]))
-		}
-		return string(utf16.Decode(units))
-	}
-	if utf8.Valid(in) {
-		return string(in)
-	}
-	return ""
-}
-
-func printableCount(s string) int {
-	n := 0
-	for _, r := range s {
-		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= 'А' && r <= 'я') {
-			n++
-		}
-	}
-	return n
 }
 
 // TransactionsFromText recognises the common "date — merchant — amount"

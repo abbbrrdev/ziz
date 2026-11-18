@@ -472,6 +472,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let result = URLOpener.run(job: job)
             if result.ok { Log.agent.notice("✓ открыто") } else { Log.agent.notice("✗ \(result.error ?? "", privacy: .public)") }
             try? await client.send(result)
+        case "read_file":
+            // задача 46 (документы по образцу): fuzzy-find a named file in
+            // ~/Desktop, ~/Documents, ~/Downloads only — never its contents.
+            Log.agent.notice("ищу файл: \(job.fileQuery ?? "", privacy: .public)")
+            let result = FileAccess.run(read: job)
+            if result.ok, let name = result.fileName {
+                Log.agent.notice("✓ нашёл «\(name, privacy: .public)»")
+            } else if result.ok {
+                Log.agent.notice("✓ несколько похожих файлов (\(result.fileCandidates?.count ?? 0, privacy: .public))")
+            } else {
+                Log.agent.notice("✗ \(result.error ?? "", privacy: .public)")
+            }
+            try? await client.send(result)
+        case "write_file":
+            // задача 46: save the generated document to ~/Desktop when
+            // Google Docs isn't connected.
+            Log.agent.notice("сохраняю файл: \(job.fileName ?? "", privacy: .public)")
+            let result = FileAccess.run(write: job)
+            if result.ok { Log.agent.notice("✓ сохранено") } else { Log.agent.notice("✗ \(result.error ?? "", privacy: .public)") }
+            try? await client.send(result)
         case "desk":
             // задача 44: run one agent-desktop command and send its JSON
             // envelope back exactly as printed — this client never parses it.

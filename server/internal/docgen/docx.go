@@ -68,12 +68,33 @@ func RenderDocx(spec DocxSpec, title string) ([]byte, error) {
 	return data, nil
 }
 
+// jcXML returns a <w:jc> paragraph-alignment element for align ("center" or
+// "right"), or "" for anything else (left is Word's default — no tag needed).
+func jcXML(align string) string {
+	switch align {
+	case "center", "right":
+		return `<w:jc w:val="` + align + `"/>`
+	default:
+		return ""
+	}
+}
+
 func writeDocxBlock(w *bytes.Buffer, b Block) error {
 	switch b.Type {
 	case BlockHeading:
-		fmt.Fprintf(w, `<w:p><w:pPr><w:pStyle w:val="Heading%d"/></w:pPr><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p>`,
-			b.Level, xmlEscape(b.Text))
+		fmt.Fprintf(w, `<w:p><w:pPr><w:pStyle w:val="Heading%d"/>%s</w:pPr><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p>`,
+			b.Level, jcXML(b.Align), xmlEscape(b.Text))
 	case BlockParagraph:
+		if b.TabRight != "" {
+			fmt.Fprintf(w, `<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="%d"/></w:tabs></w:pPr>`+
+				`<w:r><w:t xml:space="preserve">%s</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve">%s</w:t></w:r></w:p>`,
+				docxPageWidth-docxMarginLeft-docxMarginRight, xmlEscape(b.Text), xmlEscape(b.TabRight))
+			break
+		}
+		if pPr := jcXML(b.Align); pPr != "" {
+			fmt.Fprintf(w, `<w:p><w:pPr>%s</w:pPr><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p>`, pPr, xmlEscape(b.Text))
+			break
+		}
 		fmt.Fprintf(w, `<w:p><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p>`, xmlEscape(b.Text))
 	case BlockBullets:
 		for _, item := range b.Items {

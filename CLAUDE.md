@@ -73,6 +73,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
 - `voice.md` — `internal/voice`: звонки на stdlib, SIP по UDP
 - `desktop.md` — `internal/desktop`: Ziz управляет компьютером только через agent-desktop (дерево доступности); без него на клиенте — «обновите Ziz» (задача 44/45). Mac: остров у выреза и «пилюля» у курсора без иконок, без озвучки ответов.
+- `document-templates.md` — документ по образцу с компьютера: `internal/invoice`+`numword`+`docread`+`googledocs`, новые Job `read_file`/`write_file`, `TemplateDocRunner` (`ZIZ_DOC_TEMPLATES=on`, задача 46 — число повторно использовано, не путать с логами desktop.md)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
 - `browserbase.md` — `internal/browserbase`: Browserbase MCP с кодовой политикой безопасности (`ZIZ_BROWSERBASE=on`)
 - `outreach.md` — `internal/outreach`: переписка с заведениями в WhatsApp

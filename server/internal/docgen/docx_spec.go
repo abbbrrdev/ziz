@@ -32,6 +32,15 @@ type Block struct {
 	Items   []string  `json:"items,omitempty"`
 	Checked []bool    `json:"checked,omitempty"` // checklist only, aligned to Items
 	Table   *Table    `json:"table,omitempty"`
+	// Align overrides the paragraph's horizontal alignment: "", "left"
+	// (default), "center", or "right" — heading/paragraph only, used by
+	// задача 46 п.5 to resemble a PDF template's layout (header right,
+	// title centered) when there's no template docx to clone styles from.
+	Align string `json:"align,omitempty"`
+	// TabRight, on a paragraph, renders Text on the left and TabRight at
+	// the page's right margin on the same line (a right tab stop) —
+	// задача 46 п.5's "подписи табом вправо".
+	TabRight string `json:"tab_right,omitempty"`
 }
 
 type DocxSpec struct {

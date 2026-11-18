@@ -37,6 +37,21 @@ struct Job: Codable {
     // address with the system's default browser instead of typing it into
     // an address bar.
     var url: String?
+
+    // read_file | write_file (задача 46, документы по образцу): fileQuery
+    // is read_file's fuzzy name to find; fileName/fileData are write_file's
+    // name-to-save-as and base64 bytes. Explicit CodingKeys below because
+    // the server's JSON uses snake_case for these multi-word fields.
+    var fileQuery: String?
+    var fileName: String?
+    var fileData: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, text, point, paste, dir, agent, branch, command, args, stdin, thought, url
+        case fileQuery = "file_query"
+        case fileName = "file_name"
+        case fileData = "file_data"
+    }
 }
 
 struct JobResult: Codable {
@@ -57,6 +72,29 @@ struct JobResult: Codable {
     // desk: the agent-desktop JSON envelope, exactly as the subprocess
     // printed it to stdout — this client never parses or edits it.
     var envelope: String?
+
+    // read_file (задача 46): exactly one match → fileData (base64) +
+    // fileMime/fileName; several plausible matches → fileCandidates, so
+    // the server can ask which one instead of guessing. write_file just
+    // echoes fileName back on success.
+    var fileName: String?
+    var fileMime: String?
+    var fileData: String?
+    var fileCandidates: [FileCandidateWire]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, ok, error, diff, remote, blocked, reasons, envelope
+        case fileName = "file_name"
+        case fileMime = "file_mime"
+        case fileData = "file_data"
+        case fileCandidates = "file_candidates"
+    }
+}
+
+/// One fuzzy-match candidate read_file found when the name wasn't unique.
+struct FileCandidateWire: Codable {
+    var name: String
+    var size: Int64
 }
 
 /// The server doesn't know this computer (it was removed): register again.

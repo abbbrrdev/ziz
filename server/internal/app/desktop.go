@@ -32,7 +32,7 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 			a.log.Warn("desktop: legacy token", "err", err)
 		}
 	}
-	run := newDesktopRunner(a.cfg, a.usage, a.log, a.agent)
+	run := newDesktopRunner(a.cfg, a.usage, a.log, a.agent, a.google)
 	hub := desktop.NewHub(reg, run, a.log)
 	a.desktop, a.devices = hub, reg
 	hub.OpenRegistration = a.cfg.DesktopOpen

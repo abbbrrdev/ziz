@@ -8,6 +8,8 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/googledocs"
 	"github.com/rauan/ziz/internal/openai"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -17,18 +19,32 @@ import (
 // (ZIZ_COMPUTER_MODEL), wrapped in desktop.DispatchRunner so a computer that
 // never reported an agent-desktop version gets a friendly refusal instead of
 // the old screenshot-based engine, which задача 45 removed without a fallback.
-// log (задача 46) gives AgentDesktopRunner somewhere to write its per-step
-// "what it thinks and does" line. ag (задача "desktop ux round 3" п.1) is
-// the ordinary chat agent, reused to prepare real content before the
-// executor ever touches the screen — nil only in tests that don't need it.
-func newDesktopRunner(cfg *config.Config, meter *usage.Recorder, log *slog.Logger, ag *agent.Agent) *desktop.DispatchRunner {
-	agentDesktop := desktop.NewAgentDesktopRunner(buildComputerModel(cfg, meter), cfg.ComputerModel)
+// log (задача 46, "что думает и делает") gives AgentDesktopRunner somewhere
+// to write its per-step line. ag (задача "desktop ux round 3" п.1) is the
+// ordinary chat agent, reused to prepare real content before the executor
+// ever touches the screen — nil only in tests that don't need it. gsvc
+// (задача 46, документы по образцу — a later, differently-numbered task
+// that happens to share the number) wires document_from_template's Google
+// Docs path when cfg.DocTemplates is on; nil/off leaves TemplateDocs nil
+// and DispatchRunner behaves exactly as before.
+func newDesktopRunner(cfg *config.Config, meter *usage.Recorder, log *slog.Logger, ag *agent.Agent, gsvc *google.Service) *desktop.DispatchRunner {
+	llm := buildComputerModel(cfg, meter)
+	agentDesktop := desktop.NewAgentDesktopRunner(llm, cfg.ComputerModel)
 	agentDesktop.SnapshotMaxNodes = cfg.DesktopSnapshotMaxNodes
 	agentDesktop.Log = log
 	if ag != nil {
 		agentDesktop.ContentPrep = &desktopContentPreparer{agent: ag}
 	}
-	return &desktop.DispatchRunner{AgentDesktop: agentDesktop}
+	dr := &desktop.DispatchRunner{AgentDesktop: agentDesktop}
+	if cfg.DocTemplates {
+		dr.TemplateDocs = &desktop.TemplateDocRunner{
+			LLM: llm, Model: cfg.ComputerModel,
+			Generator: &templateDocGenerator{llm: llm, model: cfg.ComputerModel},
+			Creator:   &templateDocCreator{google: gsvc, docs: googledocs.New()},
+			Log:       log,
+		}
+	}
+	return dr
 }
 
 // desktopContentPreparer (задача "desktop ux round 3/4" п.1/2) answers a

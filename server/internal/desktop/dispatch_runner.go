@@ -1,6 +1,9 @@
 package desktop
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // DispatchRunner is the single engine for real computers (задача 45 removed
 // the old screenshot/`computer`-tool engine without a fallback). A client
@@ -9,11 +12,23 @@ import "context"
 // attempt to drive it blind.
 type DispatchRunner struct {
 	AgentDesktop Runner
+	// TemplateDocs (задача 46, документы по образцу) is tried first — it
+	// classifies the instruction itself and returns ErrNotTemplateTask
+	// immediately (before touching the screen or any file) when it isn't
+	// one, so DispatchRunner falls through to AgentDesktop exactly as
+	// before. nil disables document_from_template entirely.
+	TemplateDocs Runner
 }
 
 func (d *DispatchRunner) Run(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
 	if !info.AgentDesktop {
 		return unsupportedClientMessage(info.OS), nil
+	}
+	if d.TemplateDocs != nil {
+		result, err := d.TemplateDocs.Run(ctx, instruction, dev, info)
+		if !errors.Is(err, ErrNotTemplateTask) {
+			return result, err
+		}
 	}
 	return d.AgentDesktop.Run(ctx, instruction, dev, info)
 }

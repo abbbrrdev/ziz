@@ -105,10 +105,10 @@ type Config struct {
 	HoldAllow  []string      // ZIZ_HOLD_ALLOW: comma-separated +7… numbers
 
 	// Ziz Desktop: the Mac app that lets Ziz use the person's computer.
-	DesktopAddr   string // ZIZ_DESKTOP_ADDR, e.g. 100.95.143.21:8788 (Tailscale); empty = off
-	DesktopURL    string // ZIZ_DESKTOP_URL: how computers reach the server (goes into connection codes)
-	DesktopToken  string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
-	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
+	DesktopAddr  string // ZIZ_DESKTOP_ADDR, e.g. 100.95.143.21:8788 (Tailscale); empty = off
+	DesktopURL   string // ZIZ_DESKTOP_URL: how computers reach the server (goes into connection codes)
+	DesktopToken string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
+	DesktopOwner string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
 	// ComputerModel is the ordinary tool-calling model agent-desktop
 	// (задача 44/45) drives through internal/desktop.AgentDesktopRunner —
 	// the only engine for a person's real computer; a client that never
@@ -266,6 +266,13 @@ type Config struct {
 	// a download link from a random token (see internal/docstore).
 	Docs        bool // ZIZ_DOCS=on
 	DocsPerUser int  // ZIZ_DOCS_PER_USER, active documents per owner, default 20
+
+	// DocTemplates enables задача 46 — computer_task's document_from_template:
+	// read a template and a source file (e.g. a счёт на оплату) the person
+	// named on their own computer, verify the source's numbers in code, and
+	// write a new document in the template's structure — a Google Doc when
+	// the owner's Google account allows it, a .docx on their Desktop otherwise.
+	DocTemplates bool // ZIZ_DOC_TEMPLATES=on
 
 	// DocsGen* configure задача 30b — doc_generate writes document content
 	// through a dedicated model call (local Qwen first, cloud as a fallback)
@@ -985,6 +992,13 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.DocsPerUser, err = strconv.Atoi(get("ZIZ_DOCS_PER_USER", "20")); err != nil || c.DocsPerUser < 1 {
 		return nil, errors.New("ZIZ_DOCS_PER_USER must be a positive integer")
+	}
+	switch strings.ToLower(get("ZIZ_DOC_TEMPLATES", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.DocTemplates = true
+	default:
+		return nil, errors.New("ZIZ_DOC_TEMPLATES must be on or off")
 	}
 	if c.Docs && c.PublicURL == "" {
 		return nil, errors.New("ZIZ_DOCS включён, но нет ZIZ_PUBLIC_URL (нужна публичная ссылка для скачивания)")
