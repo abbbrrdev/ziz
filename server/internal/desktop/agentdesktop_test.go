@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -261,6 +262,72 @@ func TestAgentDesktopRunnerFallsBackToScreenshotOnEmptyTree(t *testing.T) {
 	}
 	if !sawImage {
 		t.Fatal("expected an image block in the observation message")
+	}
+}
+
+// TestAgentDesktopRunnerRoutesPasteAndOpenURLAsClientNativeJobs covers
+// задача "desktop ux round 2" п.4/7: paste and open_url must reach the
+// client as their own Job.Kind (paste/open_url), never as a "desk"
+// agent-desktop subcommand — deskCommand doesn't know either name.
+func TestAgentDesktopRunnerRoutesPasteAndOpenURLAsClientNativeJobs(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("1", "paste", `{"text":"Готовый длинный текст отчёта."}`),
+		toolCallResp("2", "open_url", `{"url":"https://2gis.kz/astana"}`),
+		textResp("Готово."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{
+		"snapshot": {
+			simpleSnapshotEnvelope("TextEdit"),
+			simpleSnapshotEnvelope("TextEdit"),
+			simpleSnapshotEnvelope("Safari"),
+		},
+	}}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	got, err := r.Run(context.Background(), "вставь отчёт и открой 2gis.kz/astana", hands, Info{AgentDesktop: true})
+	if err != nil || got != "Готово." {
+		t.Fatalf("Run = %q, %v", got, err)
+	}
+	var pasted, opened bool
+	for _, j := range hands.jobs {
+		switch j.Kind {
+		case "paste":
+			pasted = true
+			if j.Paste != "Готовый длинный текст отчёта." {
+				t.Fatalf("paste job text = %q", j.Paste)
+			}
+			if j.Command != "" {
+				t.Fatalf("paste must not carry an agent-desktop Command, got %q", j.Command)
+			}
+		case "open_url":
+			opened = true
+			if j.URL != "https://2gis.kz/astana" {
+				t.Fatalf("open_url job URL = %q", j.URL)
+			}
+			if j.Command != "" {
+				t.Fatalf("open_url must not carry an agent-desktop Command, got %q", j.Command)
+			}
+		case "desk":
+			if j.Command == "paste" || j.Command == "open_url" {
+				t.Fatalf("paste/open_url must never be sent as a desk/agent-desktop subcommand: %+v", j)
+			}
+		}
+	}
+	if !pasted || !opened {
+		t.Fatalf("expected both a paste and an open_url job, jobs=%+v", hands.jobs)
+	}
+}
+
+// TestAgentDesktopSystemPromptHasNavigationAndPasteRules is a regression
+// guard on the prompt rules задача "desktop ux round 2" п.3/4/7 added:
+// always navigate via open_url, paste ready text instead of typing it,
+// focus an app before press, and try a different approach after a failure
+// instead of repeating the same step.
+func TestAgentDesktopSystemPromptHasNavigationAndPasteRules(t *testing.T) {
+	sys := fmt.Sprintf(agentDesktopSystem, osHints("mac"))
+	for _, want := range []string{"open_url", "paste", "focus_window", "трёх разных попыток"} {
+		if !strings.Contains(sys, want) {
+			t.Fatalf("system prompt missing rule mentioning %q:\n%s", want, sys)
+		}
 	}
 }
 

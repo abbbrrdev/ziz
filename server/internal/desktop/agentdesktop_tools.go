@@ -44,6 +44,14 @@ func agentDesktopTools() []claude.Tool {
 			InputSchema: schema(`{"type":"object","properties":{"ref":{"type":"string"},"predicate":{"type":"string"},"timeout_ms":{"type":"integer"}}}`)},
 		{Name: "screenshot", Description: "Сделать скриншот текущего экрана — только если дерево элементов не помогает (игра, canvas, удалённый стол).",
 			InputSchema: schema(`{"type":"object","properties":{}}`)},
+		// paste и open_url (задача "desktop ux round 2", п.4/7) не идут
+		// через agent-desktop CLI — клиент выполняет их сам, в обход
+		// дерева доступности, когда печать по символам или адресная
+		// строка ненадёжны.
+		{Name: "paste", Description: "Вставить длинный готовый текст через буфер обмена вместо печати по символам — обязательно для длинных текстов (абзацы и больше) и для редакторов, рисующих документ на canvas без обычного текстового поля (например Google Docs). Сначала кликни по области документа/поля (click по ref), затем вызови paste.",
+			InputSchema: schema(`{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"готовый текст для вставки целиком, как есть"}}}`)},
+		{Name: "open_url", Description: "Перейти по веб-адресу — открывает его в браузере человека по умолчанию. Всегда используй этот инструмент для перехода по адресу вместо печати в адресную строку.",
+			InputSchema: schema(`{"type":"object","required":["url"],"properties":{"url":{"type":"string","description":"полный http(s)-адрес"}}}`)},
 	}
 }
 

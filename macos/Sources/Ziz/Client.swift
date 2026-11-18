@@ -10,10 +10,10 @@ struct AskPoint: Codable {
 
 struct Job: Codable {
     var id: String
-    var kind: String // confirm | say | answer | linked | done | exec | push | desk
+    var kind: String // confirm | say | answer | linked | done | exec | push | desk | paste | open_url
     var text: String?
     var point: AskPoint? // answer: fly the pointer here (pixels of the screenshot sent with the question)
-    var paste: String?   // answer: paste this where the cursor is
+    var paste: String?   // answer: paste this where the cursor is; also: the text for kind=="paste"
 
     // exec | push (задача 28, internal/codeagent): run a coding agent's CLI
     // in dir on a throwaway branch, or push an already-run branch.
@@ -33,6 +33,10 @@ struct Job: Codable {
     // thought (задача 46): the model's own one-line explanation of this
     // step, purely for logging — this client never acts on it.
     var thought: String?
+    // url (задача "desktop ux round 2" п.7): kind=="open_url" — open this
+    // address with the system's default browser instead of typing it into
+    // an address bar.
+    var url: String?
 }
 
 struct JobResult: Codable {
@@ -214,7 +218,11 @@ final class Client {
         try check(resp, data)
     }
 
-    func stop() async {
-        _ = try? await session.data(for: request("desktop/stop"))
+    /// source (задача "desktop ux round 2" п.5) — who asked to stop
+    /// («остров», «esc», «голос», «меню», «хоткей») — travels into the
+    /// server's "desktop: task done" log as reason=stopped:<source>.
+    func stop(source: String) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["source": source])
+        _ = try? await session.data(for: request("desktop/stop", body: body))
     }
 }

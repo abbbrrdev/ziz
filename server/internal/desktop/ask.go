@@ -71,9 +71,11 @@ const askInstructions = `Ты — Ziz, помощник на компьютер�
 Человек нажал горячую клавишу и сказал или написал просьбу. Реши, как лучше помочь, и сделай ровно одно:
 - просто ответить словами — на вопросы «что это», «что значит», «как лучше»; 1–3 короткие фразы, их прочитают вслух;
 - point_at — показать, где на экране нужная кнопка, поле или пункт меню: «где…», «как мне…», «куда нажать», «покажи». Объясни простыми словами, что там нажать. Сам не нажимай;
-- write_text — написать текст и вставить его туда, где курсор: «ответь на письмо», «напиши сообщение», «перепиши вежливо», «переведи». Пиши от лица человека, в его стиле, готовый текст без кавычек и пояснений;
-- do_on_computer — сделать самому мышью и клавиатурой: «открой…», «закрой…», «почини…», «заполни…», «сделай за меня»;%s
-Если просьба непонятна — коротко переспроси словами. Отвечай по-русски, если человек не говорит на другом языке.`
+- write_text — написать и вставить ОДНУ короткую фразу/абзац ровно туда, где уже стоит курсор, без открытия/создания чего-либо: «ответь на письмо», «напиши сообщение», «перепиши вежливо», «переведи». Пиши от лица человека, в его стиле, готовый текст без кавычек и пояснений;
+- do_on_computer — сделать самому мышью и клавиатурой, когда нужно что-то открыть, переключиться, создать, перейти, нажать или выполнить несколько шагов: «открой…», «запусти…», «создай…», «перейди…», «нажми…», «закрой…», «почини…», «заполни…», «напиши в <приложении/документе/письме>…», «сделай за меня». Любая просьба с явным глаголом действия над компьютером — это do_on_computer, даже если в конце она тоже про текст (например «открой Google Docs, создай документ и напиши туда отчёт» — это ОДНА задача do_on_computer, не write_text: нужно сначала открыть и создать, значит курсор ещё не на месте). Распознавание речи иногда путает названия приложений («Google Dogs» вместо «Google Docs», «вотсап» вместо «WhatsApp») — ориентируйся на смысл и глаголы действия, а не на точное звучание имени;%s
+Если в просьбе не хватает данных (например, не названо что именно написать, или нужен город/дата) — задай один короткий уточняющий вопрос словами, а не выдумывай; не отвечай нейтральным текстом «вообще про погоду» вместо конкретного ответа.
+Если выше есть «Недавний разговор» — это переписка на этом же компьютере за последние минуты. Если новая просьба — явный ответ на твой собственный недавний вопрос (например, одно слово «Астана» после твоего «какой город?») — объедини её с той исходной просьбой и выбери то же действие для неё целиком; не переспрашивай то же самое второй раз и не обрабатывай короткий ответ как отдельную самостоятельную просьбу.
+Отвечай по-русски, если человек не говорит на другом языке.`
 
 const askZizLine = `
 - ask_ziz — всё, что не про экран: кино и билеты, напоминания, погода, курс, брони, звонки, «что ты обо мне знаешь». Передай просьбу как есть.`
@@ -111,13 +113,17 @@ type Decision struct {
 	AskZiz string // request for the whole Ziz
 }
 
-func (a *Asker) Decide(ctx context.Context, req AskRequest, os string, linked bool) (Decision, error) {
+func (a *Asker) Decide(ctx context.Context, req AskRequest, os string, linked bool, history string) (Decision, error) {
 	extra := ""
 	if linked {
 		extra = askZizLine
 	}
 	osName := map[string]string{"mac": "Mac", "windows": "Windows"}[os]
-	content := []item{{"type": "input_text", "text": fmt.Sprintf("Приложение впереди: %s\nПросьба: %s", cmpStr(req.App, "неизвестно"), req.Text)}}
+	text := fmt.Sprintf("Приложение впереди: %s\nПросьба: %s", cmpStr(req.App, "неизвестно"), req.Text)
+	if history != "" {
+		text = history + "\n" + text
+	}
+	content := []item{{"type": "input_text", "text": text}}
 	if req.Screenshot != "" {
 		content = append(content, item{"type": "input_image", "image_url": dataURL(req.Screenshot), "detail": "high"})
 	}
@@ -346,7 +352,8 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 	ctx, cancel := context.WithTimeout(WithDevice(context.WithoutCancel(ctx), d), 3*time.Minute)
 	defer cancel()
 	st := h.Status(d)
-	dec, err := h.Ask.Decide(ctx, req, st.OS, d.Linked() && h.Assistant != nil)
+	hist := h.recentContext(d.ID)
+	dec, err := h.Ask.Decide(ctx, req, st.OS, d.Linked() && h.Assistant != nil, hist)
 	if err != nil {
 		h.Log.Warn("desktop: ask", "device", d.Name, "err", err)
 		h.Show(d.ID, "answer", "Не получилось: "+err.Error())
@@ -354,9 +361,20 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 	}
 	h.Log.Info("desktop: ask", "device", d.Name, "text", req.Text, "app", req.App,
 		"point", dec.Point, "write", len(dec.Write) > 0, "do", dec.Do != "", "ziz", dec.AskZiz != "")
+	h.remember(d.ID, "Человек: "+req.Text)
 	switch {
 	case dec.Do != "":
-		if err := h.Start(ctx, Task{Device: d, Instruction: dec.Do}); err != nil {
+		// Prepend the same recent-conversation context the classifier just
+		// used (задача "desktop ux round 2" п.2) — belt-and-suspenders in
+		// case the model's own dec.Do didn't fully fold a short follow-up
+		// («Город Астана») into the original request; the planner then
+		// sees both and can resolve it itself.
+		instr := dec.Do
+		if hist != "" {
+			instr = hist + "\nЗадача сейчас: " + dec.Do
+		}
+		h.remember(d.ID, "Ziz: делает — "+dec.Do)
+		if err := h.Start(ctx, Task{Device: d, Instruction: instr}); err != nil {
 			h.Show(d.ID, "answer", err.Error())
 		}
 	case dec.AskZiz != "":
@@ -364,8 +382,10 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 		if err != nil {
 			reply = "Не получилось: " + err.Error()
 		}
+		h.remember(d.ID, "Ziz: "+reply)
 		h.Show(d.ID, "answer", reply)
 	case dec.Write != "":
+		h.remember(d.ID, "Ziz: вставил — "+dec.Write)
 		h.send(d.ID, Job{Kind: "answer", Text: dec.Say, Paste: dec.Write})
 	case dec.Point != "":
 		j := Job{Kind: "answer", Text: dec.Say}
@@ -374,8 +394,10 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 		} else if t, ok := h.Ask.Locate(ctx, req.Screenshot, dec.Point); ok {
 			j.Point = &t
 		}
+		h.remember(d.ID, "Ziz: показал — "+dec.Point)
 		h.send(d.ID, j)
 	default:
+		h.remember(d.ID, "Ziz: "+dec.Say)
 		h.Show(d.ID, "answer", dec.Say)
 	}
 }

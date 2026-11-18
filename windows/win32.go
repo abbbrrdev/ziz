@@ -55,18 +55,45 @@ var (
 	pMoveWindow                    = user32.NewProc("MoveWindow")
 	pIsWindowVisible               = user32.NewProc("IsWindowVisible")
 	pSendMessageW                  = user32.NewProc("SendMessageW")
+	// paste (задача "desktop ux round 2" п.4): clipboard + SendInput Ctrl+V,
+	// instead of typing a long ready text character by character.
+	pOpenClipboard    = user32.NewProc("OpenClipboard")
+	pCloseClipboard   = user32.NewProc("CloseClipboard")
+	pEmptyClipboard   = user32.NewProc("EmptyClipboard")
+	pSetClipboardData = user32.NewProc("SetClipboardData")
+	pGetClipboardData = user32.NewProc("GetClipboardData")
+	pSendInput        = user32.NewProc("SendInput")
+
+	pGlobalAlloc  = kernel32.NewProc("GlobalAlloc")
+	pGlobalLock   = kernel32.NewProc("GlobalLock")
+	pGlobalUnlock = kernel32.NewProc("GlobalUnlock")
+	pGlobalFree   = kernel32.NewProc("GlobalFree")
+	pGlobalSize   = kernel32.NewProc("GlobalSize")
+	// RtlMoveMemory (exported by kernel32.dll) copies into/out of the raw
+	// OS-owned memory GlobalLock returns by address (a plain uintptr
+	// argument) instead of reinterpreting that address as a Go
+	// unsafe.Pointer ourselves — the address is memory the Windows memory
+	// manager owns, not Go's GC heap, so there's nothing for Go's own
+	// pointer safety rules to track anyway; this just keeps `go vet` from
+	// flagging a legitimate syscall pattern as a suspicious uintptr→Pointer
+	// conversion.
+	pRtlMoveMemory = kernel32.NewProc("RtlMoveMemory")
+
+	// open_url (задача "desktop ux round 2" п.7): open an address with the
+	// system's default browser instead of typing into an address bar.
+	pShellExecuteW = shell32.NewProc("ShellExecuteW")
 
 	pSelectObject     = gdi32.NewProc("SelectObject")
 	pDeleteObject     = gdi32.NewProc("DeleteObject")
 	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
-	pSetTextColor           = gdi32.NewProc("SetTextColor")
-	pSetBkMode              = gdi32.NewProc("SetBkMode")
-	pCreateFontW            = gdi32.NewProc("CreateFontW")
-	pEllipse                = gdi32.NewProc("Ellipse")
-	pCreatePen              = gdi32.NewProc("CreatePen")
-	pGetStockObject         = gdi32.NewProc("GetStockObject")
-	pSetBkColor             = gdi32.NewProc("SetBkColor")
-	pRoundRect              = gdi32.NewProc("RoundRect")
+	pSetTextColor     = gdi32.NewProc("SetTextColor")
+	pSetBkMode        = gdi32.NewProc("SetBkMode")
+	pCreateFontW      = gdi32.NewProc("CreateFontW")
+	pEllipse          = gdi32.NewProc("Ellipse")
+	pCreatePen        = gdi32.NewProc("CreatePen")
+	pGetStockObject   = gdi32.NewProc("GetStockObject")
+	pSetBkColor       = gdi32.NewProc("SetBkColor")
+	pRoundRect        = gdi32.NewProc("RoundRect")
 
 	pGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 
@@ -151,6 +178,15 @@ const (
 	nifIcon        = 0x2
 	nifTip         = 0x4
 	emSetSel       = 0x00B1
+
+	// paste/open_url (задача "desktop ux round 2" п.4/7).
+	cfUnicodeText    = 13
+	gmemMoveable     = 0x0002
+	inputKeyboard    = 1
+	keyeventfKeyUp   = 0x0002
+	vkControl        = 0x11
+	vkV              = 0x56
+	swShowNormalIcon = 1
 )
 
 // NOTIFYICONDATAW (Windows Vista+ layout).

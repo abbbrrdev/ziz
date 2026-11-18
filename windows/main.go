@@ -48,6 +48,13 @@ type Job struct {
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
 	Stdin   string   `json:"stdin,omitempty"`
+
+	// paste (задача "desktop ux round 2" п.4): a long ready text to insert
+	// via the clipboard (Ctrl+V) instead of typing it character by character.
+	Paste string `json:"paste,omitempty"`
+	// url (п.7): open this address with the system's default browser
+	// instead of typing it into an address bar.
+	URL string `json:"url,omitempty"`
 }
 
 type Result struct {
@@ -287,7 +294,7 @@ func summon() {
 		return
 	}
 	if busy.Load() {
-		stopTask()
+		stopTask("хоткей")
 		return
 	}
 	if barOpen() == barInput {
@@ -305,7 +312,7 @@ func summon() {
 func helpPress() {
 	switch {
 	case busy.Load():
-		stopTask()
+		stopTask("кнопка")
 	case rec.recording():
 		finishVoice()
 	default:
@@ -377,9 +384,11 @@ func cancel() {
 	hideBar()
 }
 
-func stopTask() {
+// source (задача "desktop ux round 2" п.5) travels to the server as
+// reason=stopped:<source> on "desktop: task done".
+func stopTask(source string) {
 	showWorking("Останавливаю…")
-	_ = cl.call("/desktop/stop", nil, nil)
+	_ = cl.call("/desktop/stop", map[string]string{"source": source}, nil)
 }
 
 func fail(text string) {
@@ -393,7 +402,7 @@ func menu(id int) {
 		summon()
 	case menuStop:
 		if busy.Load() {
-			stopTask()
+			stopTask("меню")
 		}
 	case menuLink:
 		var out struct{ Code string }
@@ -449,6 +458,22 @@ func handle(j Job) {
 		// envelope back exactly as printed — this client never parses it.
 		envelope, err := runAgentDesktop(j.Command, j.Args, j.Stdin)
 		res := Result{ID: j.ID, OK: err == nil, Envelope: envelope}
+		if err != nil {
+			res.Error = err.Error()
+		}
+		_ = cl.call("/desktop/result", res, nil)
+	case "paste":
+		// задача "desktop ux round 2" п.4
+		err := runPaste(j.Paste)
+		res := Result{ID: j.ID, OK: err == nil}
+		if err != nil {
+			res.Error = err.Error()
+		}
+		_ = cl.call("/desktop/result", res, nil)
+	case "open_url":
+		// задача "desktop ux round 2" п.7
+		err := openURL(j.URL)
+		res := Result{ID: j.ID, OK: err == nil}
 		if err != nil {
 			res.Error = err.Error()
 		}

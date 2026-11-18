@@ -187,7 +187,7 @@ func (c computers) Start(ctx context.Context, handle, name, instruction, taskID 
 
 func (c computers) Stop(handle, name string) bool {
 	d, err := c.pick(context.Background(), handle, name)
-	return err == nil && c.hub.Stop(d)
+	return err == nil && c.hub.Stop(d, "chat")
 }
 
 // deviceCmd is `ziz device add|list|remove|helper`: manage the computers Ziz may operate.

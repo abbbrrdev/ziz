@@ -260,12 +260,54 @@ func TestStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
-	if !hub.Stop(d) {
+	if !hub.Stop(d, "test") {
 		t.Fatal("stop")
 	}
 	<-block
 	if r := <-got; r != "Остановил по команде." {
 		t.Fatalf("result = %q", r)
+	}
+}
+
+// TestHistoryRemembersRecentTurnsAndTrims covers the mechanism behind
+// задача "desktop ux round 2" п.2: a clarifying answer like «Город Астана»
+// must be able to reconnect to the original request via a short per-device
+// history, capped at historyMaxEntries lines and historyMaxAge old.
+func TestHistoryRemembersRecentTurnsAndTrims(t *testing.T) {
+	reg, _ := OpenRegistry(t.TempDir())
+	hub := NewHub(reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d, _, _ := reg.Add("PC", nil)
+
+	if got := hub.recentContext(d.ID); got != "" {
+		t.Fatalf("empty history must render empty, got %q", got)
+	}
+
+	hub.remember(d.ID, "Человек: напиши отчёт о погоде")
+	hub.remember(d.ID, "Ziz: какой город?")
+	hub.remember(d.ID, "Человек: Астана")
+	got := hub.recentContext(d.ID)
+	if !strings.Contains(got, "напиши отчёт о погоде") || !strings.Contains(got, "какой город?") || !strings.Contains(got, "Астана") {
+		t.Fatalf("recent context missing a turn: %q", got)
+	}
+
+	// more than historyMaxEntries lines: only the newest survive.
+	for i := 0; i < historyMaxEntries+4; i++ {
+		hub.remember(d.ID, "строка "+strings.Repeat("x", i))
+	}
+	hub.mu.Lock()
+	n := len(hub.conn(d.ID).history)
+	hub.mu.Unlock()
+	if n != historyMaxEntries {
+		t.Fatalf("history len = %d, want capped at %d", n, historyMaxEntries)
+	}
+
+	// an entry older than historyMaxAge must not survive a trim.
+	hub.mu.Lock()
+	c := hub.conn(d.ID)
+	c.history = []historyEntry{{text: "старое", at: time.Now().Add(-historyMaxAge - time.Minute)}}
+	hub.mu.Unlock()
+	if got := hub.recentContext(d.ID); strings.Contains(got, "старое") {
+		t.Fatalf("stale history line survived a trim: %q", got)
 	}
 }
 

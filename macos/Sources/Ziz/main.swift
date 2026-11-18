@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         island.model.onSubmit = { [weak self] text in self?.submit(text: text) }
         island.model.onTyping = { [weak self] in self?.typingStarted() }
-        island.model.onCancel = { [weak self] in self?.cancel() }
+        island.model.onCancel = { [weak self] in self?.cancel(source: "остров") }
         listener.onLevel = { [weak self] l in self?.island.model.level = CGFloat(l) }
         listener.onPartial = { [weak self] t in self?.heard(t) }
         listener.onFinished = { [weak self] text, wav in self?.voiceFinished(text, wav) }
@@ -65,15 +65,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.summon()
         }
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            if e.keyCode == UInt16(kVK_Escape) { Task { @MainActor in self?.cancel() } }
+            if e.keyCode == UInt16(kVK_Escape) { Task { @MainActor in self?.cancel(source: "esc") } }
         }
         localEsc = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            if e.keyCode == UInt16(kVK_Escape) { self?.cancel(); return nil }
+            if e.keyCode == UInt16(kVK_Escape) { self?.cancel(source: "esc"); return nil }
             return e
         }
-        // click outside the island while it's open — стоп/свернуть (задача 45)
+        // A click outside the island — only dismiss an idle island/pill;
+        // it must NEVER stop a running task (задача "desktop ux round 2"
+        // п.5б) — switching tabs or apps is exactly a click like this, and
+        // a live test showed it wrongly stopped an in-progress task.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.cancel() }
+            Task { @MainActor in self?.dismissIfIdle() }
         }
         if client != nil { Task { await connect() } }
     }
@@ -198,14 +201,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch e {
         case .pressed:
             guard ready else { island.answer("Ziz ещё не подключился к серверу"); return }
-            if busy { island.working(island.model.status); return }
             guard voiceAvailable else {
-                island.answer("Голос недоступен в этой сборке — нажмите ⌥Space и напишите")
+                // While busy, a quick "say стоп" just isn't possible without
+                // speech — don't replace the status line with this message.
+                if !busy { island.answer("Голос недоступен в этой сборке — нажмите ⌥Space и напишите") }
                 return
             }
             holding = true
             overlay.hide()
-            if island.model.mode == .input { island.hide() }
+            if !busy, island.model.mode == .input { island.hide() }
             if listener.isRunning { listener.stop(send: false) }
             island.showPill()
             Task {
@@ -218,11 +222,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 guard ok else {
                     island.hidePill()
-                    island.answer("Нет доступа к микрофону", hint: "Системные настройки → Конфиденциальность → Микрофон → Ziz")
+                    if !busy {
+                        island.answer("Нет доступа к микрофону", hint: "Системные настройки → Конфиденциальность → Микрофон → Ziz")
+                    }
                     return
                 }
                 voiceMode = .ptt
-                await rememberScreen()
+                // Busy: this is only listening for a stop word (задача
+                // "desktop ux round 2" п.5б) — the running task's own
+                // screen/app context doesn't change for that.
+                if !busy { await rememberScreen() }
             }
         case .released:
             holding = false
@@ -259,11 +268,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard island.model.mode == .input, island.model.text.isEmpty else { return }
         }
         guard !text.isEmpty || wav != nil else {
-            if mode == .ptt {
+            if busy {
+                island.working(island.model.status) // back to the running task's own status
+            } else if mode == .ptt {
                 island.hidePill()
                 island.answer("Не расслышал — подержите ⌃⌥ и скажите ещё раз", seconds: 4)
             } else {
                 island.model.hint = "Не расслышал — скажите ещё раз (⌥Space) или напишите"
+            }
+            return
+        }
+        if busy {
+            // While a task is running, voice can only say «стоп/хватит/
+            // отмена» (задача "desktop ux round 2" п.5б) — anything else
+            // is ignored, never queued as a second instruction.
+            Task {
+                var words = text
+                if words.isEmpty, let wav { words = (try? await client.transcribe(wav)) ?? "" }
+                if isStopPhrase(words) {
+                    cancel(source: "голос")
+                } else {
+                    island.working(island.model.status)
+                }
             }
             return
         }
@@ -312,7 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if island.model.mode == .input {
-            cancel()
+            cancel(source: "хоткей")
             return
         }
         overlay.hide()
@@ -345,7 +371,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await ask(t, fromPill: false) }
     }
 
-    private func cancel() {
+    /// Explicit stop (задача "desktop ux round 2" п.5): the island's own
+    /// Стоп button, Esc, a recognized «стоп/хватит/отмена», the menu item,
+    /// or holding the hotkey again. source is logged here and sent to the
+    /// server as reason=stopped:<source> on "desktop: task done".
+    private func cancel(source: String) {
         guard island.isOpen || busy || listener.isRunning else { return }
         if island.model.mode == .confirm { island.model.onConfirm?(false); return }
         if listener.isRunning { listener.stop(send: false) }
@@ -353,11 +383,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island.hidePill()
         overlay.hide()
         if busy {
+            Log.agent.info("стоп: \(source, privacy: .public)")
             island.working("Останавливаю…")
-            Task { await client.stop() }
+            Task { await client.stop(source: source) }
             return
         }
         island.hide()
+    }
+
+    /// A click outside the island, switching apps or tabs, etc. — never
+    /// stops a running task (задача "desktop ux round 2" п.5б): only
+    /// closes an island/pill that wasn't doing anything yet. While a task
+    /// is busy, the island keeps showing its status untouched.
+    private func dismissIfIdle() {
+        guard !busy else { return }
+        guard island.isOpen || listener.isRunning else { return }
+        if island.model.mode == .confirm { return } // let them tap a button instead
+        if listener.isRunning { listener.stop(send: false) }
+        voiceMode = .none
+        island.hidePill()
+        island.hide()
+    }
+
+    /// «стоп», «хватит», «отмена» — the only words that cancel a running
+    /// task by voice (задача "desktop ux round 2" п.5б); anything else said
+    /// while busy is just ignored, not queued as a second instruction.
+    private func isStopPhrase(_ text: String) -> Bool {
+        let t = text.lowercased()
+        return ["стоп", "хватит", "отмена", "отмени"].contains { t.contains($0) }
     }
 
     // MARK: jobs from the server
@@ -406,6 +459,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             busy = true
             island.working("Пушу ветку…")
             await runCodeAgentJob(job) { try await CodeAgentRunner.push(job: $0) }
+        case "paste":
+            // задача "desktop ux round 2" п.4: a desk task's own clipboard
+            // paste — distinct from the "answer" job's job.paste (write_text).
+            Log.agent.info("вставляю текст, \(redactedLength(job.paste), privacy: .public)")
+            let result = await ClipboardPaste.run(job: job)
+            if result.ok { Log.agent.info("✓ вставлено") } else { Log.agent.info("✗ \(result.error ?? "", privacy: .public)") }
+            try? await client.send(result)
+        case "open_url":
+            // задача "desktop ux round 2" п.7
+            Log.agent.info("открываю адрес: \(job.url ?? "", privacy: .public)")
+            let result = URLOpener.run(job: job)
+            if result.ok { Log.agent.info("✓ открыто") } else { Log.agent.info("✗ \(result.error ?? "", privacy: .public)") }
+            try? await client.send(result)
         case "desk":
             // задача 44: run one agent-desktop command and send its JSON
             // envelope back exactly as printed — this client never parses it.
@@ -493,7 +559,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setState(_ text: String) { stateItem?.title = text }
 
     @objc private func summonAction() { summon() }
-    @objc private func stopAction() { cancel() }
+    @objc private func stopAction() { cancel(source: "меню") }
 
     @objc private func linkAction() {
         guard client != nil, !client.token.isEmpty else { return }

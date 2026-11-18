@@ -29,7 +29,7 @@ import (
 // Job is what a computer should do next.
 type Job struct {
 	ID                string   `json:"id"`
-	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push | desk
+	Kind              string   `json:"kind"` // step | screenshot | confirm | say | answer | linked | done | exec | push | desk | paste | open_url
 	Actions           []Action `json:"actions,omitempty"`
 	Text              string   `json:"text,omitempty"`               // status line / question / phrase to speak / final answer
 	Point             *Target  `json:"point,omitempty"`              // answer: fly the pointer here (screenshot pixels of the ask)
@@ -58,6 +58,13 @@ type Job struct {
 	// the client never acts on it. Older clients that don't know this field
 	// simply ignore it (additive JSON field).
 	Thought string `json:"thought,omitempty"`
+
+	// open_url: open this address in the system's default browser
+	// (NSWorkspace.shared.open on Mac, ShellExecute on Windows) rather than
+	// typing it into a browser's address bar — set-value there doesn't focus
+	// the field and typing needs Enter afterward, both unreliable through
+	// agent-desktop (живой тест, "desktop ux round 2" п.7).
+	URL string `json:"url,omitempty"`
 }
 
 // Action mirrors the Responses API computer actions.
@@ -176,6 +183,16 @@ type conn struct {
 	agentDesktop string // version reported by the client's last poll, "" = legacy client
 	cancel       context.CancelFunc
 	seq          int
+	// history (задача "desktop ux round 2" п.2): the last few lines of
+	// conversation at this computer — a clarifying answer like «Город
+	// Астана» arrives as its own independent /desktop/ask or /desktop/task
+	// request with no memory of what was asked; this lets the classifier
+	// and the planner reconnect it to the original request.
+	history []historyEntry
+	// stopSource (п.5) — who asked to stop the task currently running, set
+	// by Stop() right before it cancels the task's context; read back by
+	// Start's goroutine once Run returns, for the "desktop: task done" log.
+	stopSource string
 }
 
 func NewHub(reg *Registry, run Runner, log *slog.Logger) *Hub {
@@ -234,23 +251,38 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 			cancel()
 			h.mu.Lock()
 			h.conn(t.Device.ID).cancel = nil
+			h.conn(t.Device.ID).stopSource = ""
 			h.mu.Unlock()
 		}()
 		h.Log.Info("desktop: task", "device", t.Device.Name, "from", t.Helper, "instruction", t.Instruction)
+		h.remember(t.Device.ID, "Человек (через "+cmpStr(t.Helper, "компьютер")+"): "+t.Instruction)
 		dev := deviceRef{h, t.Device.ID}
 		if t.Helper == "" {
 			h.Show(t.Device.ID, "say", "Сейчас посмотрю и помогу. Пока ничего не нажимайте.")
 		} else {
 			h.Show(t.Device.ID, "say", "Здравствуйте! Меня попросили помочь с компьютером. Сейчас всё сделаю, пока ничего не нажимайте.")
 		}
-		result, err := h.Run.Run(ctx, t.Instruction, dev, info)
+		steps := new(int)
+		result, err := h.Run.Run(WithStepCounter(ctx, steps), t.Instruction, dev, info)
+		// reason (задача "desktop ux round 2" п.6) — one of done/stopped:
+		// <источник>/error/max_steps, so a stuck or wrongly-cancelled task
+		// can be told apart from a journal line alone.
+		reason := "done"
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
 			result = "Остановил по команде."
+			h.mu.Lock()
+			source := h.conn(t.Device.ID).stopSource
+			h.mu.Unlock()
+			reason = "stopped:" + cmpStr(source, "unknown")
 		case err != nil:
 			result = "Не получилось: " + err.Error()
+			reason = "error"
+		case strings.Contains(result, "слишком много шагов"):
+			reason = "max_steps"
 		}
-		h.Log.Info("desktop: task done", "device", t.Device.Name, "result", result)
+		h.remember(t.Device.ID, "Ziz: "+result)
+		h.Log.Info("desktop: task done", "device", t.Device.Name, "steps", *steps, "reason", reason, "result", result)
 		h.Show(t.Device.ID, "done", result)
 		if h.OnDone != nil {
 			h.OnDone(t, result)
@@ -266,6 +298,7 @@ func (h *Hub) request(ctx context.Context, d Device, text string) error {
 		return h.Start(ctx, Task{Device: d, Instruction: text})
 	}
 	h.Log.Info("desktop: request to Ziz", "device", d.Name, "owner", d.Owner, "text", text)
+	h.remember(d.ID, "Человек: "+text)
 	go func() {
 		ctx, cancel := context.WithTimeout(WithDevice(context.WithoutCancel(ctx), d), 3*time.Minute)
 		defer cancel()
@@ -274,6 +307,7 @@ func (h *Hub) request(ctx context.Context, d Device, text string) error {
 			reply = "Не получилось: " + err.Error()
 		}
 		if strings.TrimSpace(reply) != "" {
+			h.remember(d.ID, "Ziz: "+reply)
 			h.Show(d.ID, "answer", reply)
 		}
 	}()
@@ -323,14 +357,19 @@ func (h *Hub) Link(code, handle string, asOwner bool) (Device, error) {
 	return d, nil
 }
 
-// Stop cancels the running task on a computer.
-func (h *Hub) Stop(d Device) bool {
+// Stop cancels the running task on a computer. source (задача "desktop ux
+// round 2" п.5) is who asked — the island's Стоп button, Esc, a voice
+// «стоп», the hotkey held again — and travels into the "desktop: task done"
+// log as reason=stopped:<source>, so a wrongly-cancelled task (e.g. a stray
+// click) is visible as such rather than looking identical to a real stop.
+func (h *Hub) Stop(d Device, source string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.conn(d.ID)
 	if c.cancel == nil {
 		return false
 	}
+	c.stopSource = cmpStr(source, "unknown")
 	c.cancel()
 	return true
 }
@@ -557,7 +596,11 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"unlinked": true})
 	}))
 	mux.HandleFunc("POST /desktop/stop", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
-		writeJSON(w, http.StatusOK, map[string]bool{"stopped": h.Stop(d)})
+		// Source (задача "desktop ux round 2" п.5): optional — an older
+		// client posts an empty body and Stop() falls back to "unknown".
+		var in struct{ Source string }
+		_ = json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in)
+		writeJSON(w, http.StatusOK, map[string]bool{"stopped": h.Stop(d, in.Source)})
 	}))
 	return mux
 }

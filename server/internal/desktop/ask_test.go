@@ -47,6 +47,15 @@ func fakeVision(t *testing.T, sawTools *[]string, mu *sync.Mutex) *httptest.Serv
 		if len(b.Input[0].Content) < 2 || !strings.HasPrefix(b.Input[0].Content[1].ImageURL, "data:image/jpeg;base64,") {
 			t.Errorf("screenshot missing: %+v", b.Input[0].Content)
 		}
+		// A real model reads the whole prompt, but this stub only keys off
+		// the current request — recentContext (задача "desktop ux round 2"
+		// п.2) prepends older turns, which can carry the same keywords this
+		// stub matches on (e.g. a remembered "где…"), so only look at the
+		// text after the last "Просьба: " marker, same as the real model
+		// would treat it as the thing to act on right now.
+		if i := strings.LastIndex(text, "Просьба: "); i >= 0 {
+			text = text[i+len("Просьба: "):]
+		}
 		call := func(name, args string) {
 			w.Write([]byte(`{"id":"r","output":[{"type":"function_call","call_id":"f","name":"` + name + `","arguments":` + strconvQuote(args) + `}]}`))
 		}
@@ -57,6 +66,13 @@ func fakeVision(t *testing.T, sawTools *[]string, mu *sync.Mutex) *httptest.Serv
 			call("write_text", `{"text":"Здравствуйте! Спасибо, приду в пятницу.","note":"Вставил ответ"}`)
 		case strings.Contains(text, "кино"):
 			call("ask_ziz", `{"request":"что идёт в кино сегодня"}`)
+		case containsAny(strings.ToLower(text), "открой", "запусти", "создай", "перейди", "нажми"):
+			// Явные глаголы действия над компьютером — всегда do_on_computer
+			// (задача "desktop ux round 2" п.1), даже когда распознавание
+			// речи перепутало название приложения («Google Dogs» вместо
+			// «Google Docs») или просьба заодно про текст («…и напиши отчёт»).
+			instr, _ := json.Marshal(map[string]string{"instruction": text})
+			call("do_on_computer", string(instr))
 		default:
 			w.Write([]byte(`{"id":"r","output":[{"type":"message","content":[{"type":"output_text","text":"Это настройки звука."}]}]}`))
 		}
@@ -64,6 +80,84 @@ func fakeVision(t *testing.T, sawTools *[]string, mu *sync.Mutex) *httptest.Serv
 }
 
 func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestAskDoOnComputerForActionVerbs covers the live-test bug (задача
+// "desktop ux round 2" п.1): an explicit action verb over the computer
+// («открой», «запусти», «создай», «перейди», «нажми») must dispatch
+// do_on_computer, including when speech recognition garbles an app name
+// («Google Dogs» for «Google Docs») or the request also mentions writing
+// text — that still needs do_on_computer first (open/create), not write_text.
+func TestAskDoOnComputerForActionVerbs(t *testing.T) {
+	var tools []string
+	var mu sync.Mutex
+	oai := fakeVision(t, &tools, &mu)
+	defer oai.Close()
+
+	reg, _ := OpenRegistry(t.TempDir())
+	var ran []string
+	var rmu sync.Mutex
+	run := runnerFunc(func(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
+		rmu.Lock()
+		ran = append(ran, instruction)
+		rmu.Unlock()
+		return "Готово.", nil
+	})
+	hub := NewHub(reg, run, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hub.PollWait = 300 * time.Millisecond
+	hub.Ask = NewAsker("sk", "vision-test", "computer-test")
+	hub.Ask.BaseURL = oai.URL
+	done := make(chan struct{}, 10)
+	hub.OnDone = func(Task, string) { done <- struct{}{} }
+	srv := httptest.NewServer(hub.Handler())
+	defer srv.Close()
+	d, token, _ := reg.Register("MacBook", "mac")
+
+	var seen []Job
+	var smu sync.Mutex
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go fakeComputer(ctx, srv.URL, token, "mac", &seen, &smu)
+	waitOnline(t, hub, d)
+
+	phrases := []string{
+		"Открой Google Docs в браузере, создай документ и напиши туда отчёт о продажах",
+		"Открой Google Dogs и создай новый документ", // ASR: «Docs» услышалось как «Dogs»
+		"Запусти Заметки и создай заметку Купить хлеб",
+		"Перейди на 2gis.kz и найди аптеку рядом",
+		"Нажми кнопку отправить в письме",
+	}
+	for _, text := range phrases {
+		r := postJSON(t, srv.URL+"/desktop/ask", token, AskRequest{Text: text, Screenshot: "/9j/AAAA", App: "Safari", Width: 1280, Height: 800})
+		if r["started"] != true {
+			t.Fatalf("ask %q: %v", text, r)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("do_on_computer task for %q did not finish", text)
+		}
+	}
+
+	rmu.Lock()
+	defer rmu.Unlock()
+	if len(ran) != len(phrases) {
+		t.Fatalf("do_on_computer dispatched %d/%d action-verb requests: %+v", len(ran), len(phrases), ran)
+	}
+	for i, text := range phrases {
+		if !strings.Contains(ran[i], text) {
+			t.Fatalf("instruction %d = %q, want it to contain %q", i, ran[i], text)
+		}
+	}
+}
 
 func TestAskPointWriteZiz(t *testing.T) {
 	var tools []string
