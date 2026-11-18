@@ -139,6 +139,14 @@ type Info struct {
 	// neither is known (a standalone, unlinked device) — ContentPreparer
 	// implementations should treat that as "can't prepare content".
 	Owner string
+	// RawText (задача 46 доводка round 2 п.3) is the person's own original
+	// wording — before any history-gluing or GUI-instruction rewriting.
+	// TemplateDocRunner classifies on this, never on Instruction, because
+	// Instruction may already carry stale history or a rewritten plan that
+	// no longer resembles what the person actually asked for. Falls back
+	// to Instruction in Start when a caller has nothing better (it's
+	// already about as "raw" as it gets for those paths).
+	RawText string
 }
 
 // Task says where a task came from: Helper is the chat handle that asked
@@ -146,8 +154,13 @@ type Info struct {
 type Task struct {
 	Device      Device
 	Instruction string
-	Helper      string
-	TaskID      string
+	// RawText is the person's own original wording, set only by callers
+	// that actually have it (ask.go's do_on_computer branch, the plain
+	// /desktop/task text path) — never written to device history by Start
+	// itself (see Start) and threaded into Info.RawText for classification.
+	RawText string
+	Helper  string
+	TaskID  string
 }
 
 type deviceKey struct{}
@@ -265,7 +278,16 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 	}
 	ctx = usage.With(ctx, owner, usage.FeatureComputer)
 	c.cancel = cancel
-	info := Info{Name: t.Device.Name, OS: c.os, AgentDesktop: c.agentDesktop != "", Owner: owner}
+	// RawText (задача 46 доводка round 2 п.3) falls back to Instruction for
+	// callers that don't have anything more raw — the chat-triggered
+	// computer_task tool, say, whose "instruction" is already a model's
+	// own phrasing, same as Instruction always was before this field
+	// existed; it's never worse than what classify() used previously.
+	rawText := t.RawText
+	if rawText == "" {
+		rawText = t.Instruction
+	}
+	info := Info{Name: t.Device.Name, OS: c.os, AgentDesktop: c.agentDesktop != "", Owner: owner, RawText: rawText}
 	h.mu.Unlock()
 
 	go func() {
@@ -277,7 +299,15 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 			h.mu.Unlock()
 		}()
 		h.Log.Info("desktop: task", "device", t.Device.Name, "from", t.Helper, "instruction", t.Instruction)
-		h.remember(t.Device.ID, "Человек (через "+cmpStr(t.Helper, "компьютер")+"): "+t.Instruction)
+		// Start never remembers a "Человек" line itself (задача 46 доводка
+		// round 2 п.2) — t.Instruction may already be a rewritten plan (a
+		// GUI instruction, history glued onto it) rather than the person's
+		// own words, and history must hold only the latter. Callers that
+		// have the person's actual words remember them before calling
+		// Start (ask.go's do_on_computer branch, the plain-text /desktop/
+		// task path); callers that only ever have a model-written
+		// instruction (the chat-triggered computer_task tool) simply don't
+		// add anything here, rather than mislabel a plan as a reply.
 		dev := deviceRef{h, t.Device.ID}
 		if t.Helper == "" {
 			h.Show(t.Device.ID, "say", "Сейчас посмотрю и помогу. Пока ничего не нажимайте.")
@@ -295,6 +325,10 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 			result = "Остановил по команде."
 			h.mu.Lock()
 			source := h.conn(t.Device.ID).stopSource
+			// задача 46 доводка round 2 п.2: an explicit stop clears this
+			// device's short history — the next ask starts clean rather
+			// than risk folding a cancelled task back into a new one.
+			h.conn(t.Device.ID).history = nil
 			h.mu.Unlock()
 			reason = "stopped:" + cmpStr(source, "unknown")
 		case err != nil:
@@ -317,7 +351,8 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 // computer gets the whole Ziz, a standalone one — computer control only.
 func (h *Hub) request(ctx context.Context, d Device, text string) error {
 	if !d.Linked() || h.Assistant == nil {
-		return h.Start(ctx, Task{Device: d, Instruction: text})
+		h.remember(d.ID, "Человек: "+text)
+		return h.Start(ctx, Task{Device: d, Instruction: text, RawText: text})
 	}
 	h.Log.Info("desktop: request to Ziz", "device", d.Name, "owner", d.Owner, "text", text)
 	h.remember(d.ID, "Человек: "+text)

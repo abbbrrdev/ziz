@@ -27,6 +27,17 @@ final class FileAccessTests: XCTestCase {
         XCTAssertEqual(FileAccess.normalize("Служебка_пример.DOCX"), "служебка пример")
     }
 
+    func testNormalizeFoldsYo() {
+        XCTAssertEqual(FileAccess.normalize("Счёт на оплату.pdf"), "счет на оплату")
+    }
+
+    // задача 46 доводка round 2 п.4: speech recognition garbles file names
+    // — a hyphen for a space, and ё dropped.
+    func testTierHandlesSpeechRecognitionGarbling() {
+        XCTAssertEqual(FileAccess.tier(query: "служебка-пример", candidateNormalized: FileAccess.normalize("Служебка пример.docx")), 3)
+        XCTAssertEqual(FileAccess.tier(query: "счет на оплату", candidateNormalized: FileAccess.normalize("Счёт на оплату.pdf")), 3)
+    }
+
     // задача 46 доводка п.6: write_file must never overwrite an existing
     // file — it should fall back to "name (2).ext", then "(3)", etc.
     func testUniqueDestinationAppendsCounterInsteadOfOverwriting() throws {

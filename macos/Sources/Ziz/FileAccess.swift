@@ -14,14 +14,17 @@ enum FileAccess {
 
     struct Candidate { let url: URL; let size: Int64; let tier: Int }
 
-    /// Lowercases, drops the extension, and folds punctuation to spaces —
-    /// so "Служебка_пример.docx" and "служебка пример" compare equal.
+    /// Lowercases, drops the extension, folds punctuation to spaces, and
+    /// folds ё→е — so "Служебка_пример.docx" and "служебка пример" compare
+    /// equal, and so does speech recognition dropping ё («Счет на оплату»
+    /// for «Счёт на оплату», задача 46 доводка round 2 п.4).
     static func normalize(_ name: String) -> String {
         var s = name
         if let dot = s.lastIndex(of: "."), dot != s.startIndex {
             s = String(s[s.startIndex..<dot])
         }
         s = s.lowercased()
+        s = s.replacingOccurrences(of: "ё", with: "е")
         for ch in ["-", "_", ",", "."] {
             s = s.replacingOccurrences(of: ch, with: " ")
         }

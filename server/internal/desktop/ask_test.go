@@ -159,6 +159,74 @@ func TestAskDoOnComputerForActionVerbs(t *testing.T) {
 	}
 }
 
+// TestAskThreeInARowDoNotSnowballHistory is задача 46 доводка round 2 п.2:
+// three full, self-contained do_on_computer requests in a row must never
+// pile stale history (or a nested «Недавний разговор» block) onto each
+// other's instruction — each is new and carries its own full meaning.
+func TestAskThreeInARowDoNotSnowballHistory(t *testing.T) {
+	var tools []string
+	var mu sync.Mutex
+	oai := fakeVision(t, &tools, &mu)
+	defer oai.Close()
+
+	reg, _ := OpenRegistry(t.TempDir())
+	var ran []string
+	var rmu sync.Mutex
+	run := runnerFunc(func(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
+		rmu.Lock()
+		ran = append(ran, instruction)
+		rmu.Unlock()
+		return "Готово.", nil
+	})
+	hub := NewHub(reg, run, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hub.PollWait = 300 * time.Millisecond
+	hub.Ask = NewAsker("sk", "vision-test", "computer-test")
+	hub.Ask.BaseURL = oai.URL
+	done := make(chan struct{}, 10)
+	hub.OnDone = func(Task, string) { done <- struct{}{} }
+	srv := httptest.NewServer(hub.Handler())
+	defer srv.Close()
+	d, token, _ := reg.Register("MacBook", "mac")
+
+	var seen []Job
+	var smu sync.Mutex
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go fakeComputer(ctx, srv.URL, token, "mac", &seen, &smu)
+	waitOnline(t, hub, d)
+
+	phrases := []string{
+		"Открой Google Docs в браузере и создай новый документ для отчёта",
+		"Запусти Заметки и создай новую заметку про покупки на завтра",
+		"Перейди на сайт 2gis.kz и найди ближайшую аптеку рядом со мной",
+	}
+	for _, text := range phrases {
+		r := postJSON(t, srv.URL+"/desktop/ask", token, AskRequest{Text: text, Screenshot: "/9j/AAAA", App: "Safari", Width: 1280, Height: 800})
+		if r["started"] != true {
+			t.Fatalf("ask %q: %v", text, r)
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("task for %q did not finish", text)
+		}
+	}
+
+	rmu.Lock()
+	defer rmu.Unlock()
+	if len(ran) != len(phrases) {
+		t.Fatalf("ran %d tasks, want %d: %+v", len(ran), len(phrases), ran)
+	}
+	for i, instr := range ran {
+		if strings.Contains(instr, "Недавний разговор") {
+			t.Fatalf("instruction %d carries history despite a full self-contained request: %q", i, instr)
+		}
+		if n := strings.Count(instr, phrases[i]); n != 1 {
+			t.Fatalf("instruction %d = %q, want phrase %d exactly once, got %d", i, instr, i, n)
+		}
+	}
+}
+
 func TestAskPointWriteZiz(t *testing.T) {
 	var tools []string
 	var mu sync.Mutex
@@ -235,6 +303,50 @@ func TestAskPointWriteZiz(t *testing.T) {
 		t.Fatalf("linked tools = %s", tools[len(tools)-1])
 	}
 	mu.Unlock()
+}
+
+// TestBuildDoInstructionRefusesToDelegateToAnotherAI is задача 46 доводка
+// round 2 п.1's live-test bug: the active app (Claude) is screen context,
+// never the task's delegate — a classifier that typed the whole request
+// into Claude's own reply box and sent it must be overridden back to the
+// person's own words, which the rest of the pipeline (TemplateDocRunner,
+// agent-desktop) can act on directly.
+func TestBuildDoInstructionRefusesToDelegateToAnotherAI(t *testing.T) {
+	text := `Мне писали счет на оплату. Нужно сделать служебную записку. На рабочем столе есть файл служебка-пример. Сделай по нему новую служебку по файлу «Счет на оплату» в Google Docs.`
+	do := `В текущем окне Claude вставь в поле «Ответить» и отправь этот запрос: «` + text + `»`
+	got := buildDoInstruction("Claude", text, do, "")
+	if strings.Contains(got, "Claude") {
+		t.Fatalf("instruction still delegates to Claude: %q", got)
+	}
+	if got != text {
+		t.Fatalf("got = %q, want the person's own original words", got)
+	}
+}
+
+// TestBuildDoInstructionAllowsExplicitlyRequestedDelegation: if the person
+// themselves asked to use that assistant by name, it's not delegation —
+// it's the task.
+func TestBuildDoInstructionAllowsExplicitlyRequestedDelegation(t *testing.T) {
+	text := "спроси у Claude, как лучше оформить резюме"
+	do := "В текущем окне Claude вставь и отправь: как лучше оформить резюме"
+	if got := buildDoInstruction("Claude", text, do, ""); got != do {
+		t.Fatalf("got = %q, want the instruction unchanged — the person asked for Claude themselves", got)
+	}
+}
+
+// TestBuildDoInstructionOnlyCarriesHistoryForShortFollowUps is задача 46
+// доводка round 2 п.2: a fresh, self-contained request must not be glued
+// to stale history — only a short, likely clarifying follow-up should be.
+func TestBuildDoInstructionOnlyCarriesHistoryForShortFollowUps(t *testing.T) {
+	hist := "Недавний разговор на этом компьютере (от старых к новым):\n- Человек: напиши отчёт о погоде\n"
+	full := "Открой Google Docs и напиши туда отчёт о продажах за ноябрь для директора"
+	if got := buildDoInstruction("", full, full, hist); got != full {
+		t.Fatalf("a full, self-contained request must not carry history: %q", got)
+	}
+	short := "Астана"
+	if got := buildDoInstruction("", short, short, hist); !strings.Contains(got, hist) || !strings.Contains(got, short) {
+		t.Fatalf("a short follow-up should carry history forward: %q", got)
+	}
 }
 
 func TestTranscribe(t *testing.T) {

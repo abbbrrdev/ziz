@@ -72,7 +72,7 @@ const askInstructions = `Ты — Ziz, помощник на компьютер�
 - просто ответить словами — на вопросы «что это», «что значит», «как лучше»; 1–3 короткие фразы, их прочитают вслух;
 - point_at — показать, где на экране нужная кнопка, поле или пункт меню: «где…», «как мне…», «куда нажать», «покажи». Объясни простыми словами, что там нажать. Сам не нажимай;
 - write_text — написать и вставить ОДНУ короткую фразу/абзац ровно туда, где уже стоит курсор, без открытия/создания чего-либо: «ответь на письмо», «напиши сообщение», «перепиши вежливо», «переведи». Пиши от лица человека, в его стиле, готовый текст без кавычек и пояснений;
-- do_on_computer — сделать самому мышью и клавиатурой, когда нужно что-то открыть, переключиться, создать, перейти, нажать или выполнить несколько шагов: «открой…», «запусти…», «создай…», «перейди…», «нажми…», «закрой…», «почини…», «заполни…», «напиши в <приложении/документе/письме>…», «сделай за меня». Любая просьба с явным глаголом действия над компьютером — это do_on_computer, даже если в конце она тоже про текст (например «открой Google Docs, создай документ и напиши туда отчёт» — это ОДНА задача do_on_computer, не write_text: нужно сначала открыть и создать, значит курсор ещё не на месте). Распознавание речи иногда путает названия приложений («Google Dogs» вместо «Google Docs», «вотсап» вместо «WhatsApp») — ориентируйся на смысл и глаголы действия, а не на точное звучание имени;%s
+- do_on_computer — сделать самому мышью и клавиатурой, когда нужно что-то открыть, переключиться, создать, перейти, нажать или выполнить несколько шагов: «открой…», «запусти…», «создай…», «перейди…», «нажми…», «закрой…», «почини…», «заполни…», «напиши в <приложении/документе/письме>…», «сделай за меня». Любая просьба с явным глаголом действия над компьютером — это do_on_computer, даже если в конце она тоже про текст (например «открой Google Docs, создай документ и напиши туда отчёт» — это ОДНА задача do_on_computer, не write_text: нужно сначала открыть и создать, значит курсор ещё не на месте). Распознавание речи иногда путает названия приложений («Google Dogs» вместо «Google Docs», «вотсап» вместо «WhatsApp») — ориентируйся на смысл и глаголы действия, а не на точное звучание имени. Приложение впереди (например Claude, ChatGPT) — это только то, что сейчас видно на экране, а не адресат задачи: НИКОГДА не формулируй instruction как «напиши/вставь запрос и отправь его в Claude/ChatGPT/другой чат-бот или ассистент» — сам факт, что такой чат-бот открыт, не значит, что туда нужно переслать просьбу. Делай задачу сам (текст, документ, расчёт — что угодно), а не проси другой ИИ сделать это за тебя. Исключение — человек САМ явно попросил написать/спросить/отправить что-то именно в этом чат-боте («спроси у ChatGPT…», «напиши в Клод…»);%s
 Если в просьбе не хватает данных (например, не названо что именно написать, или нужен город/дата) — задай один короткий уточняющий вопрос словами, а не выдумывай; не отвечай нейтральным текстом «вообще про погоду» вместо конкретного ответа.
 Если выше есть «Недавний разговор» — это переписка на этом же компьютере за последние минуты. Если новая просьба — явный ответ на твой собственный недавний вопрос (например, одно слово «Астана» после твоего «какой город?») — объедини её с той исходной просьбой и выбери то же действие для неё целиком; не переспрашивай то же самое второй раз и не обрабатывай короткий ответ как отдельную самостоятельную просьбу.
 Отвечай по-русски, если человек не говорит на другом языке.`
@@ -102,6 +102,56 @@ func askTools(linked bool) []item {
 			item{"request": str("просьба как есть")}, "request"))
 	}
 	return tools
+}
+
+// assistantAppNames are chat apps/websites that answer with their own
+// AI — a do_on_computer instruction must never direct the person's actual
+// request INTO one of these (type it into the chat box, send it) unless
+// the person's own words named that app themselves. The app in front is
+// screen context for the classifier, never the task's delegate (задача 46
+// доводка round 2 п.1) — a live test asked for a служебная записка with
+// Claude's chat open, and the classifier typed the whole request into
+// Claude's own reply box and sent it instead of doing the task itself.
+var assistantAppNames = []string{"claude", "chatgpt", "chat gpt", "gemini", "copilot", "perplexity", "deepseek", "grok"}
+
+func isAssistantAppName(app string) bool {
+	lower := strings.ToLower(app)
+	for _, a := range assistantAppNames {
+		if strings.Contains(lower, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// buildDoInstruction turns do_on_computer's own instruction into the
+// Task's instruction (задача 46 доводка round 2):
+//   - never delegate to another AI assistant the person didn't themselves
+//     name — if the instruction names the active app and that app is a
+//     known AI assistant, and the person's own words never named it
+//     either, use the person's own original words instead;
+//   - only carry recent history forward for a short, likely follow-up (an
+//     answer to Ziz's own clarifying question) — a fresh, self-contained
+//     request carries its own full meaning and must never be glued to
+//     stale history, which is what let old instructions snowball into new
+//     ones (п.2).
+func buildDoInstruction(app, originalText, do, hist string) string {
+	instr := do
+	if isAssistantAppName(app) && strings.Contains(strings.ToLower(instr), strings.ToLower(app)) &&
+		!strings.Contains(strings.ToLower(originalText), strings.ToLower(app)) {
+		instr = originalText
+	}
+	if hist != "" && isLikelyFollowUp(originalText) {
+		instr = hist + "\nЗадача сейчас: " + instr
+	}
+	return instr
+}
+
+// isLikelyFollowUp: a short reply (a handful of words) is probably an
+// answer to Ziz's own clarifying question («какой город?» → «Астана»); a
+// longer, self-contained request already carries its own full meaning.
+func isLikelyFollowUp(text string) bool {
+	return len(strings.Fields(text)) <= 6
 }
 
 // Decision is what the quick look decided.
@@ -364,17 +414,14 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 	h.remember(d.ID, "Человек: "+req.Text)
 	switch {
 	case dec.Do != "":
-		// Prepend the same recent-conversation context the classifier just
-		// used (задача "desktop ux round 2" п.2) — belt-and-suspenders in
-		// case the model's own dec.Do didn't fully fold a short follow-up
-		// («Город Астана») into the original request; the planner then
-		// sees both and can resolve it itself.
-		instr := dec.Do
-		if hist != "" {
-			instr = hist + "\nЗадача сейчас: " + dec.Do
-		}
-		h.remember(d.ID, "Ziz: делает — "+dec.Do)
-		if err := h.Start(ctx, Task{Device: d, Instruction: instr}); err != nil {
+		instr := buildDoInstruction(req.App, req.Text, dec.Do, hist)
+		// История никогда не хранит instruction/план (задача 46 доводка
+		// round 2 п.2) — только исходные слова человека (уже
+		// запомнены выше) и короткие ответы, показанные в острове; у
+		// задачи do_on_computer такого ответа пока нет (он придёт при
+		// завершении — Start сам запомнит result), так что здесь больше
+		// нечего запоминать.
+		if err := h.Start(ctx, Task{Device: d, Instruction: instr, RawText: req.Text}); err != nil {
 			h.Show(d.ID, "answer", err.Error())
 		}
 	case dec.AskZiz != "":

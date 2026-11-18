@@ -80,10 +80,20 @@ type DocCreator interface {
 const defaultVATRatePercent = 12
 
 func (t *TemplateDocRunner) Run(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
-	plan := t.classify(ctx, instruction)
+	// задача 46 доводка round 2 п.3: classify on the person's own original
+	// words (info.RawText), never on instruction — instruction may already
+	// be a rewritten GUI plan (history glued on, or worse, a delegate-
+	// shaped instruction) that no longer resembles what was actually
+	// asked. Falls back to instruction only for callers that never set
+	// RawText at all (keeps old callers/tests working).
+	classifyText := instruction
+	if strings.TrimSpace(info.RawText) != "" {
+		classifyText = info.RawText
+	}
+	plan, reason := t.classify(ctx, classifyText)
 	if t.Log != nil {
-		t.Log.Info("desktop: template_plan", "is_template_task", plan.IsTemplateTask,
-			"template_file", plan.TemplateFile, "source_files", plan.SourceFiles, "output", plan.Output)
+		t.Log.Info("desktop: template", "matched", plan.IsTemplateTask,
+			"template_file", plan.TemplateFile, "source_files", plan.SourceFiles, "reason", reason)
 	}
 	if !plan.IsTemplateTask {
 		return "", ErrNotTemplateTask

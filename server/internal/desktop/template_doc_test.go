@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -120,6 +121,58 @@ func TestTemplateDocRunnerNotATemplateTask(t *testing.T) {
 	}
 	if len(hands.jobs) != 0 || gen.calls != 0 || cre.googleCalls != 0 {
 		t.Fatalf("touched the device/generator/creator for a non-template task: jobs=%v gen=%d cre=%d", hands.jobs, gen.calls, cre.googleCalls)
+	}
+}
+
+// TestTemplateDocRunnerClassifiesOnRawTextNotInstruction is задача 46
+// доводка round 2 п.3: a live test showed the classifier was given a
+// rewritten GUI instruction (history glued on, and in that case a
+// delegate-shaped plan naming another app) instead of the person's own
+// original words — it never recognized a real document_from_template
+// request. Run must classify on info.RawText, and always log the decision
+// regardless of outcome.
+func TestTemplateDocRunnerClassifiesOnRawTextNotInstruction(t *testing.T) {
+	const raw = `Мне писали счет на оплату. Нужно сделать сюжетную записку. На рабочем столе есть файл служебка-пример. Сделай по нему новую служебку по файлу «Счет на оплату» в Google Docs.`
+	const rewritten = `Недавний разговор на этом компьютере...\nЗадача сейчас: В текущем окне Claude вставь в поле «Ответить» и отправь этот запрос: «` + raw + `»`
+
+	llm := &fakeLLM{responses: []*claude.Response{
+		templatePlanResp(true, "служебка-пример", []string{"Счет на оплату"}, "google_docs"),
+	}}
+	hands := &fakeTemplateHands{files: map[string]fakeFile{}}
+	r := &TemplateDocRunner{LLM: llm, Model: "test-model", Generator: &fakeGenerator{}, Creator: &fakeCreator{}}
+
+	// The template/source files aren't set up, so this will fail later —
+	// what matters here is only that it got PAST classification as a
+	// template task, proving RawText (not the rewritten instruction) was
+	// what got classified.
+	_, err := r.Run(context.Background(), rewritten, hands, Info{RawText: raw})
+	if errors.Is(err, ErrNotTemplateTask) {
+		t.Fatal("classified on the rewritten instruction, not info.RawText — must recognize the template task")
+	}
+	if len(llm.requests) == 0 {
+		t.Fatal("classify never called the model")
+	}
+	sent := string(llm.requests[0].Messages[0].Content[0].Text)
+	if !strings.Contains(sent, "служебка-пример") || strings.Contains(sent, "Claude") {
+		t.Fatalf("classify was sent %q, want the raw text, not the rewritten instruction", sent)
+	}
+}
+
+// TestTemplateDocRunnerLogsDecisionEvenWhenNotMatched is задача 46 доводка
+// round 2 п.3: the classifier's decision must always be logged, including
+// why it said no — not only on a match.
+func TestTemplateDocRunnerLogsDecisionEvenWhenNotMatched(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{templatePlanResp(false, "", nil, "")}}
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	r := &TemplateDocRunner{LLM: llm, Model: "test-model", Log: log}
+	_, err := r.Run(context.Background(), "открой YouTube", &fakeTemplateHands{}, Info{RawText: "открой YouTube"})
+	if !errors.Is(err, ErrNotTemplateTask) {
+		t.Fatalf("err = %v", err)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "desktop: template") || !strings.Contains(got, "matched=false") {
+		t.Fatalf("log = %q, want a logged non-match decision", got)
 	}
 }
 

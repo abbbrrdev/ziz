@@ -256,6 +256,7 @@ func TestStop(t *testing.T) {
 			<-hub.conn(d.ID).jobs
 		}
 	}()
+	hub.remember(d.ID, "Человек: старая просьба до остановки")
 	if err := hub.Start(context.Background(), Task{Device: d, Instruction: "долгое"}); err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +267,11 @@ func TestStop(t *testing.T) {
 	<-block
 	if r := <-got; r != "Остановил по команде." {
 		t.Fatalf("result = %q", r)
+	}
+	// задача 46 доводка round 2 п.2: an explicit stop clears this device's
+	// short history — the next ask must not fold a cancelled task back in.
+	if got := hub.recentContext(d.ID); strings.Contains(got, "старая просьба") {
+		t.Fatalf("history not cleared after stop: %q", got)
 	}
 }
 

@@ -35,14 +35,17 @@ type fileCandidate struct {
 	tier int
 }
 
-// normalizeFileName lowercases, drops the extension, and folds punctuation
-// to spaces — so "Служебка_пример.docx" and "служебка пример" compare equal.
+// normalizeFileName lowercases, drops the extension, folds punctuation to
+// spaces, and folds ё→е — so "Служебка_пример.docx" and "служебка пример"
+// compare equal, and so does speech recognition dropping ё («Счет на
+// оплату» for «Счёт на оплату», задача 46 доводка round 2 п.4).
 func normalizeFileName(name string) string {
 	s := name
 	if dot := strings.LastIndex(s, "."); dot > 0 {
 		s = s[:dot]
 	}
 	s = strings.ToLower(s)
+	s = strings.ReplaceAll(s, "ё", "е")
 	for _, ch := range []string{"-", "_", ",", "."} {
 		s = strings.ReplaceAll(s, ch, " ")
 	}

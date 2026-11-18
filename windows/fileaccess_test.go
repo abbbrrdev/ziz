@@ -21,6 +21,10 @@ func TestFileMatchTier(t *testing.T) {
 		{"счёт на оплату №145 от компании", normalizeFileName("Счёт на оплату №145.pdf"), 2},
 		{"пример отчёта служебка", normalizeFileName("Служебка пример.docx"), 1},
 		{"служебка пример", normalizeFileName("Отпуск 2026.pdf"), 0},
+		// задача 46 доводка round 2 п.4: speech recognition garbles file
+		// names — a hyphen for a space, and ё dropped.
+		{"служебка-пример", normalizeFileName("Служебка пример.docx"), 3},
+		{"счет на оплату", normalizeFileName("Счёт на оплату.pdf"), 3},
 	} {
 		if got := fileMatchTier(tt.query, tt.candidate); got != tt.want {
 			t.Errorf("fileMatchTier(%q, %q) = %d, want %d", tt.query, tt.candidate, got, tt.want)
@@ -31,6 +35,12 @@ func TestFileMatchTier(t *testing.T) {
 func TestNormalizeFileName(t *testing.T) {
 	if got := normalizeFileName("Служебка_пример.DOCX"); got != "служебка пример" {
 		t.Errorf("normalizeFileName = %q", got)
+	}
+}
+
+func TestNormalizeFileNameFoldsYo(t *testing.T) {
+	if got := normalizeFileName("Счёт на оплату.pdf"); got != "счет на оплату" {
+		t.Errorf("normalizeFileName = %q, want ё folded to е", got)
 	}
 }
 
