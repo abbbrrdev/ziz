@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -328,6 +329,225 @@ func TestAgentDesktopSystemPromptHasNavigationAndPasteRules(t *testing.T) {
 		if !strings.Contains(sys, want) {
 			t.Fatalf("system prompt missing rule mentioning %q:\n%s", want, sys)
 		}
+	}
+}
+
+// fakeContentPreparer records the request it got and returns a scripted
+// result — a stand-in for the real internal/app wiring (the ordinary Ziz
+// agent and its weather/rates/search/document tools), which internal/desktop
+// can't import directly.
+type fakeContentPreparer struct {
+	text       string
+	tools      []string
+	err        error
+	gotRequest string
+	gotInfo    Info
+	calls      int
+}
+
+func (f *fakeContentPreparer) Prepare(_ context.Context, info Info, request string) (ContentResult, error) {
+	f.calls++
+	f.gotRequest, f.gotInfo = request, info
+	return ContentResult{Text: f.text, Tools: f.tools}, f.err
+}
+
+// TestContentPrepBeforeActionRestrictsOpenURLToTheActionSite is задача
+// "desktop ux round 3" п.1: a live test showed the executor itself
+// browsing to a weather site for facts even with prompt-only guidance.
+// Content prep now happens before the executor ever runs — a planning
+// call decides needs_content, the (fake) ContentPreparer drafts the text,
+// and the executor only sees a ready paste plus a task that no longer
+// mentions "find the weather" at all — so the only plausible open_url
+// target left is the document site itself, docs.google.com.
+func TestContentPrepBeforeActionRestrictsOpenURLToTheActionSite(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("p", "plan", `{"action":"Открой Google Docs, создай документ и вставь готовый текст отчёта о погоде","needs_content":true,"content_request":"отчёт о погоде в Астане на сегодня, 2-3 предложения"}`),
+		toolCallResp("1", "open_url", `{"url":"https://docs.google.com/document/create"}`),
+		toolCallResp("2", "click", `{"ref":"@s1:e1"}`),
+		toolCallResp("3", "paste", `{"text":"Погода в Астане: ясно, +5°C."}`),
+		textResp("Готово, отчёт вставлен."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{
+		"snapshot": {
+			simpleSnapshotEnvelope("Safari"),
+			simpleSnapshotEnvelope("Google Docs", elementJSON("@s1:e1", "group", "Документ")),
+			simpleSnapshotEnvelope("Google Docs", elementJSON("@s1:e1", "group", "Документ")),
+		},
+	}}
+	prep := &fakeContentPreparer{text: "Погода в Астане: ясно, +5°C.", tools: []string{"get_weather"}}
+	var logBuf strings.Builder
+	r := NewAgentDesktopRunner(llm, "test-model")
+	r.ContentPrep = prep
+	r.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	got, err := r.Run(context.Background(), "создай Google Doc с отчётом о погоде в Астане", hands, Info{AgentDesktop: true, Owner: "tg:1"})
+	if err != nil || got != "Готово, отчёт вставлен." {
+		t.Fatalf("Run = %q, %v", got, err)
+	}
+	if prep.calls != 1 {
+		t.Fatalf("ContentPrep called %d times, want 1", prep.calls)
+	}
+	if !strings.Contains(prep.gotRequest, "погод") {
+		t.Fatalf("content_request = %q, want it about weather", prep.gotRequest)
+	}
+	if prep.gotInfo.Owner != "tg:1" {
+		t.Fatalf("ContentPrep got Info.Owner = %q, want tg:1", prep.gotInfo.Owner)
+	}
+	// The executor's very first message (after the plan call) must already
+	// carry the ready text — it never needs to go looking for it.
+	if len(llm.requests) < 2 {
+		t.Fatal("expected a plan call followed by at least one executor call")
+	}
+	exec0 := llm.requests[1].Messages[0].Content[0].Text
+	if !strings.Contains(exec0, "Погода в Астане: ясно, +5°C.") || !strings.Contains(exec0, "НЕ ищи") {
+		t.Fatalf("executor's first message missing ready text / no-search instruction: %q", exec0)
+	}
+	for _, j := range hands.jobs {
+		if j.Kind == "open_url" && !strings.Contains(j.URL, "docs.google.com") {
+			t.Fatalf("open_url called for a non-target site: %s", j.URL)
+		}
+	}
+	if !strings.Contains(logBuf.String(), "desktop: content") {
+		t.Fatal("expected a \"desktop: content\" log line")
+	}
+}
+
+// TestContentPrepSkippedWhenPlanSaysNotNeeded: a task with no content
+// requirement (just click/open something) must never call ContentPrep —
+// no extra latency/cost on the common case.
+func TestContentPrepSkippedWhenPlanSaysNotNeeded(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("p", "plan", `{"action":"Открой Заметки и создай новую заметку","needs_content":false,"content_request":""}`),
+		toolCallResp("1", "launch", `{"app":"Заметки"}`),
+		textResp("Открыл Заметки."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Заметки")}}}
+	prep := &fakeContentPreparer{text: "не должно использоваться"}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	r.ContentPrep = prep
+	if _, err := r.Run(context.Background(), "открой заметки", hands, Info{AgentDesktop: true}); err != nil {
+		t.Fatal(err)
+	}
+	if prep.calls != 0 {
+		t.Fatalf("ContentPrep called %d times, want 0", prep.calls)
+	}
+}
+
+// TestContentPrepNilDisablesPlanningEntirely: a nil ContentPrep (the
+// default — no internal/app wiring, or a test that doesn't need this)
+// must never even run the extra planning call, matching round 2's
+// prompt-only behaviour exactly.
+func TestContentPrepNilDisablesPlanningEntirely(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("1", "launch", `{"app":"Заметки"}`),
+		textResp("Открыл Заметки."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Заметки")}}}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	if got, err := r.Run(context.Background(), "открой заметки", hands, Info{AgentDesktop: true}); err != nil || got != "Открыл Заметки." {
+		t.Fatalf("got = %q, %v", got, err)
+	}
+	if len(llm.requests) != 2 {
+		t.Fatalf("expected exactly 2 model calls (the executor's own steps, no extra planning call), got %d", len(llm.requests))
+	}
+}
+
+// TestAgentDesktopRunnerRequiresConfirmBeforeGrantingPermission is задача
+// "desktop ux round 3" п.2: the executor must never tap "Разрешить"/"Allow"
+// itself — the existing confirm gate (passwords/payments) now also covers
+// permission grants, with a permission-specific prompt.
+func TestAgentDesktopRunnerRequiresConfirmBeforeGrantingPermission(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("1", "click", `{"ref":"@s1:e1"}`),
+	}}
+	hands := &fakeDeskHands{
+		envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Safari", elementJSON("@s1:e1", "button", "Разрешить"))}},
+		confirmOK: false,
+	}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	got, err := r.Run(context.Background(), "разреши доступ к геолокации на сайте", hands, Info{AgentDesktop: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Остановился") {
+		t.Fatalf("got = %q, want a decline-stop message", got)
+	}
+	var sawConfirm bool
+	for _, j := range hands.jobs {
+		if j.Command == "click" {
+			t.Fatal("must not click «Разрешить» before a human confirms")
+		}
+		if j.Kind == "confirm" {
+			sawConfirm = true
+			if !strings.Contains(j.Text, "разрешает доступ") {
+				t.Fatalf("confirm text = %q, want it to mention a permission grant", j.Text)
+			}
+		}
+	}
+	if !sawConfirm {
+		t.Fatal("expected a confirm job before granting a permission")
+	}
+}
+
+// TestAgentDesktopRunnerDeniesPermissionWithoutAsking: declining a
+// permission ("Не разрешать"/Blocked/×) is always the safe default and
+// needs no human confirmation at all.
+func TestAgentDesktopRunnerDeniesPermissionWithoutAsking(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("1", "click", `{"ref":"@s1:e1"}`),
+		textResp("Отклонил запрос, продолжаю."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{
+		"snapshot": {simpleSnapshotEnvelope("Safari", elementJSON("@s1:e1", "button", "Не разрешать"))},
+	}}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	got, err := r.Run(context.Background(), "сайт просит геолокацию, продолжи задачу", hands, Info{AgentDesktop: true})
+	if err != nil || got != "Отклонил запрос, продолжаю." {
+		t.Fatalf("got = %q, %v", got, err)
+	}
+	for _, j := range hands.jobs {
+		if j.Kind == "confirm" {
+			t.Fatal("declining a permission needs no confirm")
+		}
+	}
+}
+
+// TestAgentDesktopRunnerDetectsStuckAndGivesUp is задача "desktop ux round
+// 3" п.3: repeating the same action with no visible effect on screen must
+// not spin through the whole step budget — it should nudge, log "desktop:
+// stuck", and eventually give up with a clear reason.
+func TestAgentDesktopRunnerDetectsStuckAndGivesUp(t *testing.T) {
+	llm := &fakeLLM{}
+	for range 8 {
+		llm.responses = append(llm.responses, toolCallResp("1", "click", `{"ref":"@s1:e1"}`))
+	}
+	hands := &fakeDeskHands{envelopes: map[string][]string{
+		// only the very first snapshot is scripted; every snapshot after
+		// that (the post-click refresh) falls back to fakeDeskHands' own
+		// generic empty-but-ok envelope, which never changes — exactly the
+		// "two snapshots in a row show the same thing" case.
+		"snapshot": {simpleSnapshotEnvelope("App", elementJSON("@s1:e1", "button", "Обновить"))},
+	}}
+	var logBuf strings.Builder
+	r := NewAgentDesktopRunner(llm, "test-model")
+	r.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	got, err := r.Run(context.Background(), "жди обновления страницы", hands, Info{AgentDesktop: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "застряла") {
+		t.Fatalf("got = %q, want a stuck give-up message", got)
+	}
+	if !strings.Contains(logBuf.String(), "desktop: stuck") {
+		t.Fatal("expected a \"desktop: stuck\" log line")
+	}
+	var clicks int
+	for _, j := range hands.jobs {
+		if j.Command == "click" {
+			clicks++
+		}
+	}
+	if clicks >= 8 {
+		t.Fatalf("clicks = %d, expected to give up well before exhausting all 8 scripted steps", clicks)
 	}
 }
 

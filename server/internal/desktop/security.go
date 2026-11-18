@@ -16,6 +16,25 @@ func isDangerous(n treeNode) bool {
 	return dangerousElement.MatchString(n.Role) || dangerousElement.MatchString(n.Name)
 }
 
+// permissionElement matches a button that grants a system/site permission
+// (geolocation, camera, microphone, notifications, "allow access to…") —
+// задача "desktop ux round 3" п.2: the executor must never tap this on its
+// own initiative, only after a human says «да» to the resulting confirm.
+// No \b here: Go's RE2 \b is ASCII-only and doesn't treat a boundary next
+// to a Cyrillic letter as a boundary at all, which silently never matched
+// "Разрешить" during testing — the standalone-button case is anchored with
+// ^…$ instead, and the "allow/разрешить + context word" case doesn't need
+// a boundary since both keywords are specific enough on their own.
+var permissionElement = regexp.MustCompile(`(?i)^\s*(allow|разреш(?:ить|и))\s*$|(?:allow|разреш(?:ить|и)).{0,40}(location|геолокац|camera|камер|microphone|микрофон|notifications?|уведомлен|access|доступ|control|управля)`)
+
+// isPermissionGrant reports whether an element's name is a button that
+// grants a permission, rather than declines/dismisses one — "Не разрешать"/
+// "Blocked"/a close button never match this, by design: declining a
+// permission needs no confirmation at all.
+func isPermissionGrant(n treeNode) bool {
+	return permissionElement.MatchString(n.Name)
+}
+
 // injection matches the same common prompt-injection phrasing
 // internal/browserbase strips from page text — accessibility-tree element
 // names/values are just as untrusted as a web page's text.

@@ -3,9 +3,13 @@ import os
 
 // Задача 46: "что думает и делает" агент на компьютере, readable live in
 // Xcode's console (⌘R) or in Terminal:
-//   log stream --style compact --predicate 'subsystem == "kz.ziz.mac"'
+//   log stream --level debug --style compact --predicate 'subsystem == "kz.ziz.mac"'
 // — see docs/architecture/desktop.md for the full cheat sheet, including the
-// server-side journalctl one-liner.
+// server-side journalctl one-liner. Задача "desktop ux round 3" п.4: every
+// task/step/result/confirm line in the "agent" category is `.notice` (shown
+// in `log stream` even WITHOUT --level — macOS hides .info/.debug by
+// default), so --level debug above is only needed for the rare verbose
+// line that doesn't warrant always-on visibility; there are none yet.
 enum Log {
     static let agent = Logger(subsystem: "kz.ziz.mac", category: "agent")
     static let net = Logger(subsystem: "kz.ziz.mac", category: "net")

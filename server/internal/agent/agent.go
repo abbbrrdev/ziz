@@ -808,6 +808,9 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 		res.Content, res.IsError = "unknown tool "+call.Name, true
 		return res
 	}
+	if names := toolLogFrom(ctx); names != nil {
+		*names = append(*names, call.Name)
+	}
 	start := time.Now()
 	out, err := t.run(ctx, a, tc, call.Input)
 	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" {

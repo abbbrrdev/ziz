@@ -186,6 +186,22 @@ desktop.md` (раздел «Живой тест 18.11, раунд 2») и `docs/
 в/из буфера через `RtlMoveMemory`, а не прямой `unsafe.Pointer` от адреса `GlobalLock`, иначе vet ругается
 на чужую память) — всё зелёное. Живьём на Mac/Windows не проверял.
 
+## Разбор живого теста, раунд 3 (эта сессия)
+
+Не коммитил и не деплоил (попросили). 4 пункта: контент до действия перенесён из промпта в код — новый
+`plan.go` (`planTask`, одноразовый `tool_use`-запрос {action, needs_content, content_request}) перед
+запуском `AgentDesktopRunner.Run`, готовый текст готовит `desktopContentPreparer`
+(`internal/app/desktop_agentdesktop.go`) через обычный `*agent.Agent.Handle` (те же инструменты, что в
+мессенджерах — `internal/desktop` не может импортировать `internal/agent`, поэтому интерфейс
+`ContentPreparer` в desktop, реализация в app); системные разрешения («Разрешить»/«Allow») теперь в том же
+списке `dangerousTarget`, что пароли/оплата — подтверждение только на granting, отказ проходит без
+вопроса; stuck-детекция (два одинаковых снимка подряд после действия → подсказка модели, лог
+`desktop: stuck`, три подряд → завершение с понятной причиной); логи Mac-клиента (`Log.agent`) подняты с
+`.info` на `.notice`, видны в `log stream` без флагов (раньше были невидимы без `--level`). Подробности —
+`docs/architecture/desktop.md` (раздел «Живой тест, раунд 3»), живая проверка — `docs/tasks/todo/task-45.md`
+(раздел «Раунд 3»). `go vet ./... && go test ./...` (весь server, включая internal/agent/internal/app) и
+`swift build && swift test` — зелёные; живьём не проверял (нужен реальный `ZIZ_COMPUTER_MODEL`, не fakeLLM).
+
 ## Как работаем (кратко; подробно — docs/workflow.md)
 - Одна задача за сессию, коммиты маленькие по шагам. Тесты — только изменённых пакетов, весь
   `go test ./...` (server и server/whatsapp) — один раз перед финальным коммитом.

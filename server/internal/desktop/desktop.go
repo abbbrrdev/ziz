@@ -117,6 +117,12 @@ type Info struct {
 	// refuses with a friendly message instead of running anything when
 	// this is false.
 	AgentDesktop bool
+	// Owner (задача "desktop ux round 3" п.1) is the chat handle content
+	// preparation should run as — the task's Helper, or the device's own
+	// Owner for a voice/ask request at the computer itself. Empty when
+	// neither is known (a standalone, unlinked device) — ContentPreparer
+	// implementations should treat that as "can't prepare content".
+	Owner string
 }
 
 // Task says where a task came from: Helper is the chat handle that asked
@@ -243,7 +249,7 @@ func (h *Hub) Start(ctx context.Context, t Task) error {
 	}
 	ctx = usage.With(ctx, owner, usage.FeatureComputer)
 	c.cancel = cancel
-	info := Info{Name: t.Device.Name, OS: c.os, AgentDesktop: c.agentDesktop != ""}
+	info := Info{Name: t.Device.Name, OS: c.os, AgentDesktop: c.agentDesktop != "", Owner: owner}
 	h.mu.Unlock()
 
 	go func() {

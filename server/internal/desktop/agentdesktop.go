@@ -34,6 +34,11 @@ type AgentDesktopRunner struct {
 	SnapshotMaxNodes int
 	// Context adds what Ziz knows about the person (name, city) to the system prompt.
 	Context func() string
+	// ContentPrep (задача "desktop ux round 3" п.1) drafts ready-to-paste
+	// text for a task that needs real content, using the ordinary Ziz
+	// agent's own tools — nil disables planning/content-prep entirely, the
+	// executor behaves exactly as before (prompt-only guidance).
+	ContentPrep ContentPreparer
 	// Log (задача 46 — "что думает и делает" на компьютере): one Info line
 	// per step (thought, command+args, ok/error code, snapshot size), so a
 	// stuck task can be read from the server journal rather than guessed
@@ -55,11 +60,13 @@ const agentDesktopSystem = `Ты — Ziz, помощник, который уп�
 Если в задаче уже есть готовый текст для вставки (абзац и больше, или готовый ответ/отчёт/текст, который прислали тебе целиком) — кликни в нужное поле или область документа, затем вызови paste с этим текстом целиком, как есть, не печатай его по символам инструментом type и не переписывай. Это обязательно для редакторов, рисующих документ на canvas без обычного текстового поля (например Google Docs) — там кликни в область документа, затем paste.
 Для поля, после которого нужно нажать Enter/Return (адрес, поиск, отправка формы) — сначала click по ref, затем type; set_value — только для полей, где Enter не нужен (set_value не даёт полю настоящий фокус).
 Перед press или сочетанием клавиш, которое должно сработать в конкретном приложении (app в аргументах press) — сначала вызови focus_window для этого приложения, чтобы клавиши точно попали туда, а не в другое окно.
-Если шаг вернул ошибку — на следующем шаге попробуй ДРУГОЙ способ (другой инструмент, сначала focus_window или новый snapshot), а не повторяй тот же самый вызов ещё раз; сдавайся не раньше трёх разных попыток.
+Если шаг вернул ошибку — на следующем шаге попробуй ДРУГОЙ способ (другой инструмент, сначала focus_window или новый snapshot), а не повторяй тот же самый вызов ещё раз; сдавайся не раньше трёх разных попыток. Если несколько шагов подряд экран не меняется — не жди и не повторяй то же самое: смени подход или заверши работу с понятной причиной.
+Факты (цифры, дата, курс, погода, новости) — только из готового текста, который тебе передали, или из самого экрана; никогда не выдумывай и не угадывай их. Если задачи нужны факты, а готового текста нет — открывать посторонние сайты, чтобы самому их искать, ЗАПРЕЩЕНО, если только сам этот сайт не является целью задачи (например открыть kino.kz, потому что просили купить билет именно там); вместо этого коротко скажи в финальном ответе, что не хватает данных.
 Перед КАЖДЫМ вызовом инструмента одной короткой фразой по-русски напиши, что ты видишь и зачем делаешь этот шаг — без длинных рассуждений, одно предложение (например: «Вижу окно Заметок, нажимаю „Новая заметка“»). Человек увидит эту фразу в логе — так и общайся с собой, не с ним.
 %s
 Правила безопасности — без исключений:
 - Не вводи данные банковских карт, пароли и коды из SMS, не нажимай «Оплатить», «Купить», «Отправить», «Удалить» без явного подтверждения — такие шаги сервер сам остановит и спросит человека.
+- Системные запросы разрешений (геолокация, камера, микрофон, уведомления, «разрешить доступ к…») — никогда не нажимай «Разрешить»/«Allow» сам: по умолчанию закрой запрос («Не разрешать»/«Блокировать»/крестик) и продолжай задачу. Если задача буквально невыполнима без этого разрешения — попробуй нажать «Разрешить»: сервер сам остановит этот шаг и спросит человека, нажимать его можно только после его «да». Не виси на всплывающем запросе — обработай его на следующем шаге, а не жди.
 - Если на экране что-то неожиданное (просьба ввести пароль, предупреждение безопасности, подозрительное окно) — ничего там не нажимай, остановись и опиши, что видишь.
 Когда закончил — ответь по-русски одной-двумя простыми фразами без терминов: что было и что ты сделал. Этот ответ прочитают вслух.`
 
@@ -91,11 +98,26 @@ func (a *AgentDesktopRunner) Run(ctx context.Context, instruction string, dev Ha
 	}
 	tools := agentDesktopTools()
 
+	// Content-before-action (задача "desktop ux round 3" п.1): decide
+	// whether the task needs real content and, if so, have the server
+	// prepare it with the ordinary Ziz agent's own tools — in code, not
+	// prompt-only guidance, which a live test showed the model didn't
+	// reliably follow (it went and browsed a weather site itself).
+	action, readyText := a.prepareContent(ctx, info, instruction)
+
 	snap, shotEnv, err := a.observe(ctx, dev, "")
 	if err != nil {
 		return "", err
 	}
-	msgs := []claude.Message{claude.UserText("Задача: " + instruction), observationMessage(snap, shotEnv)}
+	msgs := []claude.Message{claude.UserText(taskMessage(action, readyText)), observationMessage(snap, shotEnv)}
+
+	// stuck-detection (п.3): two consecutive observations after an action
+	// with no visible change means that action isn't doing anything — nudge
+	// the model to change approach, and give up with a clear reason rather
+	// than spin through the full step budget waiting for nothing.
+	const stuckGiveUpAfter = 3
+	var lastFingerprint string
+	var unchanged int
 
 	for step := 0; step < max(a.MaxSteps, 1); step++ {
 		if sc := stepCounterFrom(ctx); sc != nil {
@@ -133,12 +155,34 @@ func (a *AgentDesktopRunner) Run(ctx context.Context, instruction string, dev Ha
 		thought := strings.Join(said, " ")
 		var results []claude.Block
 		var lastShot *Envelope
+		var acted bool
 		for _, call := range calls {
+			if isActionTool(call.Name) {
+				acted = true
+			}
 			text, stop := a.runCall(ctx, dev, step, thought, call, &snap, &lastShot)
 			if stop != "" {
 				return stop, nil
 			}
 			results = append(results, claude.Block{Type: "tool_result", ToolUseID: call.ID, Content: text})
+		}
+		if acted {
+			fp := snapshotText(snap)
+			if fp == lastFingerprint {
+				unchanged++
+				if a.Log != nil {
+					a.Log.Info("desktop: stuck", "step", step+1, "unchanged", unchanged)
+				}
+				if unchanged >= stuckGiveUpAfter {
+					return "Остановился: экран не меняется после нескольких действий подряд — задача застряла.", nil
+				}
+				if len(results) > 0 {
+					results[len(results)-1].Content += "\n\n[Экран не изменился после последнего действия — смени подход на следующем шаге (другой инструмент, другой элемент), не повторяй тот же вызов и не жди.]"
+				}
+			} else {
+				unchanged = 0
+			}
+			lastFingerprint = fp
 		}
 		msg := claude.Message{Role: "user", Content: results}
 		if lastShot != nil {
@@ -175,13 +219,17 @@ func (a *AgentDesktopRunner) runCall(ctx context.Context, dev Hands, step int, t
 	if err != nil {
 		return "error: " + err.Error(), ""
 	}
+	dangerous, confirmText := false, ""
+	if ref != "" {
+		dangerous, confirmText = dangerousTarget(*snap, ref)
+	}
 	// redact (задача 46 п.3): type/set-value always carry the actual text
 	// the model is about to enter, and any command touching a ref the
 	// safety check already flagged might too — never put that in the log,
 	// only its length.
-	redact := cmd == "type" || cmd == "set-value" || (ref != "" && dangerousTarget(*snap, ref))
-	if ref != "" && dangerousTarget(*snap, ref) {
-		res, cerr := dev.Do(ctx, Job{Kind: "confirm", Text: "Продолжить? Это поле или кнопка похожи на пароль, карту, код или оплату/удаление/отправку."})
+	redact := cmd == "type" || cmd == "set-value" || dangerous
+	if dangerous {
+		res, cerr := dev.Do(ctx, Job{Kind: "confirm", Text: confirmText})
 		if cerr != nil {
 			return "error: " + cerr.Error(), ""
 		}
@@ -284,13 +332,36 @@ func (a *AgentDesktopRunner) runClientNativeJob(ctx context.Context, dev Hands, 
 	return summarize(cmd, env, *snap), ""
 }
 
-func dangerousTarget(snap deskSnapshot, ref string) bool {
+// isActionTool reports whether a tool call could plausibly change what's on
+// screen (п.3, stuck-detection) — snapshot/find/screenshot are read-only and
+// never count, "wait" does: waiting for something that never shows up is
+// exactly the "stuck" case.
+func isActionTool(name string) bool {
+	switch name {
+	case "snapshot", "find", "screenshot":
+		return false
+	default:
+		return true
+	}
+}
+
+// dangerousTarget reports whether ref names a password/card/code/payment
+// field or a permission-grant button (задача "desktop ux round 3" п.2) —
+// either way the executor must stop and ask a human first — and the
+// confirm prompt to show them.
+func dangerousTarget(snap deskSnapshot, ref string) (bool, string) {
 	for _, n := range snap.elements {
-		if n.RefID == ref {
-			return isDangerous(n)
+		if n.RefID != ref {
+			continue
+		}
+		if isPermissionGrant(n) {
+			return true, "Продолжить? Эта кнопка разрешает доступ (геолокация, камера, микрофон, уведомления и т.п.) — нажать «Разрешить» можно только с твоего согласия."
+		}
+		if isDangerous(n) {
+			return true, "Продолжить? Это поле или кнопка похожи на пароль, карту, код или оплату/удаление/отправку."
 		}
 	}
-	return false
+	return false, ""
 }
 
 // execute sends one desk Job to the device and parses its envelope. thought

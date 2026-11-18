@@ -383,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island.hidePill()
         overlay.hide()
         if busy {
-            Log.agent.info("стоп: \(source, privacy: .public)")
+            Log.agent.notice("стоп: \(source, privacy: .public)")
             island.working("Останавливаю…")
             Task { await client.stop(source: source) }
             return
@@ -419,19 +419,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch job.kind {
         case "confirm":
             island.hidePill()
-            Log.agent.info("подтверждение показано: \(job.text ?? "", privacy: .public)")
+            Log.agent.notice("подтверждение показано: \(job.text ?? "", privacy: .public)")
             let ok = await island.confirm(job.text ?? "Продолжить?")
-            Log.agent.info("подтверждение: \(ok ? "продолжить" : "стоп", privacy: .public)")
+            Log.agent.notice("подтверждение: \(ok ? "продолжить" : "стоп", privacy: .public)")
             try? await client.send(JobResult(id: job.id, ok: ok, error: nil))
         case "say":
             island.hidePill()
             busy = true
-            Log.agent.info("получена задача: \(job.text ?? "", privacy: .public)")
+            Log.agent.notice("получена задача: \(job.text ?? "", privacy: .public)")
             island.working(job.text ?? "")
         case "answer":
             island.hidePill()
             let text = job.text ?? ""
-            Log.agent.info("финальный ответ: \(text, privacy: .public)")
+            Log.agent.notice("финальный ответ: \(text, privacy: .public)")
             if let paste = job.paste, !paste.isEmpty {
                 island.answer(text.isEmpty ? "Вставил текст" : text, hint: "⌘Z — убрать", seconds: 6)
                 TextInserter.insert(paste, into: askApp)
@@ -445,7 +445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "done":
             busy = false
             overlay.hide()
-            Log.agent.info("финальный ответ: \(job.text ?? "Готово", privacy: .public)")
+            Log.agent.notice("финальный ответ: \(job.text ?? "Готово", privacy: .public)")
             island.answer(job.text ?? "Готово")
         case "linked":
             await refreshMe()
@@ -462,24 +462,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "paste":
             // задача "desktop ux round 2" п.4: a desk task's own clipboard
             // paste — distinct from the "answer" job's job.paste (write_text).
-            Log.agent.info("вставляю текст, \(redactedLength(job.paste), privacy: .public)")
+            Log.agent.notice("вставляю текст, \(redactedLength(job.paste), privacy: .public)")
             let result = await ClipboardPaste.run(job: job)
-            if result.ok { Log.agent.info("✓ вставлено") } else { Log.agent.info("✗ \(result.error ?? "", privacy: .public)") }
+            if result.ok { Log.agent.notice("✓ вставлено") } else { Log.agent.notice("✗ \(result.error ?? "", privacy: .public)") }
             try? await client.send(result)
         case "open_url":
             // задача "desktop ux round 2" п.7
-            Log.agent.info("открываю адрес: \(job.url ?? "", privacy: .public)")
+            Log.agent.notice("открываю адрес: \(job.url ?? "", privacy: .public)")
             let result = URLOpener.run(job: job)
-            if result.ok { Log.agent.info("✓ открыто") } else { Log.agent.info("✗ \(result.error ?? "", privacy: .public)") }
+            if result.ok { Log.agent.notice("✓ открыто") } else { Log.agent.notice("✗ \(result.error ?? "", privacy: .public)") }
             try? await client.send(result)
         case "desk":
             // задача 44: run one agent-desktop command and send its JSON
             // envelope back exactly as printed — this client never parses it.
             if let thought = job.thought, !thought.isEmpty {
-                Log.agent.info("🧠 \(thought, privacy: .public)")
+                Log.agent.notice("🧠 \(thought, privacy: .public)")
             }
             let argsLine = (job.args ?? []).joined(separator: " ")
-            Log.agent.info("▶︎ \(job.command ?? "", privacy: .public) \(argsLine, privacy: .public)\(job.stdin.map { " " + redactedLength($0) } ?? "", privacy: .public)")
+            Log.agent.notice("▶︎ \(job.command ?? "", privacy: .public) \(argsLine, privacy: .public)\(job.stdin.map { " " + redactedLength($0) } ?? "", privacy: .public)")
             let started = Date()
             let result: JobResult
             do {
@@ -490,11 +490,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             switch (result.ok, envelopeStatus(result.envelope)) {
             case (false, _):
-                Log.agent.info("✗ \(result.error ?? "", privacy: .public), \(ms, privacy: .public)мс")
+                Log.agent.notice("✗ \(result.error ?? "", privacy: .public), \(ms, privacy: .public)мс")
             case (true, let (envOK, _)) where envOK:
-                Log.agent.info("✓ \(ms, privacy: .public)мс")
+                Log.agent.notice("✓ \(ms, privacy: .public)мс")
             case (true, let (_, code)):
-                Log.agent.info("✗ \(code ?? "?", privacy: .public), \(ms, privacy: .public)мс")
+                Log.agent.notice("✗ \(code ?? "?", privacy: .public), \(ms, privacy: .public)мс")
             }
             try? await client.send(result)
         default:
