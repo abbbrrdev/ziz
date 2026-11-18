@@ -14,7 +14,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,28 +34,10 @@ var defaultServer = ""
 
 // wire types — the same JSON as internal/desktop on the server
 
-type Point struct {
-	X int `json:"x"`
-	Y int `json:"y"`
-}
-
-type Action struct {
-	Type    string   `json:"type"`
-	X       int      `json:"x,omitempty"`
-	Y       int      `json:"y,omitempty"`
-	Button  string   `json:"button,omitempty"`
-	Text    string   `json:"text,omitempty"`
-	Keys    []string `json:"keys,omitempty"`
-	ScrollX int      `json:"scroll_x,omitempty"`
-	ScrollY int      `json:"scroll_y,omitempty"`
-	Path    []Point  `json:"path,omitempty"`
-}
-
 type Job struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Actions []Action `json:"actions,omitempty"`
-	Text    string   `json:"text,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Text string `json:"text,omitempty"`
 
 	// desk (задача 44): one agent-desktop CLI command. Command is the
 	// subcommand ("click", "set-value", …), Args are its positional/flag
@@ -70,10 +51,9 @@ type Job struct {
 }
 
 type Result struct {
-	ID         string `json:"id"`
-	Screenshot string `json:"screenshot,omitempty"`
-	OK         bool   `json:"ok"`
-	Error      string `json:"error,omitempty"`
+	ID    string `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 
 	// desk: the agent-desktop JSON envelope, exactly as the subprocess
 	// printed it — this client never parses or edits it.
@@ -85,7 +65,6 @@ type config struct {
 	Token      string `json:"token"`
 	Name       string `json:"name,omitempty"`
 	HelpButton bool   `json:"help_button,omitempty"`
-	Mute       bool   `json:"mute,omitempty"`
 }
 
 func configPath() string {
@@ -217,7 +196,6 @@ func main() {
 	rec.onLevel = setLevel
 	rec.onSilent = func() { finishVoice() }
 	setHelpButton(cfg.HelpButton)
-	setSpeakMenu(!cfg.Mute)
 	setTray("Подключаюсь…", false)
 	go connect()
 	runUI(uiCallbacks{
@@ -266,10 +244,10 @@ func refreshMe() {
 func pollLoop() {
 	host, _ := os.Hostname()
 	pollURL := "/desktop/poll?os=windows&device=" + url.QueryEscape(host)
-	// agent_desktop (задача 44): report once at startup whether this
-	// computer can run agent-desktop commands at all — empty means "legacy
-	// client", so the server keeps driving it with the old screenshot-based
-	// engine regardless of ZIZ_DESKTOP_ENGINE.
+	// agent_desktop (задача 44/45): report once at startup whether this
+	// computer can run agent-desktop commands at all — agent-desktop is the
+	// only engine the server will use; empty means the server just answers
+	// "обновите Ziz" instead of trying to drive this computer blind.
 	if v := agentDesktopVersion(); v != "" {
 		pollURL += "&agent_desktop=" + url.QueryEscape(v)
 	}
@@ -401,20 +379,12 @@ func cancel() {
 
 func stopTask() {
 	showWorking("Останавливаю…")
-	speak("Останавливаю.")
 	_ = cl.call("/desktop/stop", nil, nil)
 }
 
 func fail(text string) {
 	setButton(stateIdle)
 	showAnswer(text, "", 8*time.Second)
-	speak(text)
-}
-
-func speak(text string) {
-	if !cfg.Mute {
-		say(text)
-	}
 }
 
 func menu(id int) {
@@ -441,10 +411,13 @@ func menu(id int) {
 		cfg.HelpButton = !cfg.HelpButton
 		saveConfig(cfg)
 		setHelpButton(cfg.HelpButton)
-	case menuSpeak:
-		cfg.Mute = !cfg.Mute
-		saveConfig(cfg)
-		setSpeakMenu(!cfg.Mute)
+	case menuAbout:
+		v := agentDesktopVersion()
+		if v == "" {
+			v = "не найден на этом компьютере"
+		}
+		messageBox("Ziz для Windows", "Управляет компьютером через agent-desktop "+
+			"(github.com/vercel-labs/agent-desktop, Apache License 2.0).\nВерсия agent-desktop: "+v)
 	}
 }
 
@@ -452,51 +425,18 @@ func menu(id int) {
 
 func handle(j Job) {
 	switch j.Kind {
-	case "screenshot", "step":
-		busy.Store(true)
-		setButton(stateWorking)
-		if j.Text != "" {
-			showWorking(j.Text)
-		} else {
-			showWorking("Работаю…")
-		}
-		res := Result{ID: j.ID, OK: true}
-		for _, a := range j.Actions {
-			if err := perform(a); err != nil {
-				res.Error = err.Error()
-				break
-			}
-			time.Sleep(150 * time.Millisecond)
-		}
-		if j.Kind == "step" {
-			time.Sleep(700 * time.Millisecond) // let the screen settle
-		}
-		if res.Error == "" {
-			png, err := screenshotPNG()
-			if err != nil {
-				res.Error = err.Error()
-			} else {
-				res.Screenshot = base64.StdEncoding.EncodeToString(png)
-			}
-		}
-		_ = cl.call("/desktop/result", res, nil)
 	case "confirm":
-		speak("Можно продолжить?")
 		r, _, _ := pMessageBoxW.Call(0, ptr(j.Text+"\n\nПродолжить?"), ptr("Ziz спрашивает"), 0x4|0x20|0x40000) // YESNO|QUESTION|TOPMOST
 		_ = cl.call("/desktop/result", Result{ID: j.ID, OK: r == 6}, nil)                                       // IDYES
 	case "say":
 		busy.Store(true)
 		setButton(stateWorking)
 		showWorking(j.Text)
-		speak(j.Text)
 	case "answer":
 		showAnswer(j.Text, "", 14*time.Second)
-		speak(j.Text)
 	case "done":
 		busy.Store(false)
-		hideMark()
 		showAnswer(j.Text, "", 10*time.Second)
-		speak(j.Text)
 	case "linked":
 		refreshMe()
 		if linked.Load() {

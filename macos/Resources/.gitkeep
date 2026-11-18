@@ -1,0 +1,3 @@
+agent-desktop (бинарник), LICENSE.agent-desktop, NOTICE.agent-desktop — сюда кладёт
+../../fetch-agent-desktop.sh mac-arm64 (или mac-x64). Не коммитить бинарник и лицензии
+(см. .gitignore) — закрепи версию/sha256 в fetch-agent-desktop.sh, затем запусти его.

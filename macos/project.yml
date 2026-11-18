@@ -17,6 +17,15 @@ targets:
     platform: macOS
     sources:
       - path: Sources/Ziz
+      - path: Resources
+        buildPhase: resources
+        optional: true
+        # agent-desktop сам сюда не идёт (задача 45 — исполняемые файлы живут
+        # в Contents/Helpers, не в Resources; build.sh кладёт и подписывает
+        # его отдельно). Копируются только LICENSE/NOTICE и .gitkeep.
+        excludes:
+          - "agent-desktop"
+          - "agent-desktop.version"
     settings:
       base:
         PRODUCT_NAME: Ziz

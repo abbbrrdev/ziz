@@ -33,9 +33,12 @@ type Runner interface {
 	Run(ctx context.Context, instruction string, dev Hands, info Info) (string, error)
 }
 
-// OpenAIRunner drives the Mac with the Responses API `computer` tool:
-// screenshot → the model returns actions → the Mac performs them → new
-// screenshot → … until the model answers with text.
+// OpenAIRunner drives the cloud browser (internal/browser, a single Linux
+// Chromium tab) with the Responses API `computer` tool: screenshot → the
+// model returns actions → the tab performs them → new screenshot → … until
+// the model answers with text. Задача 45 removed its other use — driving a
+// person's real Mac/Windows computer — without a fallback; agent-desktop
+// (AgentDesktopRunner) is the only engine left for that.
 type OpenAIRunner struct {
 	BaseURL  string // https://api.openai.com/v1
 	Key      string
@@ -73,17 +76,24 @@ const instructions = `Ты — Ziz, помощник, который управ�
 - Если на экране что-то неожиданное (просьба ввести пароль, предупреждение безопасности, подозрительное окно «ваш компьютер заражён») — ничего там не нажимай, остановись и опиши, что видишь.
 Когда закончил — ответь по-русски одной-двумя простыми фразами без терминов: что было и что ты сделал. Этот ответ прочитают вслух.`
 
+// osHints is shared by the cloud browser (OpenAIRunner, always "linux") and
+// agent-desktop (AgentDesktopRunner, "mac"/"windows") — the mac/windows text
+// below is written for agent-desktop: launch/focus_window open and switch
+// apps, not keyboard shortcuts (задача 45 — the model kept reaching for
+// Spotlight/Пуск keystrokes instead of the launch tool).
 func osHints(os string) string {
 	switch os {
 	case "windows":
-		return `Это Windows. Программы открывай через меню Пуск (клавиша WIN, название, ENTER). Обновить страницу — F5, закрыть окно — ALT+F4,
-зависшую программу — сначала ALT+F4 и в окне «Программа не отвечает» кнопка «Закрыть программу»; диспетчер задач
-(CTRL+SHIFT+ESC) может не слушаться мыши, потому что работает с правами администратора. Копировать/вставить — CTRL+C/CTRL+V.`
+		return `Это Windows. Приложения открывай и переключай инструментом launch по имени — не через меню Пуск и не горячими клавишами.
+Обновить страницу — F5, закрыть окно — ALT+F4, зависшую программу — сначала ALT+F4 и в окне «Программа не отвечает» кнопка
+«Закрыть программу» (или просто launch заново); диспетчер задач (CTRL+SHIFT+ESC) может не слушаться мыши, потому что работает
+с правами администратора. Копировать/вставить — CTRL+C/CTRL+V.`
 	case "linux":
 		return `Это одна вкладка облачного браузера без адресной строки и вкладок. Чтобы открыть сайт, вызови open_url; назад — go_back; обновить страницу — reload. Не пользуйся горячими клавишами для адресной строки или вкладок. Не открывай системные программы и настройки.`
 	default:
-		return `Это Mac. Программы открывай через Spotlight (CMD+SPACE, название, ENTER). Обновить страницу — CMD+R, закрыть окно — CMD+W,
-выйти из программы — CMD+Q, зависшую программу — CMD+ALT+ESC → выбрать → «Завершить». Копировать/вставить — CMD+C/CMD+V.`
+		return `Это Mac. Приложения открывай и переключай инструментом launch по имени — не через Spotlight и не горячими клавишами.
+Обновить страницу — CMD+R, закрыть окно — CMD+W, выйти из программы — CMD+Q, зависшую программу — focus_window и
+CMD+ALT+ESC → выбрать → «Завершить» (или просто launch заново). Копировать/вставить — CMD+C/CMD+V.`
 	}
 }
 

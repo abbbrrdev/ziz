@@ -21,11 +21,17 @@
 Задача 36 — `36-voice-replies.md`, живая проверка — `todo/task-36.md`.
 Задача 37 — `37-stickers.md` (сравнение моделей картинок записано туда), архитектура —
 `docs/architecture/stickers.md`, живая проверка — `todo/task-37.md`. Не включено, не задеплоено.
-Задача 44 — `44-agent-desktop.md`, архитектура — `docs/architecture/desktop.md` (раздел
-«Движок управления компьютером»), живая проверка и замеры — `todo/task-44.md`. Серверный
-код и Go/Swift-клиенты собираются и проходят тесты; бинарник agent-desktop не встроен в
-приложения — ZIZ_DESKTOP_ENGINE=agent-desktop реально заработает только после установки
-agent-desktop на компьютер (CLI/npm/brew) или добавления бинарника в сборку клиента.
+Задача 44 — `44-agent-desktop.md`, живая проверка и замеры — `todo/task-44.md`. Движок
+agent-desktop и его флаг ZIZ_DESKTOP_ENGINE, описанные там, с задачи 45 устарели — см. 45.
+Задача 45 — `45-desktop-ux.md`, архитектура — `docs/architecture/desktop.md` (раздел
+«Движок управления компьютером» и разделы macOS/Windows-клиентов), живая проверка —
+`todo/task-45.md`. Legacy-движок (скриншоты, CGEvent/SendInput-клики, ZIZ_DESKTOP_ENGINE)
+убран без фолбэка на Mac/Windows и сервере; озвучка ответов убрана на обоих клиентах;
+Mac — новая «пилюля» у курсора (три точки, без иконок) и остров у выреза (Dynamic Island).
+Серверный код и оба клиента собираются и проходят тесты (включая новый Swift test target
+`macos/Tests/ZizTests`); бинарник agent-desktop встраивается `fetch-agent-desktop.sh`,
+закреплён на v1.3.1 и реально скачан/проверен (sha256 архива) для mac-arm64/mac-x64/win-x64
+в этой сессии — см. `todo/task-45.md`.
 
 ## Общие правила
 

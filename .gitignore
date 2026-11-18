@@ -7,6 +7,9 @@ build/
 *.exe
 .swiftpm/
 macos/Ziz.xcodeproj/
+macos/Resources/agent-desktop
+macos/Resources/agent-desktop.version
+macos/Resources/*.agent-desktop
 xcuserdata/
 server/internal/sites/templates/preview/
 server/internal/docgen/testdata/out/

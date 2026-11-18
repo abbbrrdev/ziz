@@ -189,26 +189,3 @@ final class Listener {
         return d
     }
 }
-
-/// Reads answers aloud in Russian (can be turned off in the menu).
-@MainActor
-final class Speaker {
-    private let synth = AVSpeechSynthesizer()
-    var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: "speak") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "speak") }
-    }
-
-    func say(_ text: String) {
-        guard enabled else { return }
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: clean)
-        u.voice = AVSpeechSynthesisVoice(language: "ru-RU")
-        u.rate = 0.5
-        synth.speak(u)
-    }
-
-    func stop() { synth.stopSpeaking(at: .immediate) }
-}

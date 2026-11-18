@@ -1,16 +1,14 @@
 //go:build windows
 
-// Задача 44: runs agent-desktop (https://github.com/vercel-labs/agent-desktop,
-// Apache-2.0) as a subprocess for every "desk" job. The server decides the
-// full command and argument list; this file only executes it and returns
-// the raw JSON envelope — never parsed, never edited.
-//
-// Packaging note (not done here — needs the actual binary + build.bat/Makefile
-// changes, which this environment can't run): ship agent-desktop.exe next
-// to Ziz.exe (preferred over relying on a PATH install, which may be
-// missing or a different version on a fresh Windows machine) plus its
-// LICENSE/NOTICE per Apache-2.0. agentDesktopPath below falls back to PATH
-// so the app still works before that packaging step lands.
+// Задача 44/45: runs agent-desktop (https://github.com/vercel-labs/agent-desktop,
+// Apache-2.0) as a subprocess for every "desk" job — the only engine left
+// for a real computer (задача 45 removed the old screenshot/SendInput engine
+// without a fallback). The server decides the full command and argument
+// list; this file only executes it and returns the raw JSON envelope —
+// never parsed, never edited. agent-desktop.exe ships next to Ziz.exe (see
+// Makefile/deploy/fetch-agent-desktop.sh) plus its LICENSE/NOTICE per
+// Apache-2.0; agentDesktopPath below still falls back to PATH for a dev
+// build without that step.
 package main
 
 import (

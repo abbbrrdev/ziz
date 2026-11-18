@@ -5,10 +5,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
-	"os/exec"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 )
@@ -200,32 +197,4 @@ func wav(pcm []byte) []byte {
 	b = append(b, "data"...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(pcm)))
 	return append(b, pcm...)
-}
-
-// say reads text aloud with the Windows speech synthesizer (a Russian voice
-// if one is installed). One phrase at a time: a new one interrupts the old.
-var speaking struct {
-	mu  sync.Mutex
-	cmd *exec.Cmd
-}
-
-func say(text string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return
-	}
-	speaking.mu.Lock()
-	if speaking.cmd != nil && speaking.cmd.Process != nil {
-		_ = speaking.cmd.Process.Kill()
-	}
-	script := `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ` +
-		`$ru = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'ru*' } | Select-Object -First 1; ` +
-		`if ($ru) { $s.SelectVoice($ru.VoiceInfo.Name) }; $s.Rate = -1; ` +
-		`$s.Speak([Console]::In.ReadToEnd())`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.Stdin = strings.NewReader(text)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
-	speaking.cmd = cmd
-	speaking.mu.Unlock()
-	go func() { _ = cmd.Run() }()
 }

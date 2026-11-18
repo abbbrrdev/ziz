@@ -84,18 +84,18 @@ struct CodeAgentRunner {
         let blockReasons = try await scanStaged(dir: dir)
         if !blockReasons.isEmpty {
             _ = try? await run("/usr/bin/git", ["-C", dir, "reset"], cwd: dir) // unstage; never commit
-            return JobResult(id: job.id, screenshot: nil, ok: true, error: nil, diff: nil, remote: nil, blocked: true, reasons: blockReasons)
+            return JobResult(id: job.id, ok: true, error: nil, diff: nil, remote: nil, blocked: true, reasons: blockReasons)
         }
 
         let diff = try await run("/usr/bin/git", ["-C", dir, "diff", "--cached", "--stat"], cwd: dir)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if diff.isEmpty {
-            return JobResult(id: job.id, screenshot: nil, ok: true, error: nil, diff: "", remote: nil)
+            return JobResult(id: job.id, ok: true, error: nil, diff: "", remote: nil)
         }
         let message = instruction.isEmpty ? "Ziz: \(job.agent ?? "агент")" : instruction
         _ = try await run("/usr/bin/git", ["-C", dir, "commit", "-m", message], cwd: dir)
         let remote = try await run("/usr/bin/git", ["-C", dir, "remote", "get-url", "origin"], cwd: dir)
-        return JobResult(id: job.id, screenshot: nil, ok: true, error: nil,
+        return JobResult(id: job.id, ok: true, error: nil,
                           diff: diff, remote: remote.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
@@ -110,7 +110,7 @@ struct CodeAgentRunner {
             throw CodeAgentError.message("ветка «\(branch)» не похожа на созданную Ziz — не пушу")
         }
         _ = try await run("/usr/bin/git", ["-C", dir, "push", "-u", "origin", branch], cwd: dir)
-        return JobResult(id: job.id, screenshot: nil, ok: true, error: nil, diff: nil, remote: nil)
+        return JobResult(id: job.id, ok: true, error: nil, diff: nil, remote: nil)
     }
 
     // MARK: - pre-commit scan

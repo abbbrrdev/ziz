@@ -18,10 +18,6 @@ var (
 	pSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
 	pSetProcessDPIAware            = user32.NewProc("SetProcessDPIAware")
 	pGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
-	pGetDC                         = user32.NewProc("GetDC")
-	pReleaseDC                     = user32.NewProc("ReleaseDC")
-	pSetCursorPos                  = user32.NewProc("SetCursorPos")
-	pSendInput                     = user32.NewProc("SendInput")
 	pMessageBoxW                   = user32.NewProc("MessageBoxW")
 	pRegisterClassExW              = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW               = user32.NewProc("CreateWindowExW")
@@ -60,14 +56,9 @@ var (
 	pIsWindowVisible               = user32.NewProc("IsWindowVisible")
 	pSendMessageW                  = user32.NewProc("SendMessageW")
 
-	pCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
-	pCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	pSelectObject           = gdi32.NewProc("SelectObject")
-	pBitBlt                 = gdi32.NewProc("BitBlt")
-	pGetDIBits              = gdi32.NewProc("GetDIBits")
-	pDeleteObject           = gdi32.NewProc("DeleteObject")
-	pDeleteDC               = gdi32.NewProc("DeleteDC")
-	pCreateSolidBrush       = gdi32.NewProc("CreateSolidBrush")
+	pSelectObject     = gdi32.NewProc("SelectObject")
+	pDeleteObject     = gdi32.NewProc("DeleteObject")
+	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
 	pSetTextColor           = gdi32.NewProc("SetTextColor")
 	pSetBkMode              = gdi32.NewProc("SetBkMode")
 	pCreateFontW            = gdi32.NewProc("CreateFontW")
@@ -95,25 +86,6 @@ var (
 const (
 	smCXScreen = 0
 	smCYScreen = 1
-
-	inputMouse    = 0
-	inputKeyboard = 1
-
-	mouseeventfLeftDown   = 0x0002
-	mouseeventfLeftUp     = 0x0004
-	mouseeventfRightDown  = 0x0008
-	mouseeventfRightUp    = 0x0010
-	mouseeventfMiddleDown = 0x0020
-	mouseeventfMiddleUp   = 0x0040
-	mouseeventfWheel      = 0x0800
-	mouseeventfHWheel     = 0x1000
-
-	keyeventfExtended = 0x0001
-	keyeventfKeyUp    = 0x0002
-	keyeventfUnicode  = 0x0004
-
-	srccopy    = 0x00CC0020
-	captureblt = 0x40000000
 
 	wsPopup         = 0x80000000
 	wsVisible       = 0x10000000
@@ -238,47 +210,6 @@ type paintStruct struct {
 	RgbReserve [32]byte
 }
 
-type bitmapInfoHeader struct {
-	Size          uint32
-	Width         int32
-	Height        int32
-	Planes        uint16
-	BitCount      uint16
-	Compression   uint32
-	SizeImage     uint32
-	XPelsPerMeter int32
-	YPelsPerMeter int32
-	ClrUsed       uint32
-	ClrImportant  uint32
-}
-
-// INPUT for SendInput (64-bit layout: 4-byte type, padding, 32-byte union).
-type mouseInput struct {
-	Dx, Dy    int32
-	MouseData uint32
-	Flags     uint32
-	Time      uint32
-	Extra     uintptr
-}
-
-type kbdInput struct {
-	Vk, Scan uint16
-	Flags    uint32
-	Time     uint32
-	Extra    uintptr
-	_        [8]byte // pad to the size of the union (MOUSEINPUT)
-}
-
-type mInput struct {
-	Type uint32
-	Mi   mouseInput
-}
-
-type kInput struct {
-	Type uint32
-	Ki   kbdInput
-}
-
 func wstr(s string) *uint16 {
 	p, _ := syscall.UTF16PtrFromString(s)
 	return p
@@ -291,3 +222,12 @@ func messageBox(title, text string) {
 func rgb(r, g, b byte) uintptr { return uintptr(r) | uintptr(g)<<8 | uintptr(b)<<16 }
 
 func ptr(s string) uintptr { return uintptr(unsafe.Pointer(wstr(s))) }
+
+// screenSize is the primary display, in pixels — used to centre the bar and
+// (formerly) to scale the legacy screenshot-based engine's coordinates;
+// задача 45 removed that engine, this is now just window placement.
+func screenSize() (int, int) {
+	w, _, _ := pGetSystemMetrics.Call(smCXScreen)
+	h, _, _ := pGetSystemMetrics.Call(smCYScreen)
+	return int(w), int(h)
+}

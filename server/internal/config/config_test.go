@@ -273,23 +273,17 @@ func TestLoadBrowserbaseSettings(t *testing.T) {
 	}
 }
 
-func TestLoadDesktopEngineSettings(t *testing.T) {
+func TestLoadDesktopSnapshotMaxNodes(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	c, err := Load("does-not-exist.env")
-	if err != nil || c.DesktopEngine != "agent-desktop" || c.DesktopSnapshotMaxNodes != 300 {
+	if err != nil || c.DesktopSnapshotMaxNodes != 300 {
 		t.Fatalf("defaults = %#v, %v", c, err)
 	}
-	t.Setenv("ZIZ_DESKTOP_ENGINE", "legacy")
 	t.Setenv("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES", "50")
 	c, err = Load("does-not-exist.env")
-	if err != nil || c.DesktopEngine != "legacy" || c.DesktopSnapshotMaxNodes != 50 {
+	if err != nil || c.DesktopSnapshotMaxNodes != 50 {
 		t.Fatalf("explicit = %#v, %v", c, err)
 	}
-	t.Setenv("ZIZ_DESKTOP_ENGINE", "both")
-	if _, err := Load("does-not-exist.env"); err == nil {
-		t.Fatal("invalid ZIZ_DESKTOP_ENGINE accepted")
-	}
-	t.Setenv("ZIZ_DESKTOP_ENGINE", "agent-desktop")
 	t.Setenv("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES", "0")
 	if _, err := Load("does-not-exist.env"); err == nil {
 		t.Fatal("non-positive ZIZ_DESKTOP_SNAPSHOT_MAX_NODES accepted")

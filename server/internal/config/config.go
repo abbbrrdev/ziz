@@ -109,13 +109,12 @@ type Config struct {
 	DesktopURL    string // ZIZ_DESKTOP_URL: how computers reach the server (goes into connection codes)
 	DesktopToken  string // ZIZ_DESKTOP_TOKEN (optional, legacy): one computer «Мой компьютер» with this token
 	DesktopOwner  string // ZIZ_DESKTOP_OWNER: who helps with that computer (chat handle, e.g. tg:627500744)
-	ComputerModel string // ZIZ_COMPUTER_MODEL: model with the `computer` tool (legacy engine) or the ordinary tool-calling model (agent-desktop engine)
-	// DesktopEngine (задача 44): "agent-desktop" drives the Mac/Windows app
-	// through https://github.com/vercel-labs/agent-desktop's accessibility
-	// tree instead of screenshots; "legacy" always uses the old OpenAI
-	// `computer` tool — only meant for the period while clients update,
-	// see internal/desktop.DispatchRunner.
-	DesktopEngine           string // ZIZ_DESKTOP_ENGINE: agent-desktop (default) | legacy
+	// ComputerModel is the ordinary tool-calling model agent-desktop
+	// (задача 44/45) drives through internal/desktop.AgentDesktopRunner —
+	// the only engine for a person's real computer; a client that never
+	// reported an agent-desktop version gets a friendly refusal instead
+	// (internal/desktop.DispatchRunner), never this model.
+	ComputerModel           string // ZIZ_COMPUTER_MODEL
 	DesktopSnapshotMaxNodes int    // ZIZ_DESKTOP_SNAPSHOT_MAX_NODES, default 300
 	BrowserBin              string // ZIZ_BROWSER_BIN: Chromium executable (default google-chrome-stable)
 	BrowserMax              int    // ZIZ_BROWSER_MAX: simultaneous cloud browser sessions (default 2)
@@ -643,12 +642,6 @@ func Load(envFile string) (*Config, error) {
 	}
 	c.DesktopOwner = NormalizeHandle(get("ZIZ_DESKTOP_OWNER", ""))
 	c.ComputerModel = get("ZIZ_COMPUTER_MODEL", "gpt-6.1-sol")
-	c.DesktopEngine = strings.ToLower(strings.TrimSpace(get("ZIZ_DESKTOP_ENGINE", "agent-desktop")))
-	switch c.DesktopEngine {
-	case "agent-desktop", "legacy":
-	default:
-		return nil, errors.New("ZIZ_DESKTOP_ENGINE must be agent-desktop or legacy")
-	}
 	if c.DesktopSnapshotMaxNodes, err = strconv.Atoi(get("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES", "300")); err != nil || c.DesktopSnapshotMaxNodes < 1 {
 		return nil, errors.New("ZIZ_DESKTOP_SNAPSHOT_MAX_NODES must be a positive integer")
 	}

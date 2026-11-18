@@ -20,7 +20,10 @@ let package = Package(
                 .linkedFramework("Speech"),
                 .linkedFramework("Security"),
             ]
-        )
+        ),
+        // Pure-function tests only (задача 45) — island geometry, binary search
+        // order — nothing that touches AppKit/the network. `swift test`.
+        .testTarget(name: "ZizTests", dependencies: ["Ziz"], path: "Tests/ZizTests")
     ],
     swiftLanguageVersions: [.v5]
 )

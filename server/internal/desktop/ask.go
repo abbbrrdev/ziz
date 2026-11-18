@@ -31,6 +31,17 @@ type AskRequest struct {
 	App        string `json:"app,omitempty"`        // the app in front: «Safari», «Почта»
 	Width      int    `json:"width,omitempty"`      // screenshot size in pixels
 	Height     int    `json:"height,omitempty"`
+	// ScreenWidth/ScreenHeight are the real display size in points (Mac:
+	// NSScreen/SCDisplay points — what agent-desktop's own bounds use).
+	// On a display wider than the screenshot's own cap (e.g. a 14"/16"
+	// MacBook with a notch: ~1470/1512pt logical width vs the ≤1280px
+	// screenshot), Width/Height are a *downscaled* copy of this same point
+	// space — LocateByRef needs both to turn element bounds (full-resolution
+	// points) into the screenshot-pixel coordinates Target.X/Y promises
+	// (задача 45 — the teaching arrow landed in the wrong place on Retina).
+	// Zero on an older client: LocateByRef then skips scaling, same as before.
+	ScreenWidth  float64 `json:"screen_width,omitempty"`
+	ScreenHeight float64 `json:"screen_height,omitempty"`
 }
 
 // Target is where the pointer should fly, in screenshot pixels.
@@ -161,15 +172,16 @@ func (a *Asker) Decide(ctx context.Context, req AskRequest, os string, linked bo
 }
 
 // LocateByRef finds the described target in a fresh agent-desktop snapshot
-// (задача 44 п.4) and returns the pixel center of its bounds — no vision
-// model involved. app narrows the snapshot to the app in front, same as
-// the main AgentDesktopRunner loop. False means the device has no
-// agent-desktop, the tree came back empty, or no element is a plausible
-// match for target; callers fall back to the old screenshot-based Locate.
-func (a *Asker) LocateByRef(ctx context.Context, dev Hands, app, target string) (Target, bool) {
+// (задача 44 п.4) and returns the center of its bounds in the same pixel
+// space as req's own screenshot — no vision model involved. req.App narrows
+// the snapshot to the app in front, same as the main AgentDesktopRunner
+// loop. False means the device has no agent-desktop, the tree came back
+// empty, or no element is a plausible match for target; callers fall back
+// to the old screenshot-based Locate.
+func (a *Asker) LocateByRef(ctx context.Context, dev Hands, req AskRequest, target string) (Target, bool) {
 	args := []string{"-i", "--include-bounds"}
-	if app != "" {
-		args = append(args, "--app", app)
+	if req.App != "" {
+		args = append(args, "--app", req.App)
 	}
 	res, err := dev.Do(ctx, Job{Kind: "desk", Command: "snapshot", Args: args})
 	if err != nil {
@@ -185,6 +197,14 @@ func (a *Asker) LocateByRef(ctx context.Context, dev Hands, app, target string) 
 		return Target{}, false
 	}
 	x, y := best.Bounds.Center()
+	// best.Bounds is in full-resolution screen points; req.Width/Height is a
+	// screenshot possibly downscaled from that same point space (задача 45) —
+	// rescale so Target lands in the screenshot's own pixel coordinates,
+	// matching what the client's Shot.toScreen expects.
+	if req.ScreenWidth > 0 && req.ScreenHeight > 0 && req.Width > 0 && req.Height > 0 {
+		x *= float64(req.Width) / req.ScreenWidth
+		y *= float64(req.Height) / req.ScreenHeight
+	}
 	return Target{X: int(x), Y: int(y), Label: shortLabel(target)}, true
 }
 
@@ -349,7 +369,7 @@ func (h *Hub) handleAsk(ctx context.Context, d Device, req AskRequest) {
 		h.send(d.ID, Job{Kind: "answer", Text: dec.Say, Paste: dec.Write})
 	case dec.Point != "":
 		j := Job{Kind: "answer", Text: dec.Say}
-		if t, ok := h.Ask.LocateByRef(ctx, deviceRef{h, d.ID}, req.App, dec.Point); ok {
+		if t, ok := h.Ask.LocateByRef(ctx, deviceRef{h, d.ID}, req, dec.Point); ok {
 			j.Point = &t
 		} else if t, ok := h.Ask.Locate(ctx, req.Screenshot, dec.Point); ok {
 			j.Point = &t

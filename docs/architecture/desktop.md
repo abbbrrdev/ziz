@@ -9,8 +9,8 @@
   `ziz device add <имя> [tg:…] [--url=http://адрес:8788]` → код подключения `URL#токен`,
   `ziz device list|helper|remove`. Hub слушает ZIZ_DESKTOP_ADDR, а локальная панель
   127.0.0.1:8787 требует `ZIZ_HTTP_TOKEN`: POST /desktop/poll (long-poll Job
-  step|screenshot|confirm|say|done|desk; ?os=mac|windows&agent_desktop=<версия>),
-  /desktop/result (скриншот PNG base64 или, для desk, конверт agent-desktop как есть),
+  confirm|say|answer|linked|done|desk; ?os=mac|windows&agent_desktop=<версия>),
+  /desktop/result (для desk — конверт agent-desktop как есть),
   /desktop/task (текстом), /desktop/voice (WAV → speech → задача), /desktop/stop.
   Задача от помощника (computer_task) → «say» человеку за компьютером «меня попросили
   помочь» → итог заметкой в разговор помощника. Голосовая просьба за компьютером → итог
@@ -26,25 +26,23 @@
   память, кино, напоминания и computer_task; ответ уходит на экран (Job «answer»).
   desktop.WithDevice/DeviceFrom в ctx: computer_task с этого компьютера идёт на него
   же и итог показывается там, а не в чате.
-  Быстрый путь /desktop/ask (ask.go): {text, screenshot, app, width, height} → Asker.Decide
-  (ZIZ_VISION_MODEL, по умолчанию основная модель) выбирает одно: ответ словами,
-  point_at{target, explanation} → сначала Asker.LocateByRef (снимок agent-desktop с
-  `--include-bounds`, совпадение по словам имени элемента → центр bounds), при неудаче —
-  старый Asker.Locate (ZIZ_COMPUTER_MODEL «наведи курсор на…» по скриншоту) → Job{answer,
-  text, point}; write_text → Job{answer, text, paste}; do_on_computer → обычная задача
-  Runner'а; ask_ziz (только связанный компьютер) → hub.Assistant. /desktop/transcribe —
+  Быстрый путь /desktop/ask (ask.go): {text, screenshot, app, width, height, screen_width,
+  screen_height} → Asker.Decide (ZIZ_VISION_MODEL, по умолчанию основная модель) выбирает
+  одно: ответ словами, point_at{target, explanation} → сначала Asker.LocateByRef (снимок
+  agent-desktop с `--include-bounds`, совпадение по словам имени элемента → центр bounds,
+  масштабированный к пикселям присланного скриншота через screen_width/screen_height —
+  задача 45, иначе стрелка улетала не туда на экране шире 1280 точек, например с вырезом),
+  при неудаче — старый Asker.Locate (ZIZ_COMPUTER_MODEL «наведи курсор на…» по скриншоту) →
+  Job{answer, text, point}; write_text → Job{answer, text, paste}; do_on_computer → обычная
+  задача Runner'а; ask_ziz (только связанный компьютер) → hub.Assistant. /desktop/transcribe —
   WAV → {text}.
 
-### Движок управления компьютером (задача 44)
+### Движок управления компьютером (задача 44/45)
 
-- Два движка за `Runner`-интерфейсом, выбирает `DispatchRunner` (`dispatch_runner.go`)
-  по `ZIZ_DESKTOP_ENGINE` и тому, сообщил ли клиент версию agent-desktop на последнем
-  poll: **legacy** `OpenAIRunner` — Responses API с tool `{"type":"computer"}`
-  (`ZIZ_COMPUTER_MODEL`), скриншоты и клики по пикселям, safety checks → «Продолжить?»;
-  **agent-desktop** `AgentDesktopRunner` (`agentdesktop.go`) — обычная текстовая
-  модель-с-инструментами (тот же `ZIZ_COMPUTER_MODEL`, но через `internal/claude`,
-  любой провайдер) ведёт [agent-desktop](https://github.com/vercel-labs/agent-desktop)
-  (Apache-2.0) на клиенте по дереву доступности: `snapshot(-i)` → модель вызывает
+- Один движок за `Runner`-интерфейсом: `AgentDesktopRunner` (`agentdesktop.go`) — обычная
+  текстовая модель-с-инструментами (`ZIZ_COMPUTER_MODEL`, через `internal/claude`, любой
+  провайдер) ведёт [agent-desktop](https://github.com/vercel-labs/agent-desktop) (Apache-2.0)
+  на клиенте по дереву доступности: `snapshot(-i)` → модель вызывает
   snapshot/find/click/type/set_value/select/toggle/scroll/press/launch/focus_window/
   wait/screenshot → клиент запускает подпроцесс `agent-desktop <command> <args>`
   (чувствительный текст type/set_value — только через `--stdin`, не в args) → JSON-конверт
@@ -52,60 +50,151 @@
   после обычного действия — новый snapshot. `STALE_REF`/`AMBIGUOUS_TARGET` → сразу новый
   snapshot; тот же вызов повторяется ещё раз только если `error.disposition.retry=="safe"`.
   Пустое дерево (игра, canvas, удалённый стол) → фолбэк на их же команду `screenshot`,
-  картинка уходит модели как image-блок. `security.go`: по роли/имени элемента из снимка —
-  останов и Job`{confirm}` перед click/type/set_value/select/toggle на пароле, карте, коде,
-  кнопках оплаты/удаления/отправки (ru+en regex, как `internal/browserbase`'s `sensitivePage`);
-  тот же файл вычищает из имён/значений элементов попытки prompt-injection тем же приёмом,
-  что `browserbase`'s `pageData` для текста страниц — текст экрана для модели всегда данные,
-  не инструкции. `ZIZ_DESKTOP_SNAPSHOT_MAX_NODES` (по умолчанию 300) режет гигантское дерево
-  (загруженная веб-страница, таблица) до разумного размера промпта.
+  картинка уходит модели как image-блок. Системный промт прямо говорит открывать/переключать
+  приложения инструментом `launch`/`focus_window`, а не горячими клавишами Spotlight/Пуск
+  (задача 45 — живой тест показал, что без этого модель лезла в Spotlight по клавишам).
+  `security.go`: по роли/имени элемента из снимка — останов и Job`{confirm}` перед
+  click/type/set_value/select/toggle на пароле, карте, коде, кнопках оплаты/удаления/отправки
+  (ru+en regex, как `internal/browserbase`'s `sensitivePage`); тот же файл вычищает из
+  имён/значений элементов попытки prompt-injection тем же приёмом, что `browserbase`'s
+  `pageData` для текста страниц — текст экрана для модели всегда данные, не инструкции.
+  `ZIZ_DESKTOP_SNAPSHOT_MAX_NODES` (по умолчанию 300) режет гигантское дерево (загруженная
+  веб-страница, таблица) до разумного размера промпта.
   Учёт — `usage.FeatureComputer`, контекст выставляется в `Hub.Start` (по `Task.Helper`,
   иначе `Task.Device.Owner`), значит действует для обоих путей — и `computer_task` из чата,
   и голосовой/`ask`-запрос за самим компьютером.
-- Протокол hub не меняет старые Job `step`/`screenshot` — они остаются для `legacy`;
-  `desk` — третий, параллельный вид Job (`Command`, `Args`, `Stdin` → `Result.Envelope`).
-  Клиент сообщает версию agent-desktop на каждом poll (`?agent_desktop=<версия>`, пусто —
-  «старый клиент»); `DispatchRunner` поэтому может переключить движок на сервере без
-  одновременного обновления всех компьютеров.
+- **Задача 45 убрала старый движок (скриншоты + OpenAI `computer` tool, клики по пикселям)
+  без фолбэка** — `DispatchRunner` (`dispatch_runner.go`) больше не выбирает между двумя
+  движками, он только решает, разрешено ли вообще управлять этим компьютером: клиент,
+  который ни разу не сообщил версию agent-desktop на poll, получает текстом «Обновите Ziz
+  для Mac/Windows…» и до реального запуска Runner'а не доходит. `OpenAIRunner` (`runner.go`)
+  как Go-тип остался — его по-прежнему использует только облачный браузер
+  (`internal/app/cloudbrowser.go`, Linux, одна вкладка без вырезов и agent-desktop), к
+  Mac/Windows он больше не имеет отношения. `ZIZ_DESKTOP_ENGINE` убран из конфига — выбора
+  движков больше нет.
+- Job `desk` (`Command`, `Args`, `Stdin` → `Result.Envelope`) — единственный вид задачи,
+  который реально доходит до Mac/Windows-клиента; `step`/`screenshot` остались в протоколе
+  только для облачного браузера (другая `Hands`-реализация, не настоящий компьютер). Клиент
+  сообщает версию agent-desktop на каждом poll (`?agent_desktop=<версия>`, пусто — «нет
+  agent-desktop» → `DispatchRunner` отвечает, не пытаясь управлять).
 - Клиенты (Mac `AgentDesktop.swift`, Windows `agentdesktop.go`) запускают `agent-desktop`
   подпроцессом и возвращают конверт как есть, не разбирая его; ищут бинарник сначала
-  рядом с приложением (бандл), потом в типичных путях установки/PATH. **Бинарник
-  agent-desktop НЕ встроен** — это отдельный шаг для Xcode-проекта/сборки Windows
-  (скачать релиз, положить рядом с приложением + LICENSE/NOTICE Apache-2.0, упомянуть в
-  «О программе»); до этого шага `cachedVersion()`/`agentDesktopVersion()` возвращают "",
-  и сервер ведёт такой компьютер через `legacy` независимо от `ZIZ_DESKTOP_ENGINE`.
+  встроенным в приложение, затем в типичных путях установки (`/opt/homebrew/bin`,
+  `/usr/local/bin`, PATH) — для разработки или если встроенный бинарник не поставился.
+  `fetch-agent-desktop.sh` (закреплён на v1.3.1, вызывается из `make macos`/`make windows`)
+  скачивает и кладёт бинарник на **стадию перед сборкой** — `macos/Resources/agent-desktop`
+  / `windows/bin/agent-desktop.exe`; релизы agent-desktop — архивы `.tar.gz`, sha256
+  проверяется на архиве (это и есть опубликованный хэш релиза), затем `tar` + поиск файла
+  `agent-desktop`/`agent-desktop.exe` внутри (раскладка архива не фиксирована) → `chmod +x`
+  → `dest`; «уже на месте» проверяется файлом-маркером `<dest>.version`, не хэшем бинарника
+  (у бинарника своего устойчивого хэша здесь нет — хэш был у архива). LICENSE/NOTICE
+  agent-desktop (Apache-2.0) берутся из архива, если там есть, иначе — raw.githubusercontent;
+  на Mac `macos/build.sh` (не Xcode-путь — там это не подключено) переносит бинарник из
+  стадии в **`Contents/Helpers/agent-desktop`** внутри `.app` (не `Contents/Resources` —
+  там место для данных, не исполняемых файлов) и подписывает его тем же сертификатом, что
+  и всё приложение, `--timestamp=none`, **до** подписи `.app` целиком, затем проверяет
+  итог `codesign --verify --deep --strict` (падает со внятной ошибкой, если подпись
+  разошлась) — так `AgentDesktop.swift` ищет бинарник в `Contents/Helpers`, не в
+  `Contents/Resources`. Identity для подписи — `ZIZ_SIGN_IDENTITY`, если задан, иначе первый
+  валидный `Apple Development` из `security find-identity`, пропуская строки с
+  `REVOKED`/`EXPIRED` (задача 45, второй проход — отозванный сертификат один раз реально
+  подписал .app, и macOS убрала его в Корзину как вредоносное).
+  кладутся рядом с бинарником и упомянуты в пункте меню «О программе…» (версия agent-desktop
+  там же).
 
 ## macOS-клиент
 
 - Без окна: иконка ✦ в меню-баре. Как Clicky (github.com/dabit3/clicky): удерживать ⌃⌥
   (`PushToTalk.swift`, глобальный монитор `flagsChanged`; <0.3 с или ⌃⌥+клавиша — отмена)
-  → «пилюля» у курсора с иконкой приложения впереди, волной и живым текстом (Apple Speech
-  ru-RU на устройстве, `Listener.swift`; без `NSSpeechRecognitionUsageDescription` или
-  разрешения — WAV → `/desktop/transcribe`). Отпустил → скриншот (`Screen.captureShot`, JPEG
-  ≤1280, окна Ziz исключены) + текст + имя приложения → POST `/desktop/ask`. Ответ — Job
-  `answer`: text (вслух), point (стрелка летит по дуге к элементу с подписью, `Overlay.point`)
-  или paste (`TextInserter`: буфер + ⌘V в запомненное приложение, старый буфер возвращается).
-  ⌥Space — остров у выреза (`Island.swift`): сказать или напечатать то же самое, тоже через
-  `/desktop/ask`. Токен — в Связке ключей; сам регистрируется, меню «Связать с
-  Telegram/WhatsApp…» показывает код. Исполнение задач: CGEvent (`Input.swift`),
-  ScreenCaptureKit, кольцо кликов (`Overlay.mark`), Esc — стоп. `voiceAvailable`/
-  `speechAvailable`: без ключей в Info.plist (голый бинарник из Xcode/SwiftPM) к микрофону/
-  Speech не обращаемся — иначе macOS убивает приложение.
-- `AgentDesktop.swift` (задача 44): Job `desk` → подпроцесс `agent-desktop <command> <args>`
+  → «пилюля» у курсора (`PillView` в `Island.swift`): только три анимированные точки
+  (`ThreeDots`) и короткий текст рядом — распознанная речь (Apple Speech ru-RU на устройстве,
+  `Listener.swift`; без `NSSpeechRecognitionUsageDescription` или разрешения — WAV →
+  `/desktop/transcribe`), затем статус шага; **никаких иконок** — ни приложения, ни Ziz
+  (задача 45). Отпустил → скриншот (`Screen.captureShot`, JPEG ≤1280, окна Ziz исключены) +
+  текст + имя приложения → POST `/desktop/ask`. Ответ — Job `answer`: text, point (стрелка
+  летит по дуге к элементу с подписью, `Overlay.point`) или paste (`TextInserter`: буфер +
+  ⌘V в запомненное приложение, старый буфер возвращается) — **без озвучки** (задача 45 убрала
+  `Speaker`/`AVSpeechSynthesizer` целиком; голосовой ввод и распознавание остались).
+  ⌥Space — остров у выреза (`Island.swift`, `IslandWindows`): сказать или напечатать то же
+  самое, тоже через `/desktop/ask`. Токен — в Связке ключей; сам регистрируется, меню
+  «Связать с Telegram/WhatsApp…» показывает код. Esc или клик вне острова — стоп/свернуть.
+  `voiceAvailable`/`speechAvailable`: без ключей в Info.plist (голый бинарник из Xcode/SwiftPM)
+  к микрофону/Speech не обращаемся — иначе macOS убивает приложение.
+- **Остров (задача 45)** — `NotchIslandShape` (чёрная форма, флеш с верхом экрана, скруглены
+  только нижние углы, с вырезанной «дырой» под вырез — even-odd fill двух подпутей) и
+  `IslandGeometry` (чистые функции без AppKit, `Tests/ZizTests/IslandGeometryTests.swift`):
+  `notch(screenWidth:safeAreaTop:auxLeft:auxRight:)` читает `NSScreen.safeAreaInsets.top` +
+  `auxiliaryTopLeftArea`/`auxiliaryTopRightArea` (nil/0 на внешнем мониторе → `exists=false`,
+  форма рисуется без дыры, тот же код); `compact`/`expandedWidth` — размеры «уха» у выреза и
+  раскрытой ширины. `IslandWindows.place()` пересчитывает размер под режим (`.input` без
+  текста/подсказки — компакт: только точки, без текста — чтобы ничего не попало под сам
+  вырез; как только есть что сказать — ширина/высота растут) и двигает окно
+  `NSAnimationContext`'ом с «пружинящей» кривой — вниз из выреза. Контент получает верхний
+  паддинг ≥ глубины выреза, поэтому текст и кнопки физически не могут оказаться под дырой.
+  Состояния: слушаю/думаю — `.input` (точки, без текста), «делаю шаг» — `.working` (подпись),
+  подтверждение — новый `.confirm` (текст + кнопки Продолжить/Стоп прямо в острове, не
+  системный `NSAlert`; `IslandWindows.confirm(_:) async -> Bool` — continuation, которую
+  разрешает тап по кнопке или Esc/клик вне), готово/ошибка — `.answer` (плавно прячется через
+  `seconds`). Отдельного «орба» у курсора для ⌥Space больше нет — компакт-состояние острова
+  сам играет эту роль; у курсора всего одна «пилюля», общая для ⌃⌥ и ⌥Space-слушания.
+- `AgentDesktop.swift` (задача 44/45): Job `desk` → подпроцесс `agent-desktop <command> <args>`
   (`Process`, stdin — pipe для чувствительного текста, stdout — конверт как есть в
   `Result.envelope`); не бросает ошибку на ненулевой exit code — конверт сам несёт
   `ok`/`error`. `Client.send` отдельно перепарсивает `envelope` из `String` в настоящий
   вложенный JSON перед отправкой (Codable иначе заэкранирует его как строку, а серверный
   `json.RawMessage` ждёт значение, не строку). `cachedVersion()` — `agent-desktop --version`
-  один раз при старте, идёт в `?agent_desktop=` на каждом poll.
+  один раз при старте, идёт в `?agent_desktop=` на каждом poll. Поиск бинарника —
+  `pickBinaryPath` (чистая функция, `Tests/ZizTests/AgentDesktopBinaryPathTests.swift`):
+  встроенный в бандл (`Bundle.main`) → `/opt/homebrew/bin` → `/usr/local/bin` →
+  `~/.npm-global/bin` → PATH (свой парсинг `$PATH`, без сабпроцесса `which`).
+  `permissionsReport()` — вызывает `agent-desktop permissions` для меню «Разрешения macOS…».
+  Разрешения: `Permissions.missingItems` (Accessibility, Screen Recording) с прямой ссылкой
+  на нужный раздел Настроек (`x-apple.systempreferences:…`); при первом запуске —
+  `promptMissingPermissionsOnce()` показывает это один раз автоматически, кнопка в меню —
+  всегда.
+- Legacy убран без следа (задача 45): `Input.swift` (CGEvent-клики по координатам модели),
+  `Screen.capturePNG` (полноразмерный скриншот для старого Job `step`/`screenshot`),
+  `Overlay.mark` (кольцо на месте клика) — удалены, Job `step`/`screenshot` больше не
+  обрабатываются клиентом (сервер их больше не присылает настоящему компьютеру, см. выше).
 
 ## Windows-клиент
 
-- `agentdesktop.go` (задача 44, `//go:build windows`): то же самое, что `AgentDesktop.swift`,
-  на `os/exec` — `agentDesktopPath()` ищет `agent-desktop.exe` рядом с `Ziz.exe`, иначе
-  через PATH; `runAgentDesktop` пишет `Stdin` в `cmd.Stdin` (не в args), не считает ненулевой
-  exit code ошибкой (конверт сам несёт `ok`/`error`). `Job`/`Result` здесь проще макОС-версии
+- `agentdesktop.go` (задача 44/45, `//go:build windows`): то же самое, что `AgentDesktop.swift`,
+  на `os/exec` — `agentDesktopPath()` ищет `agent-desktop.exe` рядом с `Ziz.exe`
+  (`windows/bin/agent-desktop.exe`, кладёт `fetch-agent-desktop.sh`), иначе через PATH;
+  `runAgentDesktop` пишет `Stdin` в `cmd.Stdin` (не в args), не считает ненулевой exit code
+  ошибкой (конверт сам несёт `ok`/`error`). `Job`/`Result` здесь проще макОС-версии
   (`main.go`): без point/paste/exec/push — только то, что реально используется этим
   клиентом; `Result.Envelope` — обычный `json.RawMessage` (без обходного перепарсивания,
   которое нужно Swift Codable). `agentDesktopVersion()` — один раз при старте, в
   `?agent_desktop=` на каждом poll.
+- Задача 45 убрала на Windows ровно то же, что на Mac: `input.go` (SendInput-клики по
+  координатам модели + GDI BitBlt-скриншот для Job `step`/`screenshot`) целиком удалён,
+  `screenSize()` переехал в `win32.go` (его отдельно использует позиционирование панели);
+  `say()`/`speak()` (PowerShell `System.Speech`) и пункт меню «Озвучивать ответы» убраны —
+  голосовой вывод исчез полностью, голосовой ввод (`voice.go`, winmm) остался. Кольцо
+  клика (`ui.go`: `showMark`/`hideMark`/окно `ui.mark`) больше никто не включает — живо, но
+  неактивно; не тронуто отдельно, чтобы не рисковать недоступной для проверки Windows-UI-
+  вёрсткой. Меню «О программе…» (`menuAbout`) показывает версию agent-desktop и
+  Apache-2.0-атрибуцию тем же `MessageBoxW`, что и диалог подтверждения.
+
+## Логи «что думает и делает» (задача 46)
+
+- Сервер: `AgentDesktopRunner.Log` (`*slog.Logger`, задаётся в `newDesktopRunner`) пишет
+  Info-строку на каждый шаг — номер, `thought` модели (одна фраза перед вызовом инструмента,
+  добавлена в системный промт `agentdesktop.go`), команду и аргументы, `ok`/код ошибки,
+  сколько элементов в снимке. `thought` и команда едут клиенту и в новом поле `Job.Thought`
+  (JSON `thought`, опциональное — старые клиенты просто игнорируют). Текст ввода (`stdin`
+  type/set-value, или что угодно на цели, которую `security.go` считает чувствительной) в
+  лог не попадает — только `[скрыто, N симв.]`; дерево снимка целиком никогда не логируется.
+- Mac: `Log.swift` — `os.Logger(subsystem: "kz.ziz.mac", category: …)`, три категории:
+  `agent` (задача, 🧠-мысль и ▶︎-команда перед каждым desk-Job, ✓/✗ результат с кодом и
+  временем, подтверждения, финальный ответ), `net` (подключение/регистрация/переподключение,
+  смена адреса сервера), `ui` (состояния острова/пилюли, статусы разрешений). Текст — всегда
+  `privacy: .public` (это наш отладочный инструмент, не чужой краш-лог); `stdin`/`paste` —
+  только длина через `redactedLength(_:)`, тот же принцип, что на сервере.
+- Смотреть логи:
+  - **Xcode**: консоль внизу при `⌘R` — там же видно `print`/крэши.
+  - **Терминал (Mac)**: `log stream --style compact --predicate 'subsystem == "kz.ziz.mac"'`
+    (добавить `&& category == "agent"` и т.п., чтобы сузить).
+  - **Сервер**: `ssh botest@100.95.143.21 "journalctl -u ziz -f | grep desk"`.

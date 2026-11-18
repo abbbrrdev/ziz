@@ -2,23 +2,6 @@ import Foundation
 
 // Wire types — the same JSON as internal/desktop on the server.
 
-struct Point: Codable {
-    var x: Int
-    var y: Int
-}
-
-struct Action: Codable {
-    var type: String
-    var x: Int?
-    var y: Int?
-    var button: String?
-    var text: String?
-    var keys: [String]?
-    var scroll_x: Int?
-    var scroll_y: Int?
-    var path: [Point]?
-}
-
 struct AskPoint: Codable {
     var x: Int
     var y: Int
@@ -27,8 +10,7 @@ struct AskPoint: Codable {
 
 struct Job: Codable {
     var id: String
-    var kind: String // step | screenshot | confirm | say | answer | linked | done | exec | push | desk
-    var actions: [Action]?
+    var kind: String // confirm | say | answer | linked | done | exec | push | desk
     var text: String?
     var point: AskPoint? // answer: fly the pointer here (pixels of the screenshot sent with the question)
     var paste: String?   // answer: paste this where the cursor is
@@ -48,11 +30,13 @@ struct Job: Codable {
     var command: String?
     var args: [String]?
     var stdin: String?
+    // thought (задача 46): the model's own one-line explanation of this
+    // step, purely for logging — this client never acts on it.
+    var thought: String?
 }
 
 struct JobResult: Codable {
     var id: String
-    var screenshot: String?
     var ok: Bool
     var error: String?
 
@@ -166,6 +150,12 @@ final class Client {
             body["screenshot"] = shot.jpeg.base64EncodedString()
             body["width"] = shot.width
             body["height"] = shot.height
+            // the real display size in points, so the server can rescale
+            // agent-desktop's bounds (точка 4 задачи 45 — the teaching arrow
+            // landed in the wrong place when the screenshot is downscaled
+            // from a wider-than-1280pt screen, e.g. a MacBook with a notch).
+            body["screen_width"] = Double(shot.screenWidth)
+            body["screen_height"] = Double(shot.screenHeight)
         }
         let (data, resp) = try await session.data(for: request("desktop/ask", body: try JSONSerialization.data(withJSONObject: body)))
         try check(resp, data)

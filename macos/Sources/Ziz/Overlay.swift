@@ -1,9 +1,11 @@
 import AppKit
 
-/// A transparent, click-through layer over the main screen, never in screenshots:
-///   - a ring where Ziz is about to click (when it works itself);
-///   - a pointer that flies from the mouse to an element and shows a label
-///     (when Ziz teaches: «вот эта кнопка»).
+/// A transparent, click-through layer over the main screen, never in
+/// screenshots: a pointer that flies from the mouse to an element and shows
+/// a label (point_at — «вот эта кнопка»). Задача 45 removed the other use —
+/// a ring where Ziz marked its own clicks — with the legacy pixel-coordinate
+/// engine; agent-desktop clicks by ref, not screen position, so there's
+/// nothing for us to mark any more.
 @MainActor
 final class Overlay {
     private let window: NSWindow
@@ -27,14 +29,6 @@ final class Overlay {
 
     private var height: CGFloat { window.frame.height }
 
-    /// Marks where the next click happens (top-left screen coordinates).
-    func mark(_ p: CGPoint) {
-        hideWork?.cancel()
-        view.ring = CGPoint(x: p.x, y: height - p.y)
-        view.needsDisplay = true
-        window.orderFrontRegardless()
-    }
-
     /// Flies the pointer from the mouse to p (top-left screen coordinates) and keeps it there a while.
     func point(at p: CGPoint, label: String, seconds: Double = 8) {
         hideWork?.cancel()
@@ -44,7 +38,6 @@ final class Overlay {
         let end = CGPoint(x: p.x, y: height - p.y)
         // control point: lift the arc above the straight line
         let mid = CGPoint(x: (start.x + end.x) / 2, y: max(start.y, end.y) + min(220, abs(end.x - start.x) * 0.35 + 60))
-        view.ring = nil
         view.label = label
         view.pointer = start
         view.labelAlpha = 0
@@ -78,14 +71,12 @@ final class Overlay {
 
     func hide() {
         timer?.invalidate()
-        view.ring = nil
         view.pointer = nil
         window.orderOut(nil)
     }
 }
 
 private final class OverlayView: NSView {
-    var ring: CGPoint?
     var pointer: CGPoint?
     var label = ""
     var labelAlpha: CGFloat = 0
@@ -94,17 +85,6 @@ private final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill()
-
-        if let p = ring {
-            let r: CGFloat = 22
-            let circle = NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
-            NSColor(white: 1, alpha: 0.95).setStroke()
-            circle.lineWidth = 5
-            circle.stroke()
-            NSColor(white: 0.08, alpha: 0.95).setStroke()
-            circle.lineWidth = 2.5
-            circle.stroke()
-        }
 
         guard let tip = pointer.map({ CGPoint(x: $0.x, y: $0.y + bounce) }) else { return }
         // the pointer: a black arrow with a white edge, tip exactly at the target

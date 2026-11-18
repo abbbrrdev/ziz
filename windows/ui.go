@@ -45,7 +45,7 @@ const (
 	menuLink
 	menuUnlink
 	menuHelpButton
-	menuSpeak
+	menuAbout
 	menuQuit
 )
 
@@ -71,7 +71,7 @@ var ui struct {
 	markOn, helpOn             bool
 	button                     buttonState
 	trayState                  string
-	linked, speakOn            bool
+	linked                     bool
 	font, bigFont, smallFont   uintptr
 	black                      uintptr
 	hideAt                     time.Time
@@ -180,12 +180,6 @@ func setHelpButton(on bool) {
 	ui.helpOn = on
 	ui.mu.Unlock()
 	refresh()
-}
-
-func setSpeakMenu(on bool) {
-	ui.mu.Lock()
-	ui.speakOn = on
-	ui.mu.Unlock()
 }
 
 // ---- the UI thread ----
@@ -372,7 +366,7 @@ func apply() {
 
 func trayMenu(hwnd uintptr) {
 	ui.mu.Lock()
-	state, linked, helpOn, speakOn := ui.trayState, ui.linked, ui.helpOn, ui.speakOn
+	state, linked, helpOn := ui.trayState, ui.linked, ui.helpOn
 	ui.mu.Unlock()
 	m, _, _ := pCreatePopupMenu.Call()
 	defer pDestroyMenu.Call(m)
@@ -397,7 +391,7 @@ func trayMenu(hwnd uintptr) {
 		item(menuLink, mfString, "Связать с Telegram/WhatsApp…")
 	}
 	item(menuHelpButton, mfString|check(helpOn), "Кнопка «Помоги» на экране (F9)")
-	item(menuSpeak, mfString|check(speakOn), "Озвучивать ответы")
+	item(menuAbout, mfString, "О программе…")
 	pAppendMenuW.Call(m, mfSeparator, 0, 0)
 	item(menuQuit, mfString, "Выйти из Ziz")
 	var p point

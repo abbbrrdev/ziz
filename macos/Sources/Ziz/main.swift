@@ -18,12 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var stateItem: NSMenuItem!
     private var linkItem: NSMenuItem!
     private var unlinkItem: NSMenuItem!
-    private var speakItem: NSMenuItem!
     private let island = IslandWindows()
     private let overlay = Overlay()
     private let listener = Listener()
-    private let speaker = Speaker()
     private let ptt = PushToTalk()
+    private let permissionsScreen = PermissionsScreen()
     private enum VoiceMode { case none, island, ptt }
     private var voiceMode = VoiceMode.none
     private var holding = false               // ⌃⌥ is down
@@ -33,13 +32,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkey: Hotkey?
     private var escMonitor: Any?
     private var localEsc: Any?
+    private var outsideClickMonitor: Any?
     private var busy = false
     private var linked = false
     private let device = Host.current().localizedName ?? "Mac"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenu()
-        Permissions.request()
+        // задача 46 п.7: at every launch where something is missing, not
+        // just the first — the screen's own button drives the actual
+        // requests, nothing fires automatically here.
+        if !Permissions.missingItems.isEmpty {
+            permissionsScreen.show()
+        }
 
         if let url = serverURL() ?? askServer() {
             client = Client(base: url, token: Keychain.get("token") ?? "")
@@ -65,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         localEsc = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             if e.keyCode == UInt16(kVK_Escape) { self?.cancel(); return nil }
             return e
+        }
+        // click outside the island while it's open — стоп/свернуть (задача 45)
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in self?.cancel() }
         }
         if client != nil { Task { await connect() } }
     }
@@ -136,14 +145,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func connect() async {
+        Log.net.info("подключение к \(self.client.base.absoluteString, privacy: .public)")
         if client.token.isEmpty {
             do {
                 let (token, name) = try await client.register(name: device)
                 Keychain.set("token", token)
                 client.token = token
                 setState("✅ \(name) — подключён к Ziz")
+                Log.net.info("зарегистрирован как \(name, privacy: .public)")
             } catch {
                 setState("⚠️ Сервер Ziz недоступен: " + error.localizedDescription)
+                Log.net.error("регистрация не удалась: \(error.localizedDescription, privacy: .public) — переподключение через 10с")
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 return await connect()
             }
@@ -167,11 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let job else { continue }
                 await handle(job)
             } catch is Unauthorized { // removed on the server: register again
+                Log.net.error("сервер не узнал этот компьютер — регистрируюсь снова")
                 Keychain.delete("token")
                 client.token = ""
                 return await connect()
             } catch {
                 setState("⚠️ Нет связи с сервером: " + error.localizedDescription)
+                Log.net.error("опрос сервера не удался: \(error.localizedDescription, privacy: .public)")
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 await refreshMe()
             }
@@ -190,12 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             holding = true
-            speaker.stop()
             overlay.hide()
             if island.model.mode == .input { island.hide() }
             if listener.isRunning { listener.stop(send: false) }
-            let front = NSWorkspace.shared.frontmostApplication
-            island.showPill(appIcon: front == NSRunningApplication.current ? nil : front?.icon)
+            island.showPill()
             Task {
                 // listen first (words come fast), look at the screen meanwhile
                 let ok = await startListening(autoStop: false)
@@ -303,7 +315,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cancel()
             return
         }
-        speaker.stop()
         overlay.hide()
         Task {
             await rememberScreen() // before the island takes the focus
@@ -335,6 +346,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func cancel() {
+        guard island.isOpen || busy || listener.isRunning else { return }
+        if island.model.mode == .confirm { island.model.onConfirm?(false); return }
         if listener.isRunning { listener.stop(send: false) }
         voiceMode = .none
         island.hidePill()
@@ -351,61 +364,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ job: Job) async {
         switch job.kind {
-        case "screenshot", "step":
-            island.hidePill()
-            busy = true
-            island.working((job.text ?? "").isEmpty ? "Работаю…" : job.text!)
-            var result = JobResult(id: job.id, screenshot: nil, ok: true, error: nil)
-            do {
-                let missing = Permissions.missing
-                if !missing.isEmpty {
-                    throw ServerError(message: "включите для Ziz: " + missing.joined(separator: ", ") + " (Системные настройки → Конфиденциальность)")
-                }
-                for a in job.actions ?? [] {
-                    try await Input.perform(a, overlay: overlay)
-                    try await Task.sleep(nanoseconds: 150_000_000)
-                }
-                if job.kind == "step" { try await Task.sleep(nanoseconds: 700_000_000) }
-                result.screenshot = try await Screen.capturePNG().base64EncodedString()
-            } catch {
-                result.ok = false
-                result.error = error.localizedDescription
-            }
-            try? await client.send(result)
         case "confirm":
-            island.working(job.text ?? "Продолжить?")
-            NSApp.activate(ignoringOtherApps: true)
-            let a = NSAlert()
-            a.messageText = "Ziz спрашивает"
-            a.informativeText = job.text ?? "Продолжить?"
-            a.addButton(withTitle: "Да, продолжай")
-            a.addButton(withTitle: "Нет, стоп")
-            let ok = a.runModal() == .alertFirstButtonReturn
-            try? await client.send(JobResult(id: job.id, screenshot: nil, ok: ok, error: nil))
+            island.hidePill()
+            Log.agent.info("подтверждение показано: \(job.text ?? "", privacy: .public)")
+            let ok = await island.confirm(job.text ?? "Продолжить?")
+            Log.agent.info("подтверждение: \(ok ? "продолжить" : "стоп", privacy: .public)")
+            try? await client.send(JobResult(id: job.id, ok: ok, error: nil))
         case "say":
             island.hidePill()
             busy = true
+            Log.agent.info("получена задача: \(job.text ?? "", privacy: .public)")
             island.working(job.text ?? "")
         case "answer":
             island.hidePill()
             let text = job.text ?? ""
+            Log.agent.info("финальный ответ: \(text, privacy: .public)")
             if let paste = job.paste, !paste.isEmpty {
                 island.answer(text.isEmpty ? "Вставил текст" : text, hint: "⌘Z — убрать", seconds: 6)
                 TextInserter.insert(paste, into: askApp)
             } else if let p = job.point, let shot = askShot {
                 island.answer(text, seconds: 12)
                 overlay.point(at: shot.toScreen(x: p.x, y: p.y), label: p.label ?? "", seconds: 10)
-                speaker.say(text)
             } else {
                 island.answer(text, seconds: 12)
-                speaker.say(text)
             }
             askShot = nil
         case "done":
             busy = false
             overlay.hide()
+            Log.agent.info("финальный ответ: \(job.text ?? "Готово", privacy: .public)")
             island.answer(job.text ?? "Готово")
-            speaker.say(job.text ?? "Готово")
         case "linked":
             await refreshMe()
             island.answer(linked ? "Готово! Теперь ⌥Space — это весь Ziz: кино, напоминания и этот компьютер."
@@ -421,11 +409,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "desk":
             // задача 44: run one agent-desktop command and send its JSON
             // envelope back exactly as printed — this client never parses it.
+            if let thought = job.thought, !thought.isEmpty {
+                Log.agent.info("🧠 \(thought, privacy: .public)")
+            }
+            let argsLine = (job.args ?? []).joined(separator: " ")
+            Log.agent.info("▶︎ \(job.command ?? "", privacy: .public) \(argsLine, privacy: .public)\(job.stdin.map { " " + redactedLength($0) } ?? "", privacy: .public)")
+            let started = Date()
             let result: JobResult
             do {
                 result = try await AgentDesktop.run(job: job)
             } catch {
-                result = JobResult(id: job.id, screenshot: nil, ok: false, error: error.localizedDescription)
+                result = JobResult(id: job.id, ok: false, error: error.localizedDescription)
+            }
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            switch (result.ok, envelopeStatus(result.envelope)) {
+            case (false, _):
+                Log.agent.info("✗ \(result.error ?? "", privacy: .public), \(ms, privacy: .public)мс")
+            case (true, let (envOK, _)) where envOK:
+                Log.agent.info("✓ \(ms, privacy: .public)мс")
+            case (true, let (_, code)):
+                Log.agent.info("✗ \(code ?? "?", privacy: .public), \(ms, privacy: .public)мс")
             }
             try? await client.send(result)
         default:
@@ -440,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             result = try await action(job)
         } catch {
-            result = JobResult(id: job.id, screenshot: nil, ok: false, error: error.localizedDescription, diff: nil, remote: nil)
+            result = JobResult(id: job.id, ok: false, error: error.localizedDescription, diff: nil, remote: nil)
         }
         try? await client.send(result)
         busy = false
@@ -471,10 +474,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         linkItem = add(menu, "Связать с Telegram/WhatsApp…", #selector(linkAction))
         unlinkItem = add(menu, "Отвязать", #selector(unlinkAction))
         unlinkItem.isHidden = true
-        speakItem = add(menu, "Озвучивать ответы", #selector(speakAction))
-        speakItem.state = speaker.enabled ? .on : .off
         add(menu, "Разрешения macOS…", #selector(permissionsAction))
         add(menu, "Адрес сервера…", #selector(serverAction))
+        add(menu, "О программе…", #selector(aboutAction))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Выйти из Ziz", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -518,6 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func serverAction() {
         guard let url = askServer() else { return }
         if client == nil || client.base != url {
+            Log.net.info("адрес сервера изменён: \(url.absoluteString, privacy: .public)")
             Keychain.delete("token") // another server: register anew
             client = Client(base: url)
             setState("Подключаюсь к \(url.host ?? "")…")
@@ -525,20 +528,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func speakAction() {
-        speaker.enabled.toggle()
-        speakItem.state = speaker.enabled ? .on : .off
-    }
-
-    @objc private func permissionsAction() {
-        Permissions.request()
-        let missing = Permissions.missing
+    @objc private func aboutAction() {
         let a = NSAlert()
-        a.messageText = missing.isEmpty ? "Все разрешения есть" : "Нужны разрешения"
-        a.informativeText = missing.isEmpty ? "Ziz видит экран и может управлять мышью."
-            : "Системные настройки → Конфиденциальность и безопасность → " + missing.joined(separator: " и ") + " → включите Ziz."
+        a.messageText = "Ziz для Mac"
+        var text = "Управляет компьютером через agent-desktop (github.com/vercel-labs/agent-desktop, Apache License 2.0)."
+        let v = AgentDesktop.cachedVersion()
+        text += v.isEmpty ? "\nagent-desktop не найден на этом компьютере." : "\nВерсия agent-desktop: \(v)."
+        a.informativeText = text
         a.runModal()
     }
+
+    @objc private func permissionsAction() { permissionsScreen.show() }
 }
 
 // main.swift top-level code runs on the main thread; tell the compiler so.

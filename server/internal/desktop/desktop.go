@@ -52,6 +52,12 @@ type Job struct {
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
 	Stdin   string   `json:"stdin,omitempty"`
+	// Thought (задача 46): the model's own one-line Russian explanation of
+	// what it sees and why it's about to do this step — travels alongside a
+	// desk Job purely for logging/visibility on the client (Console/Terminal);
+	// the client never acts on it. Older clients that don't know this field
+	// simply ignore it (additive JSON field).
+	Thought string `json:"thought,omitempty"`
 }
 
 // Action mirrors the Responses API computer actions.
@@ -100,9 +106,9 @@ type Info struct {
 	Name string
 	OS   string // mac | windows
 	// AgentDesktop reports whether the client reported an agent-desktop
-	// version on its last poll (задача 44) — DispatchRunner uses this to
-	// fall back to the legacy OpenAIRunner for a client that hasn't
-	// updated yet, even when ZIZ_DESKTOP_ENGINE prefers agent-desktop.
+	// version on its last poll (задача 44) — DispatchRunner (задача 45)
+	// refuses with a friendly message instead of running anything when
+	// this is false.
 	AgentDesktop bool
 }
 

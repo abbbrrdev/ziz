@@ -72,7 +72,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
 - `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
 - `voice.md` — `internal/voice`: звонки на stdlib, SIP по UDP
-- `desktop.md` — `internal/desktop`: Ziz управляет компьютером через agent-desktop (дерево доступности) или legacy-движок (`ZIZ_DESKTOP_ENGINE`, задача 44)
+- `desktop.md` — `internal/desktop`: Ziz управляет компьютером только через agent-desktop (дерево доступности); без него на клиенте — «обновите Ziz» (задача 44/45). Mac: остров у выреза и «пилюля» у курсора без иконок, без озвучки ответов.
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
 - `browserbase.md` — `internal/browserbase`: Browserbase MCP с кодовой политикой безопасности (`ZIZ_BROWSERBASE=on`)
 - `outreach.md` — `internal/outreach`: переписка с заведениями в WhatsApp

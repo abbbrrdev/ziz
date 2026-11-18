@@ -28,7 +28,8 @@ macos:     ## собрать Ziz для Mac → macos/build/Ziz.app (нужен 
 windows:   ## собрать Ziz для Windows → windows/bin/Ziz.exe (адрес сервера из server/.env)
 	@test -n "$(SERVER_URL)" || { echo "задай ZIZ_DESKTOP_URL в server/.env"; exit 1; }
 	cd windows && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w -X main.defaultServer=$(SERVER_URL)" -o bin/Ziz.exe .
-	@echo "✅ windows/bin/Ziz.exe (сервер $(SERVER_URL)) — скопируй на компьютер и запусти"
+	@./fetch-agent-desktop.sh win-x64 || echo "⚠️  agent-desktop не встроен — см. сообщение выше (нужен на компьютере рядом с Ziz.exe или в PATH)"
+	@echo "✅ windows/bin/Ziz.exe (сервер $(SERVER_URL)) — скопируй windows/bin/ на компьютер и запусти"
 
 imessage-relay-update: ## Mac: собрать, стабильно подписать и перезапустить relay с проверкой FDA
 	@test "$$(uname -s)" = Darwin || { echo "Эта цель запускается только на Mac"; exit 1; }
