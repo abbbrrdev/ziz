@@ -2,10 +2,7 @@ package app
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/claude"
@@ -34,30 +31,30 @@ func newDesktopRunner(cfg *config.Config, meter *usage.Recorder, log *slog.Logge
 	return &desktop.DispatchRunner{AgentDesktop: agentDesktop}
 }
 
-// desktopContentPreparer (задача "desktop ux round 3" п.1б) answers a
+// desktopContentPreparer (задача "desktop ux round 3/4" п.1/2) answers a
 // content request through the ordinary Ziz agent — weather, rates, web
 // search, documents, whatever a chat message can reach — instead of the
 // desktop executor inventing facts or browsing the web itself for them. A
 // live test found the executor going to a weather site on its own even
 // with prompt-only guidance; this makes content-prep a real code path
 // instead of something the model has to remember to do.
+//
+// It runs through Agent.IsolatedAnswer, not Handle: a content request is a
+// service call, not something the person typed, and must never show up in
+// their real chat history/memory. info.Owner == "" (an unlinked device)
+// just means no personal tools are offered — weather/rates/search need no
+// identity, so content-prep works for a standalone computer too.
 type desktopContentPreparer struct {
 	agent *agent.Agent
 }
 
 func (p *desktopContentPreparer) Prepare(ctx context.Context, info desktop.Info, request string) (desktop.ContentResult, error) {
-	if info.Owner == "" {
-		return desktop.ContentResult{}, errors.New("компьютер не привязан ни к одному человеку — не могу подготовить текст его инструментами")
-	}
-	note := fmt.Sprintf("[Готовлю текст для компьютера «%s»: его вставят в документ/поле как есть, без приветствий и пояснений — "+
-		"используй свои инструменты (погода, курс, поиск) за фактами, не выдумывай числа и даты. Ответь только готовым текстом, без вступления "+
-		"и без вопросов. Запрос: %s]", info.Name, request)
 	var tools []string
-	replies, err := p.agent.Handle(agent.WithToolLog(ctx, &tools), info.Owner, note)
+	text, err := p.agent.IsolatedAnswer(agent.WithToolLog(ctx, &tools), info.Owner, request)
 	if err != nil {
 		return desktop.ContentResult{Tools: tools}, err
 	}
-	return desktop.ContentResult{Text: strings.TrimSpace(strings.Join(replies, "\n\n")), Tools: tools}, nil
+	return desktop.ContentResult{Text: text, Tools: tools}, nil
 }
 
 // buildComputerModel mirrors docs_generate.go's buildCloudModel (same

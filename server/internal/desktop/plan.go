@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -47,8 +48,8 @@ type ContentPreparer interface {
 
 const planSystem = `Ты — планировщик задач на компьютере человека. По просьбе определи:
 1) action — что физически сделать на компьютере (открыть, кликнуть, напечатать, переключиться и т.п.), без самого текста содержания;
-2) needs_content — true, если для задачи нужен готовый текст с реальными фактами (отчёт, письмо, текст о погоде, курсе валют, новостях и т.п.) ещё до того, как действовать на экране; false — если задача не про содержание (просто открыть/нажать/починить что-то) или человек уже продиктовал весь нужный текст целиком в своей просьбе;
-3) content_request — только если needs_content: коротко и точно, какой текст подготовить (тема, какие факты нужны, объём); иначе пустая строка.
+2) needs_content — true, если для задачи нужен готовый текст: ЛЮБАЯ просьба «напиши/составь/сделай отчёт/письмо/текст/заметку/список о …» — это needs_content=true, даже если тема простая или звучит коротко (например «напиши отчёт о погоде», «составь список покупок», «напиши заметку про идею для подарка»); false — только если задача вообще не про текст (просто открыть/нажать/починить что-то, например «открой YouTube») или человек уже продиктовал весь нужный текст целиком в своей просьбе (тогда печатать/вставлять то, что он сказал, — не содержание, которое нужно готовить);
+3) content_request — если needs_content: коротко и точно, какой текст подготовить (тема, какие факты нужны, объём); иначе пустая строка.
 Отвечай только одним вызовом инструмента plan, без пояснений.`
 
 const planToolSchema = `{"type":"object","required":["action","needs_content","content_request"],"properties":{
@@ -89,28 +90,40 @@ func (a *AgentDesktopRunner) planTask(ctx context.Context, instruction string) p
 }
 
 // prepareContent runs planTask and, when it calls for ready content, asks
-// ContentPreparer for it — returning the text to hand the executor (empty
-// when nothing was needed or prep failed) and the action text to use in
-// place of the raw instruction. Never returns an error: a failed plan or a
-// failed content-prep both just fall back to the original instruction, so
-// a flaky planning call can't strand the whole task.
-func (a *AgentDesktopRunner) prepareContent(ctx context.Context, info Info, instruction string) (action, readyText string) {
+// ContentPreparer for it — returning the text to hand the executor. A
+// failed plan call just falls back to running the instruction as given
+// (planning failing must never block a task that didn't need content
+// anyway). But once the plan says needs_content=true, failing to actually
+// get that text is fatal to the whole task (задача "desktop ux round 4"
+// п.3) — the executor must never be started to go ask the person for a
+// text it was supposed to receive ready-made; err is non-nil in that case
+// and action/readyText are meaningless.
+func (a *AgentDesktopRunner) prepareContent(ctx context.Context, info Info, instruction string) (action, readyText string, err error) {
 	if a.ContentPrep == nil {
-		return instruction, ""
+		return instruction, "", nil
 	}
 	p := a.planTask(ctx, instruction)
-	if !p.NeedsContent || strings.TrimSpace(p.ContentRequest) == "" {
-		return p.Action, ""
+	if a.Log != nil {
+		a.Log.Info("desktop: plan", "action", p.Action, "needs_content", p.NeedsContent, "content_request", p.ContentRequest)
 	}
-	result, err := a.ContentPrep.Prepare(ctx, info, p.ContentRequest)
+	if !p.NeedsContent {
+		return p.Action, "", nil
+	}
+	if strings.TrimSpace(p.ContentRequest) == "" {
+		return "", "", errors.New("не смог подготовить текст: планировщик не указал, что готовить")
+	}
+	result, perr := a.ContentPrep.Prepare(ctx, info, p.ContentRequest)
 	if a.Log != nil {
 		a.Log.Info("desktop: content", "request", p.ContentRequest, "tools", result.Tools,
-			"text_len", len([]rune(result.Text)), "err", err)
+			"text_len", len([]rune(result.Text)), "err", perr, "owner_present", info.Owner != "")
 	}
-	if err != nil || strings.TrimSpace(result.Text) == "" {
-		return p.Action, ""
+	if perr != nil {
+		return "", "", fmt.Errorf("не смог подготовить текст: %w", perr)
 	}
-	return p.Action, result.Text
+	if strings.TrimSpace(result.Text) == "" {
+		return "", "", errors.New("не смог подготовить текст: получил пустой ответ")
+	}
+	return p.Action, result.Text, nil
 }
 
 // taskMessage is the first user-turn text the executor sees. readyText,

@@ -539,6 +539,8 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		}
 		defs := a.toolDefs
 		switch {
+		case tc.toolsOverride != nil:
+			defs = tc.toolsOverride
 		case tc.group != nil:
 			defs = groupToolDefs(a.toolDefs)
 		case tc.elder != nil:

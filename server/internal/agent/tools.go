@@ -39,6 +39,12 @@ type toolCtx struct {
 	taskID     string       // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
 	automation bool         // a recipe wake-up: irreversible/external actions are prohibited
 	elder      *elder.Elder // set only in an elder-mode conversation (задача 19): restricts the tool set, see elderToolDefs
+	// toolsOverride (задача "desktop ux round 4" п.1/2), when set, replaces
+	// the usual group/elder tool-set selection entirely — used by
+	// IsolatedAnswer to offer a deliberately narrow list (generic tools
+	// only for an unlinked device) instead of everything a real chat turn
+	// would have.
+	toolsOverride []claude.Tool
 }
 
 type tool struct {

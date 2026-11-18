@@ -3,8 +3,10 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -432,6 +434,114 @@ func TestContentPrepSkippedWhenPlanSaysNotNeeded(t *testing.T) {
 	}
 }
 
+// TestContentPrepFailureAbortsBeforeExecutorRuns is задача "desktop ux
+// round 4" п.3: a live test showed the executor starting anyway when
+// content-prep failed, and then just asking the person to "send the
+// text" itself. needs_content=true with a failed/empty prep must now fail
+// the whole task before the executor (or even the first snapshot) runs.
+func TestContentPrepFailureAbortsBeforeExecutorRuns(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		prep *fakeContentPreparer
+	}{
+		{"prep error", &fakeContentPreparer{err: errors.New("сеть легла")}},
+		{"empty text", &fakeContentPreparer{text: ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			llm := &fakeLLM{responses: []*claude.Response{
+				toolCallResp("p", "plan", `{"action":"Открой Google Docs, создай документ и вставь готовый текст отчёта о погоде","needs_content":true,"content_request":"отчёт о погоде в Астане"}`),
+				toolCallResp("1", "launch", `{"app":"Google Docs"}`), // must never be reached
+			}}
+			hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Safari")}}}
+			r := NewAgentDesktopRunner(llm, "test-model")
+			r.ContentPrep = tt.prep
+			_, err := r.Run(context.Background(), "создай Google Doc с отчётом о погоде в Астане", hands, Info{AgentDesktop: true, Owner: "tg:1"})
+			if err == nil || !strings.Contains(err.Error(), "не смог подготовить текст") {
+				t.Fatalf("err = %v, want a clear \"не смог подготовить текст\" reason", err)
+			}
+			if len(hands.jobs) != 0 {
+				t.Fatalf("executor touched the device (%d jobs) before failing — it must never start", len(hands.jobs))
+			}
+			if len(llm.requests) != 1 {
+				t.Fatalf("model called %d times, want exactly 1 (the plan call, no executor steps)", len(llm.requests))
+			}
+		})
+	}
+}
+
+// TestContentPrepMissingContentRequestAborts: the planner saying
+// needs_content=true but not saying what to prepare is itself a planning
+// failure that must abort just like a failed Prepare call.
+func TestContentPrepMissingContentRequestAborts(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("p", "plan", `{"action":"сделай отчёт","needs_content":true,"content_request":""}`),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Safari")}}}
+	prep := &fakeContentPreparer{text: "не должно вызываться"}
+	r := NewAgentDesktopRunner(llm, "test-model")
+	r.ContentPrep = prep
+	_, err := r.Run(context.Background(), "сделай отчёт", hands, Info{AgentDesktop: true})
+	if err == nil || !strings.Contains(err.Error(), "не смог подготовить текст") {
+		t.Fatalf("err = %v, want a clear abort reason", err)
+	}
+	if prep.calls != 0 {
+		t.Fatal("ContentPrep must not be called with an empty content_request")
+	}
+}
+
+// TestDesktopPlanLogAlwaysWritten is задача "desktop ux round 4" п.5: every
+// planning call logs "desktop: plan" with action/needs_content/
+// content_request — regardless of whether content turned out to be needed.
+func TestDesktopPlanLogAlwaysWritten(t *testing.T) {
+	llm := &fakeLLM{responses: []*claude.Response{
+		toolCallResp("p", "plan", `{"action":"Открой Заметки","needs_content":false,"content_request":""}`),
+		toolCallResp("1", "launch", `{"app":"Заметки"}`),
+		textResp("Открыл."),
+	}}
+	hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Заметки")}}}
+	var logBuf strings.Builder
+	r := NewAgentDesktopRunner(llm, "test-model")
+	r.ContentPrep = &fakeContentPreparer{}
+	r.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	if _, err := r.Run(context.Background(), "открой заметки", hands, Info{AgentDesktop: true}); err != nil {
+		t.Fatal(err)
+	}
+	logged := logBuf.String()
+	if !strings.Contains(logged, "desktop: plan") || !strings.Contains(logged, "needs_content=false") {
+		t.Fatalf("expected a \"desktop: plan\" line with needs_content=false, got: %s", logged)
+	}
+}
+
+// TestDesktopContentLogRecordsOwnerPresence is задача "desktop ux round 4"
+// п.5: "desktop: content" must say whether the device was linked to an
+// owner, both ways.
+func TestDesktopContentLogRecordsOwnerPresence(t *testing.T) {
+	for _, tt := range []struct {
+		owner string
+		want  string
+	}{
+		{"tg:1", "owner_present=true"},
+		{"", "owner_present=false"},
+	} {
+		llm := &fakeLLM{responses: []*claude.Response{
+			toolCallResp("p", "plan", `{"action":"Открой Заметки и напиши отчёт","needs_content":true,"content_request":"отчёт о погоде в Астане"}`),
+			toolCallResp("1", "paste", `{"text":"Погода: ясно."}`),
+			textResp("Готово."),
+		}}
+		hands := &fakeDeskHands{envelopes: map[string][]string{"snapshot": {simpleSnapshotEnvelope("Заметки")}}}
+		var logBuf strings.Builder
+		r := NewAgentDesktopRunner(llm, "test-model")
+		r.ContentPrep = &fakeContentPreparer{text: "Погода: ясно."}
+		r.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+		if _, err := r.Run(context.Background(), "напиши отчёт", hands, Info{AgentDesktop: true, Owner: tt.owner}); err != nil {
+			t.Fatal(err)
+		}
+		if logged := logBuf.String(); !strings.Contains(logged, tt.want) {
+			t.Fatalf("owner=%q: expected %q in \"desktop: content\" log, got: %s", tt.owner, tt.want, logged)
+		}
+	}
+}
+
 // TestContentPrepNilDisablesPlanningEntirely: a nil ContentPrep (the
 // default — no internal/app wiring, or a test that doesn't need this)
 // must never even run the extra planning call, matching round 2's
@@ -567,5 +677,52 @@ func TestAgentDesktopRunnerStopsAfterMaxSteps(t *testing.T) {
 	}
 	if !strings.Contains(got, "Остановился") {
 		t.Fatalf("got = %q, want the step-limit stop message", got)
+	}
+}
+
+// fakePlannerLLM answers a planning call (identified by its own system
+// prompt) with a simple keyword heuristic mirroring what planSystem itself
+// asks for — задача "desktop ux round 4" п.4: any "напиши/составь/отчёт/
+// письмо/заметка/список" phrasing needs content, even about a simple
+// topic; a plain action like "открой YouTube" doesn't. Any other call
+// (the executor) just gets a fixed final answer — these tests only care
+// about the planning decision.
+type fakePlannerLLM struct{}
+
+var planContentKeyword = regexp.MustCompile(`(?i)напиши|составь|отчёт|отчет|письмо|заметк|список`)
+
+func (fakePlannerLLM) Create(_ context.Context, req claude.Request) (*claude.Response, error) {
+	if len(req.System) > 0 && strings.Contains(req.System[0].Text, "планировщик") {
+		instr := ""
+		if len(req.Messages) > 0 && len(req.Messages[0].Content) > 0 {
+			instr = strings.TrimPrefix(req.Messages[0].Content[0].Text, "Просьба: ")
+		}
+		needs := planContentKeyword.MatchString(instr)
+		contentReq := ""
+		if needs {
+			contentReq = instr
+		}
+		args, _ := json.Marshal(map[string]any{"action": instr, "needs_content": needs, "content_request": contentReq})
+		return &claude.Response{Content: []claude.Block{{Type: "tool_use", Name: "plan", Input: args}}}, nil
+	}
+	return &claude.Response{Content: []claude.Block{{Type: "text", Text: "Готово."}}}, nil
+}
+
+// TestPlanTaskFlagsWritingRequestsAsNeedingContent is задача "desktop ux
+// round 4" п.4's explicit test cases.
+func TestPlanTaskFlagsWritingRequestsAsNeedingContent(t *testing.T) {
+	r := NewAgentDesktopRunner(fakePlannerLLM{}, "test-model")
+	for _, tt := range []struct {
+		instr string
+		want  bool
+	}{
+		{"создай документ и напиши отчёт о погоде в Астане", true},
+		{"напиши в заметках список покупок на ужин", true},
+		{"открой YouTube", false},
+	} {
+		p := r.planTask(context.Background(), tt.instr)
+		if p.NeedsContent != tt.want {
+			t.Errorf("planTask(%q).NeedsContent = %v, want %v", tt.instr, p.NeedsContent, tt.want)
+		}
 	}
 }

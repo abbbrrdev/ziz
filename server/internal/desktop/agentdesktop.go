@@ -98,12 +98,18 @@ func (a *AgentDesktopRunner) Run(ctx context.Context, instruction string, dev Ha
 	}
 	tools := agentDesktopTools()
 
-	// Content-before-action (задача "desktop ux round 3" п.1): decide
+	// Content-before-action (задача "desktop ux round 3/4" п.1/3): decide
 	// whether the task needs real content and, if so, have the server
 	// prepare it with the ordinary Ziz agent's own tools — in code, not
 	// prompt-only guidance, which a live test showed the model didn't
-	// reliably follow (it went and browsed a weather site itself).
-	action, readyText := a.prepareContent(ctx, info, instruction)
+	// reliably follow (it went and browsed a weather site itself). When
+	// content was needed but couldn't be prepared, the executor must never
+	// even start (a second live test showed it asking the person to "send
+	// the text" itself instead) — fail here with a clear reason.
+	action, readyText, err := a.prepareContent(ctx, info, instruction)
+	if err != nil {
+		return "", err
+	}
 
 	snap, shotEnv, err := a.observe(ctx, dev, "")
 	if err != nil {
