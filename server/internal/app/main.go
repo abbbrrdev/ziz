@@ -185,6 +185,7 @@ type app struct {
 	photos         photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
 	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
 	photoPairs     *photoPairer      // joins a bare photo with its adjacent reference text
+	photoEdit      *photoEditManager // nil unless ZIZ_PHOTO_EDIT=on (задача 38)
 	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
 	business       *businessManager  // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
 	docStore       *docstore.Store   // nil unless ZIZ_DOCS=on (задача 30)

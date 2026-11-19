@@ -6,7 +6,7 @@
 `git log --oneline -15`, `git status`. Коротко скажи человеку, где мы и что дальше,
 и жди его сообщения. Держи этот файл актуальным: в конце каждой сессии обнови «Состояние» и «Дальше».
 
-## Состояние (на 2026-11-18)
+## Состояние (на 2026-11-19)
 
 | Задача | Статус |
 |---|---|
@@ -40,6 +40,7 @@
 | 41 «Мои данные» | код готов: server-owned команды/инструмент для сводки, ZIP+временная ссылка 24 ч без токенов, одноразовое подтверждение полного удаления, owner-scoped очистка state/memory/docs/sites/Google/групп/usage/Browserbase/browser profile и остальных хранилищ; `go vet ./... && go test ./...` зелёные; нужен ручной тест в Telegram после деплоя |
 | 37 стикерпаки | код готов: `internal/imagegen` (провайдер-интерфейс, OpenAI gpt-image-1-mini — выбран после сравнения с fal.ai/Replicate/Google, таблица в `37-stickers.md`), `internal/sticker` (эмоции/промпт/дневной лимит/эвристический отказ на бренды-знаменитости), `create_stickers`, доставка — настоящий Telegram-стикерсет (`upload/create/addStickerToSet`) или PNG-файлы в остальных каналах (webp не получилось без новой зависимости — см. `stickers.md`); `go vet ./... && go test ./...` зелёные; не включено (`ZIZ_STICKERS=off`), не задеплоено, нужен `todo/task-37.md` |
 | 44 agent-desktop | код готов: `DispatchRunner` выбирает `legacy` (старый OpenAI `computer` tool) или `AgentDesktopRunner` (дерево доступности github.com/vercel-labs/agent-desktop, обычная tool-calling модель через internal/claude) по `ZIZ_DESKTOP_ENGINE` и версии agent-desktop, которую клиент сообщает на poll; новый Job-вид `desk` (Command/Args/Stdin → Result.Envelope); STALE_REF/AMBIGUOUS_TARGET → resnapshot, повтор только при disposition.retry=safe; security.go — стоп-подтверждение на пароль/карту/код/оплату/удаление/отправку по роли-имени элемента + вычистка prompt-injection из текста элементов (как internal/browserbase); пустое дерево → screenshot-фолбэк; point_at (ask.go) — координаты из bounds снимка (LocateByRef), а не из vision-модели, с фолбэком на старую Locate; usage.FeatureComputer. Клиенты: `AgentDesktop.swift`/`agentdesktop.go` запускают agent-desktop подпроцессом, бинарник НЕ встроен (нужно вручную поставить npm/brew или добавить в сборку — см. `todo/task-44.md`); `swift build` и `GOOS=windows go build` оба чисто собираются. `go vet ./... && go test ./...` зелёные. Не задеплоено; живой тест, встраивание бинарника и замеры старый/новый — `todo/task-44.md` |
+| 38 редактирование фото | код готов: `internal/photoedit` (Editor-интерфейс, `OpenAIEditor` через `images.edit`, `DrawCaption` кодом — golang.org/x/image+Go Regular, единственная новая Go-зависимость), caption-детекция, отказы, дневной лимит; `photo_edit.go` + кнопки неоднозначности в `photo.go`. `go vet ./... && go test ./...` зелёные; не включено (`ZIZ_PHOTO_EDIT=off`), не задеплоено; локальное удаление фона (rembg) — решение не принято, нужен `todo/task-38.md` |
 | 11 оплата | отложена до возвращения к Claude |
 
 ### Задача 4 — история багов (чтобы не наступать снова)
@@ -257,6 +258,28 @@ round 4"); создание — `internal/googledocs` REST-клиент (инк�
 `go vet ./... && go test ./...` (весь server, включая golden-тесты на реальных фикстурах),
 `swift build && swift test`, `GOOS=windows go build/vet` — зелёные. Живьём (настоящий Google Docs API,
 настоящая файловая система) не проверял.
+
+## Задача 38 — редактирование фото (эта сессия, новая задача)
+
+Не коммитил и не деплоил. «Убери фон» / «товар на белом фоне» / «улучши качество» / «фото для
+резюме» / «добавь надпись "…"» → `internal/photoedit` (новый пакет): `DetectAction` (caption-
+keyword, как `sticker.CheckTopic`), `RefusalReason` (бэкстоп на подмену лица/документы/раздевание/
+без согласия), `Editor` (OpenAI `images.edit`, тот же провайдер/модель, что стикеры задачи 37) для
+четырёх действий, `DrawCaption` — надпись рисуется кодом (**новая Go-зависимость**
+`golang.org/x/image` + встроенный Go Regular, owner согласовал этот конкретный вариант вместо
+headless-Chrome-рендеринга или заглушки — модели картинок коверкают кириллицу). Дневной лимит —
+`data/photo_edit.json`, тот же паттерн, что `data/stickers.json`. Вызывается из
+`photo_ingress.go` ПЕРЕД meal-tracker'ом (задача 24) — явный запрос на редактирование выигрывает
+всегда. Неоднозначный Product-фото без подписи (мог быть «где купить»/«калории»/«редактировать») —
+новые кнопки в `photo.go` (`productAmbiguityOptions`/`photoEditActionOptions`), с единственным в
+этом пакете исключением из «не хранить байты фото» — `pendingPhoto.rawImage` живёт те же 20 минут,
+что и карточка, только для этой развилки. Подробности, включая **нерешённый вопрос** (замер
+rembg/u2netp на botest для локального удаления фона — должен был снять, но `python3-venv`
+отсутствовал на проде, ждёт установки владельцем и самого замера) — `docs/architecture/photo-edit.md`;
+живая проверка — `docs/tasks/todo/task-38.md`.
+`go vet ./... && go test ./...` (весь server, включая golden-тесты на синтетических PNG/JPEG для
+рисования надписи и multipart-запросы к фейковому OpenAI) — зелёные. Живьём не проверял; провайдер
+не вызывался ни разу настоящим ключом.
 
 ## Как работаем (кратко; подробно — docs/workflow.md)
 - Одна задача за сессию, коммиты маленькие по шагам. Тесты — только изменённых пакетов, весь

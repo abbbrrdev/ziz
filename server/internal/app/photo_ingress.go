@@ -67,6 +67,13 @@ func (a *app) processIncomingPhoto(d *dispatcher, r router, handle string, image
 			a.log.Warn("docs: remember photo", "owner", handle, "err", err)
 		}
 	}
+	// An explicit edit request ("убери фон", "сделай фото для резюме"…)
+	// wins over everything below it — задача 38. It runs before the meal
+	// tracker so a captioned edit request on a food photo still edits it,
+	// rather than getting silently logged as a meal.
+	if a.photoEdit != nil && a.photoEdit.MaybeHandle(d.ctx, handle, image, mime, caption) {
+		return
+	}
 	// A photo while an active meal-tracker mini-helper exists is classified
 	// once (never written to disk) and logged straight to its journal —
 	// задача 24, see internal/app/helpers_checkin.go. It never reaches the

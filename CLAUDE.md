@@ -11,21 +11,13 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 > текущее состояние и следующие шаги — `docs/tasks/HANDOFF.md`.
 
 ## Структура репозитория
-- `server/` — Go-сервер (модуль github.com/rauan/ziz): cmd/, internal/, whatsapp/ (свой
-  go.mod), deploy/, Makefile, .env, data/, bin/. Все пути ниже вида `internal/…` —
-  внутри server/. Скрипты считают пути от server/ (`cd "$(dirname "$0")/.."`).
-- `macos/` — Ziz для Mac (Swift). Проект Xcode генерируется XcodeGen из macos/project.yml
-  (`make macos` / `macos/build.sh` → Ziz.xcodeproj, не в git → ⌘R в Xcode; адрес сервера
-  из server/.env ZIZ_DESKTOP_URL → $(ZIZ_SERVER) в Info.plist; Team ID — из сертификата
-  Apple Development). `macos/build.sh app` — сборка из терминала (XProtect её блокирует,
-  нотаризации нет — не обходить). Package.swift оставлен для `swift build`; интерфейс,
-  горячие клавиши и разрешения — в `docs/architecture/desktop.md`.
-- `windows/` — Ziz для Windows (Go, свой go.mod, только syscall): иконка в трее с меню,
-  Ctrl+Alt+Space — панель сверху с полем ввода (EDIT) + шар у курсора + запись winmm с
-  авто-стопом; SendInput, GDI BitBlt, PowerShell System.Speech; окна исключены из
-  скриншотов (WDA_EXCLUDEFROMCAPTURE). Опционально большая кнопка «Помоги» (F9).
-  `make windows` → windows/bin/Ziz.exe (адрес сервера вшит через -X main.defaultServer),
-  сам регистрируется и ставит автозапуск (HKCU\…\Run).
+- `server/` — Go-сервер (модуль github.com/rauan/ziz): cmd/, internal/, whatsapp/ (свой go.mod),
+  deploy/, Makefile, .env, data/, bin/. Пути вида `internal/…` ниже — внутри server/.
+- `macos/` — Ziz для Mac (Swift). `make macos` / `macos/build.sh` → Ziz.xcodeproj (XcodeGen,
+  не в git) → ⌘R в Xcode; `macos/build.sh app` — сборка из терминала. Интерфейс, горячие
+  клавиши и разрешения — `docs/architecture/desktop.md`.
+- `windows/` — Ziz для Windows (Go, свой go.mod, только syscall). `make windows` →
+  windows/bin/Ziz.exe. Трей, горячие клавиши, автозапуск — `docs/architecture/desktop.md`.
 - Корневой Makefile: `make test | server | deploy | macos | windows`.
 
 ## Продукт
@@ -41,8 +33,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   (сейчас `whatsapp/`, go 1.26, whatsmeow + modernc sqlite).
 - Модель: OpenAI Responses API (gpt-6-luna) или Anthropic Messages API —
   выбирается ZIZ_PROVIDER; агенту всё равно (общие типы в internal/claude).
-- Хранилище: data/state.json (атомарная запись), data/groups.json (опросы и счётчики групп,
-  без обычной переписки), WhatsApp-сессия: data/whatsapp.db.
+- Хранилище: data/state.json (атомарная запись), data/groups.json (опросы групп),
+  WhatsApp-сессия: data/whatsapp.db.
 - Логи: log/slog. Тексты для пользователя — на русском, без markdown.
 
 ## Пакеты server/internal (подробно — docs/architecture/<файл>.md)
@@ -50,70 +42,69 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `entrypoints.md` — `cmd/ziz` и `whatsapp/`: бинарник без/с WhatsApp (свой модуль, whatsmeow)
 - `app.md` — `internal/app`: запуск, каналы, роутер по префиксу хэндла
 - `photo.md` — `internal/photo`: разовая классификация фото, confirm-действия
-- `photo-shop.md` — поиск вещи по фото через Search MCP, покупка в Казахстане
+- `photo-shop.md` — поиск вещи по фото через Search MCP
 - `agent.md` — `internal/agent`: мозг — persona.go (характер), tools.go (инструменты)
 - `models.md` — `internal/claude`, `internal/openai`: клиенты моделей
-- `kino.md` — `internal/kino`: tRPC kino.kz, sessions.findMovies
-- `telegram.md` — `internal/telegram`: Bot API, long polling, карточки `SendCard`/`SendCardPhoto`
-- `render.md` — `internal/render`: Markdown модели → HTML
-- `action.md` — `internal/action`: id для кнопки/опроса/нумерованного ответа
-- `rich.md` — `internal/rich`: канало-нейтральная карточка `Options{Title, Items, Note}`
-- `rich.md` — `internal/rich`: карточки выбора и короткие кнопки `ask_choice` (`ZIZ_BUTTONS=on`)
-- `widget.md` — `internal/widget`: 4 HTML-шаблона Telegram-виджета
-- `task.md` — `internal/task`: долгие дела (Task, Advance, NextCheck/Deadline)
-- `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`), operator alerts (`ZIZ_IMESSAGE_RELAY_ALERT_*`)
-- `group.md` — `internal/group` + `grouphistory`: группы, опросы и opt-in зашифрованные сводки до 48 ч (`ZIZ_GROUP_CATCHUP=on`)
-- `weather.md` — `internal/weather`: Open-Meteo, прогноз и качество воздуха
-- `rates.md` — `internal/rates`: курсы НБ РК (nationalbank.kz RSS)
-- `speech.md` — `internal/speech`: распознавание голосовых и TTS OpenAI (OGG/Opus)
-- `usage.md` — `internal/usage`: приватный учёт использования и оценок расходов (`ZIZ_USAGE=on`)
-- `onboarding.md` — `internal/onboarding` + `app/onboarding.go`: доступ allowlist/invite/open, инвайты, лист ожидания и приватное первое знакомство
-- `mcp.md` — `internal/mcp`: минимальный клиент Model Context Protocol
-- `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`, опционально)
-- `osm.md` — `internal/osm`: заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
-- `voice.md` — `internal/voice`: звонки на stdlib, SIP по UDP
-- `desktop.md` — `internal/desktop`: Ziz управляет компьютером только через agent-desktop (дерево доступности); без него на клиенте — «обновите Ziz» (задача 44/45). Mac: остров у выреза и «пилюля» у курсора без иконок, без озвучки ответов.
-- `document-templates.md` — документ по образцу с компьютера: `internal/invoice`+`numword`+`docread`+`googledocs`, новые Job `read_file`/`write_file`, `TemplateDocRunner` (`ZIZ_DOC_TEMPLATES=on`, задача 46 — число повторно использовано, не путать с логами desktop.md)
+- `kino.md` — tRPC kino.kz, sessions.findMovies
+- `telegram.md` — `internal/telegram`: Bot API, long polling, `SendCard`/`SendCardPhoto`
+- `render.md` — Markdown модели → HTML
+- `action.md` — id для кнопки/опроса/нумерованного ответа
+- `rich.md` — `internal/rich`: канало-нейтральная карточка `Options`, кнопки `ask_choice` (`ZIZ_BUTTONS=on`)
+- `widget.md` — 4 HTML-шаблона Telegram-виджета
+- `task.md` — долгие дела (Task, Advance, NextCheck/Deadline)
+- `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
+- `group.md` — `internal/group`+`grouphistory`: группы, опросы, сводки (`ZIZ_GROUP_CATCHUP=on`)
+- `weather.md` — Open-Meteo, прогноз и качество воздуха
+- `rates.md` — курсы НБ РК (nationalbank.kz RSS)
+- `speech.md` — распознавание голосовых и TTS OpenAI
+- `usage.md` — `internal/usage`: приватный учёт использования/расходов (`ZIZ_USAGE=on`)
+- `onboarding.md` — `internal/onboarding`: доступ allowlist/invite/open, инвайты, лист ожидания
+- `mcp.md` — минимальный клиент Model Context Protocol
+- `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`)
+- `osm.md` — заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
+- `voice.md` — звонки на stdlib, SIP по UDP
+- `desktop.md` — `internal/desktop`: управление компьютером только через agent-desktop
+- `document-templates.md` — документ по образцу с компьютера (`ZIZ_DOC_TEMPLATES=on`)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
-- `browserbase.md` — `internal/browserbase`: Browserbase MCP с кодовой политикой безопасности (`ZIZ_BROWSERBASE=on`)
-- `outreach.md` — `internal/outreach`: переписка с заведениями в WhatsApp
-- `rfq.md` — `internal/rfq`: параллельный запрос предложений (задача 16)
-- `web.md` — `internal/web`: публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
-- `crypt.md` — `internal/crypt`: AES-256-GCM для секретов на диске
-- `internal/redact`: `Secret(err, ...secrets)` вычищает токены/ключи из текста ошибки перед логом — любой HTTP-клиент с секретом в URL/заголовке оборачивает так ошибки `.Do()`
+- `browserbase.md` — `internal/browserbase`: Browserbase MCP (`ZIZ_BROWSERBASE=on`)
+- `outreach.md` — переписка с заведениями в WhatsApp
+- `rfq.md` — параллельный запрос предложений
+- `web.md` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
+- `crypt.md` — AES-256-GCM для секретов на диске
+- `internal/redact`: `Secret(err, ...secrets)` вычищает токены/ключи из текста ошибки перед логом
 - `memory.md` — `internal/memory`: зашифрованная долгая личная память, RAG и TTL (`ZIZ_MEMORY=on`)
 - `google.md` — `internal/google`: OAuth 2.0 (code+PKCE) для Google
-- `mail.md` — `internal/mail`: Gmail REST API — поиск, чтение, черновики, отправка
+- `mail.md` — `internal/mail`: Gmail REST API — поиск/чтение/черновики/отправка
 - `calendar.md` — `internal/calendar`: календарь Ziz — Google или встроенный
-- `gtasks.md` — `internal/gtasks`: Google Задачи (`ZIZ_GTASKS=on`)
-- `classroom.md` — `internal/classroom`: Google Classroom, чтение (`ZIZ_CLASSROOM=on`)
-- `people.md` — `internal/people`: дни рождения, подарки (`ZIZ_BIRTHDAYS=on`)
-- `gov.md` — `internal/gov`: сроки документов/авто (`ZIZ_GOV=on`)
-- `statements.md` — `internal/statements`: разбор PDF-выписок (`ZIZ_STATEMENTS=on`)
-- `code-agents.md` — `internal/codeagent`: Codex/Claude Code/Cursor через GitHub или CLI на компьютере (`ZIZ_CODE_AGENTS=on`)
+- `gtasks.md` — Google Задачи (`ZIZ_GTASKS=on`)
+- `classroom.md` — Google Classroom, чтение (`ZIZ_CLASSROOM=on`)
+- `people.md` — дни рождения, подарки (`ZIZ_BIRTHDAYS=on`)
+- `gov.md` — сроки документов/авто (`ZIZ_GOV=on`)
+- `statements.md` — разбор PDF-выписок (`ZIZ_STATEMENTS=on`)
+- `code-agents.md` — `internal/codeagent`: Codex/Claude Code/Cursor через GitHub или CLI (`ZIZ_CODE_AGENTS=on`)
 - `recipe.md` — `internal/recipe`+каталог: автоматизации, шаблоны (`ZIZ_RECIPE_GALLERY=on`)
 - `store-scheduler-httpapi-config.md` — `internal/store`, `scheduler`, `httpapi`, `config`
 - `sites.md` — `internal/sites`+`templates`: мини-сайты, RSVP, QR (`ZIZ_SITES=on`)
-- `watch.md` — `internal/watch`: RSS/Atom-наблюдатели (`ZIZ_WATCHERS=on`)
-- `elder.md` — `internal/elder`: режим для старших (`ZIZ_ELDER=on`, задача 19)
+- `watch.md` — RSS/Atom-наблюдатели (`ZIZ_WATCHERS=on`)
+- `elder.md` — режим для старших (`ZIZ_ELDER=on`)
 - `helpers.md` — `internal/helpers`: мини-помощники, `/h/<slug>` (`ZIZ_HELPERS=on`)
-- `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint, OG-preview `/d/<token>` + `?dl=1` (`ZIZ_DOCS=on`, задача 30);
-  `docgenai`+`wikimedia`: `doc_generate` сам пишет содержимое через Qwen/облако, факт-чек, фото Commons (задача 30b)
-- `business.md` — `internal/business`: Telegram Business, приватные черновики ответов с TTL (`ZIZ_TG_BUSINESS=on`, задача 32)
-- `research.md` — `internal/research`: `research_start` — план, веб-поиски, чтение страниц (robots.txt), отчёт в Word (`ZIZ_RESEARCH=on`, задача 34)
-- `stickers.md` — `internal/imagegen`+`sticker`: `create_stickers` — пак из 6-12 картинок (OpenAI gpt-image-1-mini), Telegram-стикерсет или PNG-файлы (`ZIZ_STICKERS=on`, задача 37)
+- `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint, превью `/d/<token>` (`ZIZ_DOCS=on`); `docgenai`: `doc_generate` сам пишет содержимое
+- `business.md` — `internal/business`: Telegram Business, приватные черновики ответов (`ZIZ_TG_BUSINESS=on`)
+- `research.md` — `internal/research`: план, веб-поиски, отчёт в Word (`ZIZ_RESEARCH=on`)
+- `stickers.md` — `internal/imagegen`+`sticker`: `create_stickers` — пак из 6-12 картинок, стикерсет/PNG (`ZIZ_STICKERS=on`)
+- `photo-edit.md` — `internal/photoedit`: убрать фон/товар на белом/улучшить/деловой фон + надпись кодом (`ZIZ_PHOTO_EDIT=on`)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
 
 - `groups.md` — Групповые чаты
 - `user-city.md` — Город пользователя (не спрашиваем напрямую)
-- `events-afisha.md` — Афиша (не кино): концерты, театр, стендап, спорт, туры, детям, искусство
+- `events-afisha.md` — Афиша (не кино): концерты, театр, спорт и другие события
 - `briefing.md` — Утренний брифинг
 - `voice-messages.md` — Голосовые сообщения
 - `mcp-servers.md` — MCP-серверы (дополнительные инструменты агента)
 - `connectors-oauth.md` — Личные MCP-коннекторы и OAuth
-- `model-cascade.md` — каскад моделей (локальная → облачная; `/no_think` только для Qwen3 thinking, не Instruct)
+- `model-cascade.md` — каскад моделей: локальная → облачная
 - `whatsapp-bookings.md` — Брони через WhatsApp (рестораны, барберы, салоны…)
 
 ## Хэндлы (id собеседника)
@@ -124,8 +115,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 
 ## Как добавлять навык
 Новый инструмент — в `internal/agent/tools.go`: описание, JSON-схема, run().
-Модель сама решает, когда вызывать. Факты (цены, расписания) — только из
-инструментов, не выдумывать.
+Модель сама решает, когда вызывать. Факты — только из инструментов, не выдумывать.
 
 ## Как работать с проектом (важно)
 - Меняй код прямо в этой папке. Никаких архивов/tgz и копий проекта.
@@ -136,10 +126,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   такой бинарник (кэш подписи). Только пересборка через go build.
 - `.env` содержит ключи — не печатать его содержимое, не коммитить.
 - Новая функциональность — отдельный файл, не дописывай в существующий большой (особенно
-  `internal/app/app.go`-наследники и `serve()` в internal/app/serve.go — туда тянет дописать
-  ещё одну ветку или `wg.Add(1); go func(){...}()`; вместо этого — своя функция `startX` в своём
-  файле). Не-тестовый .go-файл в `server/` не должен превышать 500 строк — `internal/lint`
-  проваливает тесты, если это случится.
+  `internal/app/app.go`-наследники и `serve()` в serve.go — вместо этого своя функция `startX`
+  в своём файле). Не-тестовый .go-файл в `server/` ≤500 строк — иначе `internal/lint` провалит тесты.
 
 ## Запуск
 - `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz, MCP-серверов.
@@ -153,7 +141,5 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
   Скрипт сам берёт бинарник с WhatsApp, раскрывает ключи из Keychain, переносит
   state.json и whatsapp.db только при первой установке.
 - Логи: `ssh -t botest@100.95.143.21 sudo journalctl -u ziz -f`.
-- Выгрузка заведений OpenStreetMap: `scp deploy/update-places.sh botest@100.95.143.21: &&
-  ssh -t botest@100.95.143.21 bash update-places.sh --install` (один раз; дальше сама раз в неделю).
 - Сессия WhatsApp живёт на сервере — не запускать `bin/ziz-wa` на Mac с той же
-  папкой data/ (и вообще одну копию бота на один токен/номер).
+  папкой data/ (и вообще одну копию бота на один токен/номер). Остальное — `docs/architecture/deploy.md`.

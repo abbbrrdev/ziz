@@ -299,6 +299,12 @@ type Config struct {
 	StickersPerDay int    // ZIZ_STICKERS_PER_DAY, packs per owner per day, default 2
 	ImageProvider  string // ZIZ_IMAGE_PROVIDER: openai (only one implemented)
 	ImageModel     string // ZIZ_IMAGE_MODEL, default gpt-image-1-mini
+
+	// PhotoEdit enables задача 38 — remove/replace a photo's background,
+	// improve quality, or add a code-drawn caption, through the same
+	// ImageProvider/ImageModel as Stickers (images.edit, not generations).
+	PhotoEdit       bool // ZIZ_PHOTO_EDIT=on
+	PhotoEditPerDay int  // ZIZ_PHOTO_EDIT_PER_DAY, edits per owner per day, default 10
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -1064,6 +1070,19 @@ func Load(envFile string) (*Config, error) {
 		}
 	}
 	c.ImageModel = strings.TrimSpace(get("ZIZ_IMAGE_MODEL", "gpt-image-1-mini"))
+	switch strings.ToLower(get("ZIZ_PHOTO_EDIT", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.PhotoEdit = true
+	default:
+		return nil, errors.New("ZIZ_PHOTO_EDIT must be on or off")
+	}
+	if c.PhotoEditPerDay, err = strconv.Atoi(get("ZIZ_PHOTO_EDIT_PER_DAY", "10")); err != nil || c.PhotoEditPerDay < 1 {
+		return nil, errors.New("ZIZ_PHOTO_EDIT_PER_DAY must be a positive integer")
+	}
+	if c.PhotoEdit && c.ImageProvider == "openai" && c.OpenAIKey == "" {
+		return nil, errors.New("ZIZ_PHOTO_EDIT включён с ZIZ_IMAGE_PROVIDER=openai, но нет OPENAI_API_KEY")
+	}
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)
 	}

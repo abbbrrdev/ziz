@@ -11,6 +11,7 @@ import (
 
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/photo"
+	"github.com/rauan/ziz/internal/photoedit"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -41,7 +42,13 @@ type pendingPhoto struct {
 	author  string
 	result  photo.Classification
 	expires time.Time
-	await   string // personal receipt headcount after explicit selection
+	await   string // personal receipt headcount, edit action, or caption text, after explicit selection
+	// rawImage/rawMIME (задача 38) are the original bytes, kept only for a
+	// Product-kind ambiguity prompt ("Найти где купить"/"Посчитать
+	// калории"/"Отредактировать") — every other pending entry only ever
+	// needs the extracted Classification, never the pixels themselves.
+	rawImage []byte
+	rawMIME  string
 }
 
 func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, classifier photoClassifier, shopper ...photoShopper) *photoManager {
@@ -71,6 +78,25 @@ func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte,
 	}
 	if m.a.cfg.PhotoShop && photoShopRequest(caption) {
 		m.shop(ctx, owner, result.Extracted.Product)
+		return
+	}
+	// задача 38 п.3: a Product photo with no caption that already picked a
+	// lane (shop, above) is genuinely ambiguous — it could be "where do I
+	// buy this", "how many calories" (a snack's packaging, say) or "edit
+	// this" all at once. Offer whichever of those three actually apply
+	// instead of guessing.
+	if result.Kind == photo.Product {
+		id := m.remember(owner, "", "", result)
+		if options, ok := m.productAmbiguityOptions(owner, id, result); ok {
+			m.attachImage(id, image, mime)
+			if err := m.rich.ShowOptions(ctx, owner, nil, options); err != nil {
+				m.forget(id)
+				_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото. Пришли его ещё раз, пожалуйста.")
+			}
+			return
+		}
+		m.forget(id)
+		_ = m.r.Send(ctx, owner, summaryFor(result))
 		return
 	}
 	id := m.remember(owner, "", "", result)
@@ -165,6 +191,17 @@ func (m *photoManager) take(id, owner, groupID, author string, keep bool) (pendi
 	return p, true
 }
 
+// attachImage keeps the original photo bytes alongside a pending entry —
+// only задача 38's Product ambiguity buttons need them (see pendingPhoto).
+func (m *photoManager) attachImage(id string, image []byte, mime string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p, ok := m.pending[id]; ok {
+		p.rawImage, p.rawMIME = image, mime
+		m.pending[id] = p
+	}
+}
+
 func (m *photoManager) forget(id string) {
 	m.mu.Lock()
 	delete(m.pending, id)
@@ -195,17 +232,30 @@ func photoAction(text string) (id, verb string, ok bool) {
 
 func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) bool {
 	if people, ok := parsePeople(text); ok {
-		if id, pending, found := m.awaiting(owner); found {
+		if id, pending, found := m.awaiting(owner, "people"); found {
 			m.forget(id)
 			_ = m.r.Send(ctx, owner, fmt.Sprintf("Итого %.0f ₸ — по %.0f ₸ на человека.", pending.result.Extracted.Total, roundPhotoMoney(pending.result.Extracted.Total/float64(people))))
 			return true
 		}
 	}
+	// задача 38: "Добавить надпись" asks a free-text question first — the
+	// answer isn't a "photo:id:verb" choice, so it's checked separately,
+	// same shape as the receipt headcount above.
+	if id, pending, found := m.awaiting(owner, "caption_text"); found {
+		m.forget(id)
+		if m.a.photoEdit == nil {
+			_ = m.r.Send(ctx, owner, "Редактирование фото сейчас не настроено.")
+			return true
+		}
+		m.a.photoEdit.Run(ctx, owner, pending.rawImage, pending.rawMIME, photoedit.AddCaption, text, text)
+		return true
+	}
 	id, verb, ok := photoAction(text)
 	if !ok {
 		return false
 	}
-	p, found := m.take(id, owner, "", "", verb == "receipt_equal")
+	keep := verb == "receipt_equal" || verb == "offer_edit" || verb == "edit_add_caption"
+	p, found := m.take(id, owner, "", "", keep)
 	if !found {
 		_ = m.r.Send(ctx, owner, "Эта карточка уже устарела. Пришли фото ещё раз, пожалуйста.")
 		return true
@@ -219,6 +269,32 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 		m.pending[id] = p
 		m.mu.Unlock()
 		_ = m.r.Send(ctx, owner, "На сколько человек делим? Напиши число от 2 до 100.")
+	case "offer_shop":
+		m.shop(ctx, owner, p.result.Extracted.Product)
+	case "offer_calories":
+		if m.a.helperMeal == nil || !m.a.helperMealPhotoCheckIn(ctx, m.r, owner, p.rawImage, p.rawMIME, "") {
+			_ = m.r.Send(ctx, owner, "Сейчас не могу посчитать калории для этого фото.")
+		}
+	case "offer_edit":
+		m.mu.Lock()
+		p.await = "edit_choice"
+		m.pending[id] = p
+		m.mu.Unlock()
+		if err := m.rich.ShowOptions(ctx, owner, nil, photoEditActionOptions(id)); err != nil {
+			_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото.")
+		}
+	case "edit_remove_bg", "edit_white_bg", "edit_enhance", "edit_business_bg":
+		if m.a.photoEdit == nil {
+			_ = m.r.Send(ctx, owner, "Редактирование фото сейчас не настроено.")
+			break
+		}
+		m.a.photoEdit.Run(ctx, owner, p.rawImage, p.rawMIME, editActionFor(verb), "", "")
+	case "edit_add_caption":
+		m.mu.Lock()
+		p.await = "caption_text"
+		m.pending[id] = p
+		m.mu.Unlock()
+		_ = m.r.Send(ctx, owner, "Какой текст написать на фото?")
 	case "medicine_reminders":
 		m.addReminders(ctx, owner, p.result.Extracted.Reminders, true)
 	case "utility_reminder", "poster_reminder":
@@ -241,15 +317,32 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 	return true
 }
 
-func (m *photoManager) awaiting(owner string) (string, pendingPhoto, bool) {
+func (m *photoManager) awaiting(owner, state string) (string, pendingPhoto, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, p := range m.pending {
-		if p.owner == owner && p.groupID == "" && p.await == "people" && m.now().Before(p.expires) {
+		if p.owner == owner && p.groupID == "" && p.await == state && m.now().Before(p.expires) {
 			return id, p, true
 		}
 	}
 	return "", pendingPhoto{}, false
+}
+
+// editActionFor maps a photo:id:edit_* button choice to its
+// internal/photoedit action — verb is only ever one of the four edit_*
+// cases in HandlePersonal's switch, so the default branch is unreachable
+// in practice; it exists only so this stays a total function.
+func editActionFor(verb string) photoedit.Action {
+	switch verb {
+	case "edit_remove_bg":
+		return photoedit.RemoveBackground
+	case "edit_white_bg":
+		return photoedit.WhiteBackground
+	case "edit_business_bg":
+		return photoedit.BusinessBackground
+	default:
+		return photoedit.Enhance
+	}
 }
 
 func (m *photoManager) HandleGroup(ctx context.Context, msg group.Message) bool {

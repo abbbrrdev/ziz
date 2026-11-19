@@ -74,6 +74,43 @@ func photoOptions(title, note, id, left, leftVerb, right, rightVerb string) rich
 	return rich.Options{Title: title, Note: note, Ephemeral: true, Items: []rich.Option{{Title: left, Choice: "photo:" + id + ":" + leftVerb}, {Title: right, Choice: "photo:" + id + ":" + rightVerb}}}
 }
 
+// productAmbiguityOptions is задача 38 п.3: a captionless Product photo
+// could mean "where do I buy this" (photo_shop), "how many calories"
+// (a snack's own packaging, if a meal-tracker helper is active) or "edit
+// this photo" — whichever of those three actually apply, offered as
+// buttons instead of guessed at. false means none apply, so the caller
+// falls back to the plain product summary.
+func (m *photoManager) productAmbiguityOptions(owner, id string, c photo.Classification) (rich.Options, bool) {
+	var items []rich.Option
+	if m.a.cfg.PhotoShop && m.shopper != nil {
+		items = append(items, rich.Option{Title: "Найти где купить", Choice: "photo:" + id + ":offer_shop"})
+	}
+	if m.a.helperMeal != nil && mealTrackerActive(m.a, owner) {
+		items = append(items, rich.Option{Title: "Посчитать калории", Choice: "photo:" + id + ":offer_calories"})
+	}
+	if m.a.cfg.PhotoEdit {
+		items = append(items, rich.Option{Title: "Отредактировать", Choice: "photo:" + id + ":offer_edit"})
+	}
+	if len(items) == 0 {
+		return rich.Options{}, false
+	}
+	items = append(items, rich.Option{Title: "Не надо", Choice: "photo:" + id + ":dismiss"})
+	return rich.Options{Title: "Что сделать с фото?", Note: summaryFor(c), Ephemeral: true, Items: items}, true
+}
+
+// photoEditActionOptions is the second round after "Отредактировать" —
+// задача 38's five concrete actions.
+func photoEditActionOptions(id string) rich.Options {
+	return rich.Options{Title: "Что сделать с фото?", Ephemeral: true, Items: []rich.Option{
+		{Title: "Убрать фон", Choice: "photo:" + id + ":edit_remove_bg"},
+		{Title: "Товар на белом фоне", Choice: "photo:" + id + ":edit_white_bg"},
+		{Title: "Улучшить качество", Choice: "photo:" + id + ":edit_enhance"},
+		{Title: "Деловой фон (резюме)", Choice: "photo:" + id + ":edit_business_bg"},
+		{Title: "Добавить надпись", Choice: "photo:" + id + ":edit_add_caption"},
+		{Title: "Не надо", Choice: "photo:" + id + ":dismiss"},
+	}}
+}
+
 func summaryFor(c photo.Classification) string {
 	e := c.Extracted
 	if c.Kind == photo.Product {

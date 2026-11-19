@@ -2,7 +2,10 @@ module github.com/rauan/ziz
 
 go 1.24.0
 
-require github.com/xuri/excelize/v2 v2.10.1
+require (
+	github.com/xuri/excelize/v2 v2.10.1
+	golang.org/x/image v0.25.0
+)
 
 require (
 	github.com/richardlehane/mscfb v1.0.9 // indirect

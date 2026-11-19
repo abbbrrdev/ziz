@@ -159,6 +159,11 @@
 
 ## Windows-клиент
 
+- Без окна: иконка в трее с меню. Ctrl+Alt+Space открывает панель сверху с полем ввода
+  (`EDIT`) + шар у курсора; запись голоса — `winmm` с авто-стопом (`voice.go`). Окна
+  исключены из скриншотов (`WDA_EXCLUDEFROMCAPTURE`). Опционально большая кнопка «Помоги»
+  (F9). `make windows` → `windows/bin/Ziz.exe` (адрес сервера вшит через
+  `-X main.defaultServer`), сам регистрируется и ставит автозапуск (`HKCU\…\Run`).
 - `agentdesktop.go` (задача 44/45, `//go:build windows`): то же самое, что `AgentDesktop.swift`,
   на `os/exec` — `agentDesktopPath()` ищет `agent-desktop.exe` рядом с `Ziz.exe`
   (`windows/bin/agent-desktop.exe`, кладёт `fetch-agent-desktop.sh`), иначе через PATH;

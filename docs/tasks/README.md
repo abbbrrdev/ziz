@@ -32,6 +32,8 @@ Mac — новая «пилюля» у курсора (три точки, без
 `macos/Tests/ZizTests`); бинарник agent-desktop встраивается `fetch-agent-desktop.sh`,
 закреплён на v1.3.1 и реально скачан/проверен (sha256 архива) для mac-arm64/mac-x64/win-x64
 в этой сессии — см. `todo/task-45.md`.
+Задача 38 — `38-photo-edit.md`, архитектура — `docs/architecture/photo-edit.md`, живая проверка —
+`todo/task-38.md`. Не включено, не задеплоено.
 
 ## Общие правила
 

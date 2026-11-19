@@ -118,6 +118,22 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	return true
 }
 
+// mealTrackerActive reports whether owner has an active (non-paused) meal
+// helper right now — used by photo.go's Product-kind ambiguity buttons
+// (задача 38) to decide whether "Посчитать калории" is worth offering at
+// all, without duplicating helperMealPhotoCheckIn's own classification call.
+func mealTrackerActive(a *app, owner string) bool {
+	if a.helpers == nil {
+		return false
+	}
+	for _, h := range a.helpers.List(owner) {
+		if h.Kind == helpers.Meal && !h.Paused {
+			return true
+		}
+	}
+	return false
+}
+
 // captionRequestsSomethingElse reports an explicit non-food request riding
 // along with the photo — a question, or the same "где купить"/"что это"
 // phrases photo_shop.go already recognizes — so the meal tracker steps
