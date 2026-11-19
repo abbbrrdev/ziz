@@ -239,17 +239,19 @@ func (s *Store) RecordMatch(id, hash string, now time.Time) error {
 	return s.saveLocked()
 }
 
-// ThresholdState returns the last observed side of a currency threshold.
-// The first sample is deliberately only a baseline: an alert means a later
-// crossing, not that a just-created watch happened to start above its limit.
-func (s *Store) ThresholdState(id string) (known, met bool, err error) {
+// ThresholdState returns the last observed side of a threshold, plus the
+// value it was at when last notified (0 if never notified) — задача 47's
+// "further drop" re-notification needs that last part. The first sample is
+// deliberately only a baseline: an alert means a later crossing, not that a
+// just-created watch happened to start on the alerting side of its limit.
+func (s *Store) ThresholdState(id string) (known, met bool, lastNotifiedValue float64, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.disk.Watches[id]
 	if !ok {
-		return false, false, ErrNotFound
+		return false, false, 0, ErrNotFound
 	}
-	return w.ThresholdKnown, w.ThresholdMet, nil
+	return w.ThresholdKnown, w.ThresholdMet, w.LastNotifiedValue, nil
 }
 
 // RecordThresholdState saves an observation that did not produce an alert:
@@ -266,10 +268,12 @@ func (s *Store) RecordThresholdState(id string, met bool) error {
 	return s.saveLocked()
 }
 
-// RecordThresholdCrossing persists a delivered alert and the new side of
-// its threshold. It uses the same daily budget accounting as ordinary
-// watcher notifications without putting synthetic rate items into Seen.
-func (s *Store) RecordThresholdCrossing(id string, met bool, now time.Time) error {
+// RecordThresholdCrossing persists a delivered alert, the new side of its
+// threshold, and the value it fired at (for задача 47's further-drop
+// re-notification — see Watch.ReNotifyDropFraction). It uses the same daily
+// budget accounting as ordinary watcher notifications without putting
+// synthetic rate items into Seen.
+func (s *Store) RecordThresholdCrossing(id string, met bool, value float64, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.disk.Watches[id]
@@ -277,6 +281,7 @@ func (s *Store) RecordThresholdCrossing(id string, met bool, now time.Time) erro
 		return ErrNotFound
 	}
 	w.ThresholdKnown, w.ThresholdMet = true, met
+	w.LastNotifiedValue = value
 	w.Hits++
 	w.bumpNotified(now)
 	return s.saveLocked()

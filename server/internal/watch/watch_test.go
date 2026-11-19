@@ -81,6 +81,40 @@ func TestWatchActiveRespectsExpiry(t *testing.T) {
 	}
 }
 
+// TestIsThresholdWatchGeneralizedPastNBK is задача 47: a second threshold
+// source (flights) must get the same crossing-only behaviour as NBK rates,
+// without hardcoding its source name.
+func TestIsThresholdWatchGeneralizedPastNBK(t *testing.T) {
+	if (Watch{Source: SourceFlights, Threshold: 20000, ThresholdDirection: "below"}).IsThresholdWatch() != true {
+		t.Fatal("a flights watch with a threshold must be treated as a threshold watch")
+	}
+	if (Watch{Source: "feed"}).IsThresholdWatch() {
+		t.Fatal("an ordinary feed watch (no threshold set) must not be a threshold watch")
+	}
+	if (Watch{Source: SourceFlights}).IsThresholdWatch() {
+		t.Fatal("Threshold==0 must never count as a threshold watch, regardless of source")
+	}
+}
+
+func TestValidateFlightsWatch(t *testing.T) {
+	base := Watch{Query: "NQZ-ALA", URL: "https://aviasales.kz/search/x", Source: SourceFlights}
+	if err := base.Validate(); err == nil {
+		t.Fatal("want an error: no threshold/direction/params")
+	}
+	base.Threshold, base.ThresholdDirection = 20000, "above"
+	if err := base.Validate(); err == nil {
+		t.Fatal("want an error: flights watches only support 'below'")
+	}
+	base.ThresholdDirection = "below"
+	if err := base.Validate(); err == nil {
+		t.Fatal("want an error: Params required")
+	}
+	base.Params = `{"origin":"NQZ","destination":"ALA"}`
+	if err := base.Validate(); err != nil {
+		t.Fatalf("valid flights watch rejected: %v", err)
+	}
+}
+
 func TestThresholdMatchesUsesStrictBoundary(t *testing.T) {
 	w := Watch{Source: SourceNBKRates, Threshold: 520, ThresholdDirection: "above"}
 	if w.ThresholdMatches(520) || !w.ThresholdMatches(520.01) {

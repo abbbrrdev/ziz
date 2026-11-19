@@ -202,16 +202,21 @@ func (wm *watchManager) checkOne(ctx context.Context, w watch.Watch, now time.Ti
 	}
 }
 
-// checkThreshold notifies only when the rate enters the requested side of
-// the boundary. A later reversal records the reset silently; the next entry
-// therefore alerts exactly once again.
+// checkThreshold notifies when the rate/price enters the requested side of
+// the boundary. A later reversal records the reset silently, so the next
+// entry alerts exactly once again. задача 47 added a second case on top of
+// that NBK-rate shape: a watch with ReNotifyDropFraction > 0 (flights) also
+// re-alerts while staying on the same side, if the value has fallen a
+// further ReNotifyDropFraction below whatever it was at the last alert —
+// "следи и скажи... и при снижении ещё на 10%+".
 func (wm *watchManager) checkThreshold(ctx context.Context, w watch.Watch, items []watch.Item, now time.Time) {
 	if len(items) != 1 || items[0].Price <= 0 {
 		wm.a.log.Warn("watch: threshold source returned no rate", "id", w.ID)
 		return
 	}
-	met := w.ThresholdMatches(items[0].Price)
-	known, wasMet, err := wm.store.ThresholdState(w.ID)
+	value := items[0].Price
+	met := w.ThresholdMatches(value)
+	known, wasMet, lastNotified, err := wm.store.ThresholdState(w.ID)
 	if err != nil {
 		wm.a.log.Warn("watch: threshold state", "id", w.ID, "err", err)
 		return
@@ -222,31 +227,41 @@ func (wm *watchManager) checkThreshold(ctx context.Context, w watch.Watch, items
 		}
 		return
 	}
-	if met == wasMet {
-		return
-	}
 	if !met {
-		if err := wm.store.RecordThresholdState(w.ID, false); err != nil {
-			wm.a.log.Warn("watch: reset threshold state", "id", w.ID, "err", err)
+		if wasMet { // a reversal back over the boundary — reset for the next crossing
+			if err := wm.store.RecordThresholdState(w.ID, false); err != nil {
+				wm.a.log.Warn("watch: reset threshold state", "id", w.ID, "err", err)
+			}
 		}
 		return
 	}
+	freshCrossing := !wasMet
+	furtherDrop := wasMet && w.ReNotifyDropFraction > 0 && lastNotified > 0 && value <= lastNotified*(1-w.ReNotifyDropFraction)
+	if !freshCrossing && !furtherDrop {
+		return
+	}
 	if !wm.store.NotifyBudgetLeft(w.ID, now, wm.a.cfg.WatchMaxDay) {
-		_ = wm.store.RecordThresholdState(w.ID, true)
+		if freshCrossing {
+			_ = wm.store.RecordThresholdState(w.ID, true)
+		}
 		return
 	}
 	text := thresholdNotifyText(w, items[0])
 	if err := wm.r.Send(ctx, w.Owner, text); err != nil {
 		wm.a.log.Warn("watch: threshold notify", "id", w.ID, "err", err)
-		return // retain the prior side and retry the crossing on the next poll
+		return // retain the prior state and retry on the next poll
 	}
 	_ = wm.a.store.AppendHistory(w.Owner, store.Turn{Role: "assistant", Text: text, At: now})
-	if err := wm.store.RecordThresholdCrossing(w.ID, true, now); err != nil {
+	if err := wm.store.RecordThresholdCrossing(w.ID, true, value, now); err != nil {
 		wm.a.log.Warn("watch: record threshold crossing", "id", w.ID, "err", err)
 	}
 }
 
 func thresholdNotifyText(w watch.Watch, it watch.Item) string {
+	if w.Source == watch.SourceFlights {
+		return fmt.Sprintf("🔔 Нашёл дешевле: %s\n%.0f ₸ — %s\n\nЦены из кэша Aviasales, точная цена — на сайте при покупке.\nСкажи «перестань следить за билетами», если больше не актуально.",
+			w.Query, it.Price, it.URL)
+	}
 	direction := "выше"
 	if w.ThresholdDirection == "below" {
 		direction = "ниже"

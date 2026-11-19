@@ -122,6 +122,8 @@ type Agent struct {
 	sites                 SitesActions
 	watches               WatchActions
 	watchToolsRegistered  bool
+	flights               FlightActions
+	flightToolRegistered  bool
 
 	// Elder mode (задача 19): nil elders means it is fully off.
 	elders               *elder.Store

@@ -195,4 +195,3 @@ func (a *app) rescheduleFollowup(id string, at time.Time) {
 		a.log.Warn("followup: reschedule", "id", id, "err", err)
 	}
 }
-

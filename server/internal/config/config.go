@@ -305,6 +305,14 @@ type Config struct {
 	// ImageProvider/ImageModel as Stickers (images.edit, not generations).
 	PhotoEdit       bool // ZIZ_PHOTO_EDIT=on
 	PhotoEditPerDay int  // ZIZ_PHOTO_EDIT_PER_DAY, edits per owner per day, default 10
+
+	// Flights enables задача 47 — flight_search over the Travelpayouts/
+	// Aviasales Data API (cached prices only, never booking). FlightsToken
+	// is required for the tool to even register; FlightsMarker is the
+	// optional partner tracking id appended to outbound aviasales.kz links.
+	Flights       bool   // ZIZ_FLIGHTS=on
+	FlightsToken  string // ZIZ_FLIGHTS_TOKEN
+	FlightsMarker string // ZIZ_FLIGHTS_MARKER, optional
 }
 
 // MCPServer is one MCP server Ziz connects to at startup for extra tools
@@ -1083,6 +1091,17 @@ func Load(envFile string) (*Config, error) {
 	if c.PhotoEdit && c.ImageProvider == "openai" && c.OpenAIKey == "" {
 		return nil, errors.New("ZIZ_PHOTO_EDIT включён с ZIZ_IMAGE_PROVIDER=openai, но нет OPENAI_API_KEY")
 	}
+	switch strings.ToLower(get("ZIZ_FLIGHTS", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Flights = true
+	default:
+		return nil, errors.New("ZIZ_FLIGHTS must be on or off")
+	}
+	if c.FlightsToken, err = resolveSecret(os.Getenv("ZIZ_FLIGHTS_TOKEN")); err != nil {
+		return nil, fmt.Errorf("ZIZ_FLIGHTS_TOKEN: %w", err)
+	}
+	c.FlightsMarker = strings.TrimSpace(get("ZIZ_FLIGHTS_MARKER", ""))
 	if c.ProactiveMaxDay, err = strconv.Atoi(get("ZIZ_PROACTIVE_MAX_DAY", "3")); err != nil {
 		return nil, fmt.Errorf("ZIZ_PROACTIVE_MAX_DAY: %w", err)
 	}

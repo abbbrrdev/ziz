@@ -28,6 +28,7 @@ const (
 	FeatureStickers  = "stickers"
 	FeatureComputer  = "computer"
 	FeaturePhotoEdit = "photo_edit"
+	FeatureFlights   = "flights"
 )
 
 // Event contains only counters and routing metadata. UserHash is SHA-256 of

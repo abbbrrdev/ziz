@@ -2,6 +2,13 @@ package watch
 
 import "context"
 
+// SourceFlights is задача 47's flight-price threshold watch — its own
+// Source implementation lives in internal/app (flightWatchSource), since it
+// needs a flights.Provider dependency this package doesn't otherwise have;
+// this constant is just the shared name both sides agree on, same role as
+// SourceNBKRates.
+const SourceFlights = "flights"
+
 // Source fetches candidate items for one Watch. A call is a single HTTP
 // round trip (plus, for a feed, following its own pagination link, if it
 // has one) — never a live browser session: watchers run unattended, so

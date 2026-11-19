@@ -52,11 +52,9 @@ func (a *app) tickOutreach(ctx context.Context, d *dispatcher) {
 	}
 }
 
-
 func (a *app) silentOptions() string {
 	if a.calls != nil {
 		return "позвонить им (call_business, по номеру из переписки), подождать ещё или написать в другое место из найденных."
 	}
 	return "подождать ещё или написать в другое место из найденных."
 }
-

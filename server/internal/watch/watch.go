@@ -52,13 +52,29 @@ type Watch struct {
 	Source string // registered Source name, e.g. "feed"
 	URL    string // the feed/page this Watch polls
 
-	// Currency, Threshold and ThresholdDirection describe an official NBK
-	// currency-rate watch. They are empty for ordinary RSS/Atom watches.
-	Currency           string // ISO 4217 code, currently e.g. USD
+	// Currency, Threshold and ThresholdDirection describe a threshold watch
+	// (official NBK currency rate, or задача 47's flight price). Empty for
+	// ordinary RSS/Atom watches.
+	Currency           string // ISO 4217 code, currently e.g. USD, or "KZT" for flights
 	Threshold          float64
 	ThresholdDirection string // "above" or "below"
 	ThresholdKnown     bool   // a first observation seeds state, never alerts
 	ThresholdMet       bool   // whether the last observed value matched direction
+
+	// LastNotifiedValue/ReNotifyDropFraction (задача 47) let a threshold
+	// watch alert more than once while staying on the same side of its
+	// threshold — "скажи, когда дешевле X" should fire again if the price
+	// then drops a further ReNotifyDropFraction (e.g. 0.10 = 10%) below
+	// whatever it was at the last alert, not just once on the first
+	// crossing. 0 disables this (the NBK rate watch's plain crossing-only
+	// behaviour, unchanged).
+	LastNotifiedValue    float64
+	ReNotifyDropFraction float64
+
+	// Params is a JSON blob for whatever a specific threshold Source needs
+	// beyond the generic fields above — задача 47's flights.Query
+	// (origin/destination/dates), in particular. "" for feed/nbk_rates.
+	Params string
 
 	// Hard filters: cheap, exact, resolved in code before any model call.
 	// Zero means "no constraint" — an Item with Price == 0 (unknown) always
@@ -108,10 +124,14 @@ func (w Watch) MatchHard(it Item) bool {
 	return true
 }
 
-// IsThresholdWatch reports whether this watch must notify only on a crossing,
-// rather than treating each changed feed item as a new listing.
+// IsThresholdWatch reports whether this watch must notify only on a
+// crossing (and, if ReNotifyDropFraction > 0, a further improvement after
+// that), rather than treating each changed feed item as a new listing.
+// Generalized past just SourceNBKRates once задача 47 added a second
+// threshold source (flights) — any source that sets Threshold/
+// ThresholdDirection gets this behaviour, not a hardcoded source name.
 func (w Watch) IsThresholdWatch() bool {
-	return w.Source == SourceNBKRates && w.Threshold > 0
+	return w.Threshold > 0 && w.ThresholdDirection != ""
 }
 
 // ThresholdMatches reports whether value is on the alerting side of the
@@ -149,6 +169,17 @@ func (w Watch) Validate() error {
 		}
 		if w.ThresholdDirection != "above" && w.ThresholdDirection != "below" {
 			return errors.New("направление порога курса: above или below")
+		}
+	}
+	if w.Source == SourceFlights {
+		if w.Threshold <= 0 {
+			return errors.New("для слежения за билетами нужна положительная цена-порог")
+		}
+		if w.ThresholdDirection != "below" {
+			return errors.New("слежение за билетами всегда ждёт снижения цены (below)")
+		}
+		if strings.TrimSpace(w.Params) == "" {
+			return errors.New("для слежения за билетами нужны маршрут и даты")
 		}
 	}
 	return nil

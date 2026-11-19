@@ -102,6 +102,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.watchManager = newWatchManager(a, r, a.watches)
 		a.agent.SetWatchActions(a.watchManager)
 	}
+	if err := a.wireFlights(r, rm); err != nil {
+		return err
+	}
 	a.startIMessageRelay(ctx, d, r, groups, &wg)
 	a.startGroupHistory(ctx, &wg)
 	a.startMemoryBackfill(ctx, &wg)

@@ -180,21 +180,21 @@ func TestThresholdStatePersistsBaselineResetAndCrossing(t *testing.T) {
 	if err := s.RecordThresholdState(w.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	known, met, err := s.ThresholdState(w.ID)
-	if err != nil || !known || met {
-		t.Fatalf("baseline = known:%v met:%v err:%v", known, met, err)
+	known, met, lastNotified, err := s.ThresholdState(w.ID)
+	if err != nil || !known || met || lastNotified != 0 {
+		t.Fatalf("baseline = known:%v met:%v lastNotified:%v err:%v", known, met, lastNotified, err)
 	}
-	if err := s.RecordThresholdCrossing(w.ID, true, now); err != nil {
+	if err := s.RecordThresholdCrossing(w.ID, true, 525.5, now); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Get(w.ID)
-	if !got.ThresholdKnown || !got.ThresholdMet || got.Hits != 1 || got.NotifiedToday != 1 {
+	if !got.ThresholdKnown || !got.ThresholdMet || got.Hits != 1 || got.NotifiedToday != 1 || got.LastNotifiedValue != 525.5 {
 		t.Fatalf("crossing not persisted: %+v", got)
 	}
 	if err := s.RecordThresholdState(w.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	_, met, err = s.ThresholdState(w.ID)
+	_, met, _, err = s.ThresholdState(w.ID)
 	if err != nil || met {
 		t.Fatalf("reverse crossing must reset state: met:%v err:%v", met, err)
 	}
