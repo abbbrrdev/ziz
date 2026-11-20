@@ -150,16 +150,22 @@ func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, _ string)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleMobileClearMessages erases handle's journal — only the mobile app's
-// chat history with Ziz, not memory, sites, tokens or anything else "мои
-// данные" (task 41) would touch. The agent's own ordinary history
-// (store.User.History, used outside the app) is untouched too.
+// handleMobileClearMessages erases handle's journal (the mobile app's chat
+// history with Ziz) and the agent's own conversation history
+// (store.User.History, what Handle actually sends the model as context) —
+// "очистить чат" means a genuinely fresh conversation, not just an emptied
+// screen. Memory, sites, tokens and anything else "мои данные" (task 41)
+// would touch are untouched.
 func (a *app) handleMobileClearMessages(w http.ResponseWriter, r *http.Request, handle string) {
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, "Чат не найден")
 		return
 	}
 	if err := a.mobile.journal.Clear(handle); err != nil {
+		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
+		return
+	}
+	if err := a.store.ClearHistory(handle); err != nil {
 		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
 		return
 	}

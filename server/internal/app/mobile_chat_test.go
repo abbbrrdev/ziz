@@ -298,7 +298,7 @@ func TestMobileJournalShowsMessengerHistory(t *testing.T) {
 	}
 }
 
-func TestMobileClearMessagesErasesJournalOnly(t *testing.T) {
+func TestMobileClearMessagesErasesJournalAndAgentHistory(t *testing.T) {
 	a, _ := newMobileChatTestApp(t, &scriptedMobileLLM{})
 	mux := mobileMux(a)
 	token := mobileToken(t, a, "wa:1")
@@ -323,11 +323,12 @@ func TestMobileClearMessagesErasesJournalOnly(t *testing.T) {
 		t.Fatalf("journal not cleared: %+v", entries)
 	}
 
-	// Clearing the app's journal must not touch the ordinary agent history
-	// (used by Telegram/WhatsApp) or anything else — it only erases what
-	// GET /v1/mobile/chats/ziz/messages reads from.
-	if u := a.store.User("wa:1", 0); len(u.History) != 1 {
-		t.Fatalf("unrelated history should survive: %+v", u.History)
+	// Clearing the chat is a genuinely fresh start: the mobile app and
+	// Telegram/WhatsApp share the same handle and the same agent history, so
+	// clearing it here means Ziz starts over on every channel, not just the
+	// app's own view.
+	if u := a.store.User("wa:1", 0); len(u.History) != 0 {
+		t.Fatalf("agent history should be cleared too: %+v", u.History)
 	}
 
 	// 404 for any chat id other than "ziz" (mirrors every other mobile chat

@@ -42,6 +42,19 @@ func (st *Store) DeletePersonal(handle string) (int, error) {
 	return removed, st.saveLocked()
 }
 
+// ClearHistory erases handle's conversation history — the turns the agent
+// builds its context from (see agent.historyMessages) — without touching
+// facts, reminders or anything else about the user. Unlike ForgetPersonal,
+// it leaves remembered facts alone: this is "start the conversation over",
+// not "forget everything about me".
+func (st *Store) ClearHistory(handle string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	u := st.userLocked(handle, 0)
+	u.History = nil
+	return st.saveLocked()
+}
+
 // ForgetPersonal removes the old short chat history and legacy facts for one
 // person. Long-term encrypted memory lives in internal/memory and is cleared
 // by its own store before this method is called.
