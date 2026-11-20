@@ -83,7 +83,7 @@ func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 		}
 		return nil, err
 	}
-	claude.TurnFrom(ctx).MarkCardShown()
+	claude.TurnFrom(ctx).MarkCardShown(options.HistorySummary())
 	// This note must read the same regardless of channel: on Telegram it was
 	// buttons or a widget, on iMessage/WhatsApp just a numbered list the
 	// person already sees in full (reply hint included) — so never say

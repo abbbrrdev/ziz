@@ -537,7 +537,10 @@ func TestMCPToolIsPrefixedAndDispatched(t *testing.T) {
 func TestHandleSkipsThumbsUpFallbackAfterShowOptions(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{
 		{StopReason: "tool_use", Content: []claude.Block{
-			{Type: "tool_use", ID: "t1", Name: "show_options", Input: json.RawMessage(`{"title":"Сеансы","items":[{"title":"10:00"},{"title":"11:00"}]}`)},
+			{Type: "tool_use", ID: "t1", Name: "show_options", Input: json.RawMessage(`{"title":"Сеансы","items":[
+				{"title":"10:00 · Dostar Cinema","choice":"10:00 · Dostar Cinema","url":"https://kino.kz/buy/1"},
+				{"title":"11:00 · Arman","choice":"11:00 · Arman","url":"https://kino.kz/buy/2"}
+			]}`)},
 		}},
 		{StopReason: "end_turn", Content: []claude.Block{}},
 	}}
@@ -555,8 +558,17 @@ func TestHandleSkipsThumbsUpFallbackAfterShowOptions(t *testing.T) {
 	if fake.n != 1 {
 		t.Fatalf("show_options called %d times, want 1", fake.n)
 	}
+
+	// Regression: the next turn (the person's button choice, echoed back as
+	// a plain message) must still see each option's buy_url in history —
+	// without it, the model can't resolve the choice and re-queries kino
+	// instead, looping on time/cinema questions forever (see commit message).
 	history := st.User("u1", 0).History
-	if n := len(history); n != 2 || history[n-1].Text != cardShownHistoryNote {
-		t.Fatalf("history = %#v, want last turn %q", history, cardShownHistoryNote)
+	if n := len(history); n != 2 {
+		t.Fatalf("history = %#v, want 2 turns", history)
+	}
+	last := history[len(history)-1].Text
+	if !strings.Contains(last, "https://kino.kz/buy/1") || !strings.Contains(last, "https://kino.kz/buy/2") {
+		t.Fatalf("history last turn = %q, want it to carry the shown options' URLs forward", last)
 	}
 }

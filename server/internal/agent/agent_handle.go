@@ -40,10 +40,11 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 		return nil, err
 	}
 	reply = strings.TrimSpace(reply)
+	t := claude.TurnFrom(ctx)
 	historyText, sendReply := reply, true
 	if reply == "" {
-		if claude.TurnFrom(ctx).CardShown() {
-			historyText, sendReply = cardShownHistoryNote, false
+		if t.CardShown() {
+			historyText, sendReply = t.CardSummary(), false
 		} else {
 			reply = "👍"
 			historyText = reply
@@ -61,13 +62,6 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 	}
 	return SplitBubbles(reply), nil
 }
-
-// cardShownHistoryNote stands in for the assistant's turn in history when
-// the model's own reply was empty because show_options/ask_choice already
-// sent an interactive card — the Claude API rejects an empty text block, and
-// history needs *something* there, but nothing is actually sent to the
-// person (the card itself was their answer).
-const cardShownHistoryNote = "[показал варианты выбора]"
 
 // Handle processes one message from `handle` and returns the replies to send
 // (Ziz may answer with several short bubbles).
@@ -151,7 +145,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	historyText, sendReply := reply, true
 	if reply == "" {
 		if t.CardShown() {
-			historyText, sendReply = cardShownHistoryNote, false
+			historyText, sendReply = t.CardSummary(), false
 		} else {
 			reply = "👍"
 			historyText = reply

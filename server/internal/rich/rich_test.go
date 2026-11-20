@@ -63,3 +63,16 @@ func TestOptionsValidateRejectsUnsafeMapURL(t *testing.T) {
 		t.Fatal("unsafe map_url was accepted")
 	}
 }
+
+func TestHistorySummaryCarriesURLsForward(t *testing.T) {
+	o := Options{Title: "Сеансы", Items: []Option{
+		{Title: "10:00 · Dostar Cinema", URL: "https://kino.kz/buy/1"},
+		{Title: "11:00 · Arman", URL: "https://kino.kz/buy/2"},
+		{Title: "12:00 · No Link"},
+	}}
+	got := o.HistorySummary()
+	want := "[Показал варианты «Сеансы»: 10:00 · Dostar Cinema → https://kino.kz/buy/1; 11:00 · Arman → https://kino.kz/buy/2; 12:00 · No Link]"
+	if got != want {
+		t.Fatalf("HistorySummary() = %q, want %q", got, want)
+	}
+}

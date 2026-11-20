@@ -178,4 +178,32 @@ func (o Options) PlainList() string {
 	return b.String()
 }
 
+// HistorySummary renders enough of a shown card (titles and buy/booking
+// URLs) to save as the assistant's turn in store.History instead of empty
+// text. show_options tells the model to say nothing else once it calls this
+// tool, so without a summary like this, the next incoming message (the
+// person's button choice, echoed back as plain text) arrives with no memory
+// of which URL belongs to which option — the model can only re-query from
+// scratch, which for show_options items whose Choice differs each query
+// (e.g. kino sessions re-filtered by the "choice" text itself) loops forever
+// instead of resolving to the one link the person actually picked.
+func (o Options) HistorySummary() string {
+	var b strings.Builder
+	b.WriteString("[Показал варианты «")
+	b.WriteString(strings.TrimSpace(o.Title))
+	b.WriteString("»: ")
+	for i, item := range o.Items {
+		if i > 0 {
+			b.WriteString("; ")
+		}
+		b.WriteString(strings.TrimSpace(item.Title))
+		if item.URL != "" {
+			b.WriteString(" → ")
+			b.WriteString(item.URL)
+		}
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
 func ordinal(n int) string { return string(rune('0' + n)) }

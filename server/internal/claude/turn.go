@@ -16,24 +16,37 @@ type Turn struct {
 	// doc_generate progress line twice when the tool call is repeated.
 	documentProgress map[string]struct{}
 
-	// cardShown is set once show_options/ask_choice successfully sends an
+	// cardSummary is set once show_options/ask_choice successfully sends an
 	// interactive card this turn — the card itself is the reply, so the
 	// agent must not also append a "👍" filler when the model's own text
 	// comes back empty (both tools explicitly tell it not to add anything).
-	cardShown bool
+	// Its content (see rich.Options.HistorySummary) replaces that empty text
+	// in store.History instead, so a future turn — the person's button
+	// choice, arriving as an ordinary message — still has whatever the card
+	// offered (titles, buy/booking URLs) to resolve against.
+	cardSummary string
 }
 
 // MarkCardShown records that an interactive card (show_options/ask_choice)
-// was sent to the person this turn.
-func (t *Turn) MarkCardShown() {
-	if t != nil {
-		t.cardShown = true
+// was sent to the person this turn. summary must be non-empty — it is what
+// CardShown reports as having happened.
+func (t *Turn) MarkCardShown(summary string) {
+	if t != nil && summary != "" {
+		t.cardSummary = summary
 	}
 }
 
 // CardShown reports whether MarkCardShown was called this turn.
 func (t *Turn) CardShown() bool {
-	return t != nil && t.cardShown
+	return t != nil && t.cardSummary != ""
+}
+
+// CardSummary returns what MarkCardShown recorded, or "" if no card was shown.
+func (t *Turn) CardSummary() string {
+	if t == nil {
+		return ""
+	}
+	return t.cardSummary
 }
 
 // MarkDocumentProgress records a generated-document request for this turn.

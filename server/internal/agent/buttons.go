@@ -43,6 +43,6 @@ func runAskChoice(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		}
 		return nil, err
 	}
-	claude.TurnFrom(ctx).MarkCardShown()
+	claude.TurnFrom(ctx).MarkCardShown("[показал варианты «" + choices.Title + "»]")
 	return map[string]any{"shown": true, "count": len(choices.Buttons), "note": "варианты уже отправлены отдельным сообщением; не повторяй их и дождись ответа"}, nil
 }
