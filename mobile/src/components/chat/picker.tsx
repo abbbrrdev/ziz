@@ -17,35 +17,48 @@ export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; 
   const closed = steps.filter((s) => s.answer !== undefined);
   const openStep = steps[steps.length - 1];
   const open = openStep.answer === undefined ? openStep : undefined;
+  const hasTrailingRow = !!open || pending;
 
   return (
     <View style={{ alignSelf: 'flex-start', maxWidth: '86%', borderWidth: 1, borderColor: c.separator, borderRadius: 18, marginTop: 2, marginBottom: 6, overflow: 'hidden' }}>
-      {closed.map((s) => (
-        <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: c.separator }}>
+      {closed.map((s, i) => (
+        <View
+          key={s.key}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 14,
+            paddingVertical: 9,
+            borderBottomWidth: i < closed.length - 1 || hasTrailingRow ? 1 : 0,
+            borderBottomColor: c.separator,
+          }}>
           <Icon name="check" size={14} color={c.accent} strokeWidth={2.4} />
           <Text variant="subhead" tone="secondary" style={{ flexShrink: 1 }} numberOfLines={1}>
             {s.answer}
           </Text>
         </View>
       ))}
-      <View style={{ padding: 12 }}>
-        {open ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {open.question.options.map((o) => (
-              <Tap key={o} haptic onPress={() => onChoice(o)} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
-                <Text variant="subhead">{o}</Text>
-              </Tap>
-            ))}
-          </View>
-        ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 }}>
-            <ActivityIndicator size="small" color={c.textTertiary} />
-            <Text variant="subhead" tone="tertiary">
-              {pending ? 'Думаю…' : 'Жду ответ'}
-            </Text>
-          </View>
-        )}
-      </View>
+      {open ? (
+        <View style={{ padding: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {open.question.options.map((o) => (
+            <Tap key={o} haptic onPress={() => onChoice(o)} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
+              <Text variant="subhead">{o}</Text>
+            </Tap>
+          ))}
+        </View>
+      ) : pending ? (
+        // Only while this step's reply is actually in flight — once it
+        // arrives, the reply becomes its own message below and this row
+        // must disappear instead of spinning forever (there is no "done,
+        // and nothing came after" state to show here otherwise).
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}>
+          <ActivityIndicator size="small" color={c.textTertiary} />
+          <Text variant="subhead" tone="tertiary">
+            Думаю…
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
