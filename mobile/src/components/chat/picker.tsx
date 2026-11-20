@@ -106,7 +106,8 @@ export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; 
                   <Text variant="subhead" style={{ flex: 1 }} numberOfLines={2}>
                     {o.label}
                   </Text>
-                  <Icon name="chevron" size={16} color={c.textTertiary} strokeWidth={2} />                </View>
+                  <Icon name="chevron" size={16} color={c.textTertiary} strokeWidth={2} />
+                </View>
                 {i < options.length - 1 && (
                   // Inset separator, iOS-list style — starts under the text, not at the card edge.
                   <View style={{ height: StyleSheet.hairlineWidth, marginLeft: H_PAD, backgroundColor: c.separator }} />
