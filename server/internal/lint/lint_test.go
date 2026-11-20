@@ -27,7 +27,6 @@ var legacyOversized = map[string]bool{
 	"internal/agent/agent.go":     true,
 	"internal/voice/call.go":      true,
 	"internal/desktop/desktop.go": true,
-	"internal/connector/oauth.go": true,
 }
 
 // skipDirs are non-Go-source trees under the module root.
