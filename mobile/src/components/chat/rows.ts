@@ -75,16 +75,17 @@ function scanPickerChain(rows: Row[], start: number): { steps: PickerStep[]; con
   return { steps, consumed: j - start };
 }
 
-// groupPickers merges a real multi-step chain (2+ questions) into one
-// 'picker' row so the chat shows one updating container instead of a new
-// bubble pair per step. A single, unanswered 'choices' message — the common
-// case, e.g. a plain confirmation — renders exactly as before.
+// groupPickers turns every 'choices' message — standalone or chained — into
+// one 'picker' row, so any show_options/ask_choice prompt gets the same
+// boxed container instead of bare pills floating in the chat, and a real
+// multi-step chain (pick a movie, pick a time, pick a cinema) updates in
+// place instead of stacking a new bubble pair per step.
 function groupPickers(rows: Row[]): Row[] {
   const out: Row[] = [];
   let i = 0;
   while (i < rows.length) {
     const { steps, consumed } = scanPickerChain(rows, i);
-    if (steps.length >= 2) {
+    if (steps.length >= 1) {
       out.push({ kind: 'picker', key: steps[0].key, steps });
       i += consumed;
     } else {

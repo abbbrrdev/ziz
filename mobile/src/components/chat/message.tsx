@@ -202,22 +202,39 @@ function Bubble({ mine, tail, tint, children }: { mine: boolean; tail: boolean; 
   );
 }
 
-// Highlights @mentions the way the concept does.
+// Matches a markdown link, [label](url) — the server sends buy_url/ics_url/
+// and similar links this way (see internal/agent/persona.go's "Ссылки"
+// rule), relying on the channel's own renderer to turn it into a tappable
+// link instead of raw brackets.
+const MARKDOWN_LINK = /^\[([^[\]]+)\]\((https?:\/\/[^\s)]+)\)$/;
+
+// Highlights @mentions and renders [label](url) links as tappable text —
+// the two inline forms the server's plain-text replies actually use.
 function RichText({ text, mine }: { text: string; mine: boolean }) {
   const c = useColors();
   const color = mine ? c.bubbleOutText : c.bubbleInText;
-  const parts = text.split(/(@[\p{L}\d_]+)/u);
+  const parts = text.split(/(\[[^[\]]+\]\(https?:\/\/[^\s)]+\)|@[\p{L}\d_]+)/u);
   return (
     <Text color={color} selectable>
-      {parts.map((p, i) =>
-        p.startsWith('@') ? (
-          <Text key={i} color={color} weight="semibold">
-            {p}
-          </Text>
-        ) : (
-          p
-        ),
-      )}
+      {parts.map((p, i) => {
+        const link = p.match(MARKDOWN_LINK);
+        if (link) {
+          const [, label, url] = link;
+          return (
+            <Text key={i} color={color} weight="semibold" style={{ textDecorationLine: 'underline' }} onPress={() => WebBrowser.openBrowserAsync(url)}>
+              {label}
+            </Text>
+          );
+        }
+        if (p.startsWith('@')) {
+          return (
+            <Text key={i} color={color} weight="semibold">
+              {p}
+            </Text>
+          );
+        }
+        return p;
+      })}
     </Text>
   );
 }
