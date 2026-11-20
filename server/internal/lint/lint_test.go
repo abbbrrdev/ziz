@@ -23,13 +23,11 @@ const maxLines = 500
 // touching it — shrink it opportunistically, but don't grow it further, and
 // never add a new entry here: split a new file instead (see CLAUDE.md).
 var legacyOversized = map[string]bool{
-	"internal/browser/session.go":   true,
-	"internal/telegram/telegram.go": true,
-	"internal/agent/agent.go":       true,
-	"internal/voice/call.go":        true,
-	"internal/desktop/desktop.go":   true,
-	"internal/connector/oauth.go":   true,
-	"internal/voice/dialer.go":      true,
+	"internal/browser/session.go": true,
+	"internal/agent/agent.go":     true,
+	"internal/voice/call.go":      true,
+	"internal/desktop/desktop.go": true,
+	"internal/connector/oauth.go": true,
 }
 
 // skipDirs are non-Go-source trees under the module root.
