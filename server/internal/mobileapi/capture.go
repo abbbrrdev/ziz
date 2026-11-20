@@ -46,10 +46,13 @@ const (
 // OptionItem is the subset of rich.Option a capture needs to decide how to
 // translate a card: a single item with a URL becomes a mobile "link" (a
 // ticket, an invitation, a kino session), several items without one become
-// mobile "choices".
+// mobile "choices". Choice is the exact text the model asked to get back on
+// selection (rich.Option.Choice) — it can, and for disambiguation often
+// must, differ from Title; falls back to Title when the tool left it empty.
 type OptionItem struct {
-	Title string
-	URL   string
+	Title  string
+	Choice string
+	URL    string
 }
 
 type capturedItem struct {
@@ -140,9 +143,13 @@ func (c *Capture) Messages(chatID string, assistant Author, idGen func() string,
 				break
 			}
 			m.Type = "choices"
-			m.Options = make([]string, len(it.items))
+			m.Options = make([]ChoiceOption, len(it.items))
 			for i, opt := range it.items {
-				m.Options[i] = opt.Title
+				value := opt.Choice
+				if value == "" {
+					value = opt.Title
+				}
+				m.Options[i] = ChoiceOption{Label: opt.Title, Value: value}
 			}
 		case capturedImage:
 			m.Type, m.URI, m.Text = "image", it.imageURL, it.imageCaption

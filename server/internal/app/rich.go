@@ -84,7 +84,7 @@ func (rm *richManager) showOptions(ctx context.Context, handle string, msg *grou
 		if cap, ok := mobileapi.CaptureFrom(ctx); ok && handle == cap.Owner {
 			items := make([]mobileapi.OptionItem, len(options.Items))
 			for i, it := range options.Items {
-				items[i] = mobileapi.OptionItem{Title: it.Title, URL: it.URL}
+				items[i] = mobileapi.OptionItem{Title: it.Title, Choice: it.Choice, URL: it.URL}
 			}
 			cap.AddOptions(options.Title, items)
 			return nil

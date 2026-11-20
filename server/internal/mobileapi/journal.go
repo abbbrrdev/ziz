@@ -48,7 +48,7 @@ type JournalEntry struct {
 type RichPayload struct {
 	Type    string   `json:"type"`
 	Text    string   `json:"text,omitempty"` // image caption
-	Options []string `json:"options,omitempty"`
+	Options []ChoiceOption `json:"options,omitempty"`
 	Title   string   `json:"title,omitempty"`
 	Host    string   `json:"host,omitempty"`
 	URL     string   `json:"url,omitempty"`

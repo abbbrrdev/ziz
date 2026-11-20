@@ -57,6 +57,35 @@ func TestCaptureTranslatesEachKind(t *testing.T) {
 	}
 }
 
+// TestCaptureOptionsCarryChoiceAsTheValue is the regression test for a
+// choices message resending its (possibly ambiguous) Title instead of the
+// tool's own Choice when tapped — e.g. three same-named restaurant branches
+// each showing bare "Del Papa", where the mobile app has no subtitle to
+// show the distinguishing address and, worse, would send back the same
+// "Del Papa" text for whichever one was tapped.
+func TestCaptureOptionsCarryChoiceAsTheValue(t *testing.T) {
+	c := NewCapture("tg:1")
+	c.AddOptions("Филиалы Del Papa", []OptionItem{
+		{Title: "Del Papa", Choice: "Del Papa, ул. Кенесары 42"},
+		{Title: "Del Papa", Choice: "Del Papa, пр. Туран 15"},
+		{Title: "Del Papa"}, // no Choice set — must fall back to Title, not go empty
+	})
+	msgs := c.Messages("ziz", Author{ID: "ziz", Name: "Ziz", IsAI: true}, idSeq(), time.Now())
+	opts := msgs[0].Options
+	if len(opts) != 3 {
+		t.Fatalf("options = %#v", opts)
+	}
+	if opts[0].Value != "Del Papa, ул. Кенесары 42" || opts[1].Value != "Del Papa, пр. Туран 15" {
+		t.Fatalf("options = %#v, want each Value distinct per branch", opts)
+	}
+	if opts[0].Label != "Del Papa" || opts[1].Label != "Del Papa" {
+		t.Fatalf("options = %#v, want the Label unchanged for display", opts)
+	}
+	if opts[2].Value != "Del Papa" {
+		t.Fatalf("options[2] = %#v, want Value to fall back to Title when Choice is empty", opts[2])
+	}
+}
+
 func TestCapturePlainTextForJournal(t *testing.T) {
 	c := NewCapture("tg:1")
 	c.AddText("Привет")

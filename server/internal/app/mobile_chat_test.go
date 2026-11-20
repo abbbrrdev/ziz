@@ -185,7 +185,7 @@ func TestMobileChoicesCardTranslation(t *testing.T) {
 	if len(out.Replies) != 2 {
 		t.Fatalf("replies = %+v", out.Replies)
 	}
-	if out.Replies[0].Type != "choices" || len(out.Replies[0].Options) != 2 || out.Replies[0].Options[0] != "18:00" {
+	if out.Replies[0].Type != "choices" || len(out.Replies[0].Options) != 2 || out.Replies[0].Options[0].Label != "18:00" {
 		t.Fatalf("replies[0] = %+v", out.Replies[0])
 	}
 	if out.Replies[1].Type != "text" || out.Replies[1].Text != "Вот варианты 👆" {

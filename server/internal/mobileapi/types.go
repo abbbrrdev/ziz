@@ -43,6 +43,17 @@ type Author struct {
 	Color string `json:"color,omitempty"`
 }
 
+// ChoiceOption is one button of a "choices" message: Label is what the
+// person sees, Value is the exact text that comes back as their next
+// message when they tap it. The two are allowed to differ — and when a
+// card has several same-looking options (e.g. branches of the same
+// restaurant), must — since the mobile app has no subtitle to show
+// alongside the label the way Telegram's numbered list does.
+type ChoiceOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 // Cover is the link card's cover (mobile's MessageBody "link" variant).
 type Cover struct {
 	BG       string `json:"bg"`
@@ -67,7 +78,7 @@ type Message struct {
 
 	Text string `json:"text,omitempty"` // text, image caption
 
-	Options []string `json:"options,omitempty"` // choices
+	Options []ChoiceOption `json:"options,omitempty"` // choices
 
 	Title string `json:"title,omitempty"` // link
 	Host  string `json:"host,omitempty"`  // link
