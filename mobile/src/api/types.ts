@@ -33,6 +33,12 @@ export type Author = {
   color?: string; // heroes in a group get their own bubble tint
 };
 
+// Label is what the person sees on the button; Value is the exact text
+// that comes back as their next message when they tap it — the two can
+// (and for same-looking options, like several branches of one place, must)
+// differ, since there's no subtitle here to show the distinguishing detail.
+export type ChoiceOption = { label: string; value: string };
+
 export type Message = {
   id: string;
   chatId: string;
@@ -44,7 +50,7 @@ export type Message = {
 export type MessageBody =
   | { type: 'text'; text: string }
   | { type: 'event'; icon: 'call' | 'memory'; text: string; action?: string }
-  | { type: 'choices'; options: string[] }
+  | { type: 'choices'; options: ChoiceOption[] }
   | { type: 'voice'; seconds: number }
   | { type: 'poll'; options: { label: string; votes: number }[] }
   | { type: 'link'; title: string; host: string; url: string; cover: { bg: string; fg: string; kicker: string; headline: string } }

@@ -90,7 +90,7 @@ export function seedMessages(): Record<string, Message[]> {
       { id: id(), chatId: 'ziz', author: me, createdAt: at(0, 9, 2), type: 'text', text: 'Забронируй столик на двоих в «Алтын Шатыр» на 19:30, у окна' },
       { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 4), type: 'event', icon: 'call', text: 'Ziz позвонил в ресторан · 1:12', action: 'Запись' },
       { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 4), type: 'text', text: 'У окна свободно только в 20:00. В 19:30 — у бара. Как лучше?' },
-      { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 4), type: 'choices', options: ['20:00 у окна', '19:30 у бара'] },
+      { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 4), type: 'choices', options: [{ label: '20:00 у окна', value: '20:00 у окна' }, { label: '19:30 у бара', value: '19:30 у бара' }] },
       { id: id(), chatId: 'ziz', author: me, createdAt: at(0, 9, 6), type: 'text', text: '20:00 у окна', reaction: 'heart' },
       { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 7), type: 'text', text: 'Готово. Суббота, 20:00, у окна, на имя Рауан. Напомню в 18:30.' },
       { id: id(), chatId: 'ziz', author: me, createdAt: at(0, 9, 10), type: 'text', text: 'И сделай приглашение на свадьбу Айгерим и Арман, 12 июня' },

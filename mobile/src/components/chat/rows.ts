@@ -61,8 +61,14 @@ function scanPickerChain(rows: Row[], start: number): { steps: PickerStep[]; con
     const answer = rows[j];
     if (!answer || answer.kind !== 'msg' || answer.message.type !== 'text') break;
     const open = steps[steps.length - 1];
-    if (!open.question.options.includes(answer.message.text)) break;
-    open.answer = answer.message.text;
+    // The outgoing text is the tapped option's *value*, not its label (see
+    // ChoiceOption) — matching on value is also what makes same-looking
+    // options (several branches, all labelled "Del Papa") resolve to the
+    // right one instead of all matching the first option with that label.
+    const answerText = answer.message.text;
+    const picked = open.question.options.find((o) => o.value === answerText);
+    if (!picked) break;
+    open.answer = picked.label;
     const nextQuestion = rows[j + 1];
     if (nextQuestion && nextQuestion.kind === 'msg' && nextQuestion.message.type === 'choices') {
       steps.push({ key: nextQuestion.key, question: nextQuestion.message });

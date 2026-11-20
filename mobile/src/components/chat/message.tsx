@@ -126,8 +126,8 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
       return (
         <View style={{ alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2, marginBottom: 6 }}>
           {m.options.map((o) => (
-            <Tap key={o} haptic onPress={() => onChoice(o)} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
-              <Text variant="subhead">{o}</Text>
+            <Tap key={o.value} haptic onPress={() => onChoice(o.value)} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
+              <Text variant="subhead">{o.label}</Text>
             </Tap>
           ))}
         </View>
