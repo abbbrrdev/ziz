@@ -77,9 +77,9 @@ export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; 
       {open ? (
         compact ? (
           <View style={{ padding: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {options.map((o) => (
+            {options.map((o, i) => (
               <Tap
-                key={o.value}
+                key={`${i}:${o.value}`}
                 haptic
                 onPress={() => onChoice(o.value)}
                 style={{
@@ -101,7 +101,7 @@ export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; 
         ) : (
           <View>
             {options.map((o, i) => (
-              <Tap key={o.value} haptic onPress={() => onChoice(o.value)}>
+              <Tap key={`${i}:${o.value}`} haptic onPress={() => onChoice(o.value)}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingLeft: H_PAD, paddingRight: 12, paddingVertical: 10, gap: 8 }}>
                   <Text variant="subhead" style={{ flex: 1 }} numberOfLines={2}>
                     {o.label}

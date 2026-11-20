@@ -99,19 +99,17 @@ export default function ChatsScreen() {
         <View style={{ flexDirection: 'row', paddingHorizontal: 12, paddingTop: 4, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: c.separator }}>
           {pinned.map((ch) => (
             <Link key={ch.id} href={`/chat/${ch.id}`} asChild>
-              <Link.AppleZoom>
-                <Tap style={{ flex: 1, alignItems: 'center', gap: 6 }} accessibilityLabel={ch.title}>
-                  <View>
-                    {ch.kind === 'group' ? <GroupTile title={ch.title} size={64} /> : <Avatar avatar={chatAvatar(ch)} size={64} />}
-                    {ch.unread > 0 ? (
-                      <View style={{ position: 'absolute', right: 0, top: 0, width: 14, height: 14, borderRadius: 7, backgroundColor: c.accent, borderWidth: 2, borderColor: c.background }} />
-                    ) : null}
-                  </View>
-                  <Text variant="caption" numberOfLines={1} style={{ maxWidth: 80 }}>
-                    {ch.title}
-                  </Text>
-                </Tap>
-              </Link.AppleZoom>
+              <Tap style={{ flex: 1, alignItems: 'center', gap: 6 }} accessibilityLabel={ch.title}>
+                <View>
+                  {ch.kind === 'group' ? <GroupTile title={ch.title} size={64} /> : <Avatar avatar={chatAvatar(ch)} size={64} />}
+                  {ch.unread > 0 ? (
+                    <View style={{ position: 'absolute', right: 0, top: 0, width: 14, height: 14, borderRadius: 7, backgroundColor: c.accent, borderWidth: 2, borderColor: c.background }} />
+                  ) : null}
+                </View>
+                <Text variant="caption" numberOfLines={1} style={{ maxWidth: 80 }}>
+                  {ch.title}
+                </Text>
+              </Tap>
             </Link>
           ))}
         </View>
@@ -151,11 +149,10 @@ function ChatRow({ chat }: { chat: Chat }) {
   const c = useColors();
   return (
     <Link href={`/chat/${chat.id}`} asChild>
-      <Link.AppleZoom>
-        <Tap
-          scaleTo={0.985}
-          accessibilityLabel={`${chat.title}${chat.isAI ? ', ИИ' : ''}. ${chat.lastMessage}`}
-          style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' }}>
+      <Tap
+        scaleTo={0.985}
+        accessibilityLabel={`${chat.title}${chat.isAI ? ', ИИ' : ''}. ${chat.lastMessage}`}
+        style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' }}>
           {chat.kind === 'group' ? <GroupTile title={chat.title} /> : <Avatar avatar={chatAvatar(chat)} />}
           <View style={{ flex: 1, minWidth: 0, borderBottomWidth: 1, borderBottomColor: c.separator, paddingBottom: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -183,7 +180,6 @@ function ChatRow({ chat }: { chat: Chat }) {
             </View>
           </View>
         </Tap>
-      </Link.AppleZoom>
     </Link>
   );
 }
