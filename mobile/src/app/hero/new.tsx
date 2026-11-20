@@ -1,0 +1,183 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useCreateHero } from '@/api/queries';
+import type { HeroIcon, Visibility } from '@/api/types';
+import { Avatar } from '@/components/ui/avatar';
+import { Chip, Group, Row, SectionLabel, Toggle } from '@/components/ui/controls';
+import { Glass } from '@/components/ui/glass';
+import { Icon } from '@/components/ui/icon';
+import { Tap } from '@/components/ui/pressable';
+import { Segmented } from '@/components/ui/segmented';
+import { Text } from '@/components/ui/text';
+import { fonts, heroColors, type HeroColorId } from '@/theme/tokens';
+import { useColors } from '@/theme/use-theme';
+
+const icons: HeroIcon[] = ['rocket', 'bolt', 'steppe', 'flask', 'pot'];
+const traits = ['Весёлый', 'Любопытный', 'Мудрый', 'С сарказмом', 'Строгий'];
+const voices = ['Звонкий, быстрый', 'Бодрый, громкий', 'Низкий, спокойный', 'Тёплый', 'Неторопливый'];
+
+export default function NewHeroScreen() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const create = useCreateHero();
+
+  const [color, setColor] = useState<HeroColorId>('blue');
+  const [icon, setIcon] = useState<HeroIcon>('rocket');
+  const [name, setName] = useState('');
+  const [bio, setBio] = useState('');
+  const [picked, setPicked] = useState<string[]>(['Весёлый', 'Любопытный']);
+  const [voice, setVoice] = useState(voices[0]);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [writesFirst, setWritesFirst] = useState(true);
+  const [canCall, setCanCall] = useState(true);
+  const [visibility, setVisibility] = useState<Visibility>('friends');
+
+  const ready = name.trim().length >= 2 && bio.trim().length >= 10 && !create.isPending;
+
+  function save() {
+    if (!ready) return;
+    create.mutate(
+      { name: name.trim(), bio: bio.trim(), color, icon, traits: picked, voice, writesFirst, canCall, visibility },
+      { onSuccess: ({ chat }) => router.replace(`/chat/${chat.id}`) },
+    );
+  }
+
+  const nextIcon = () => setIcon(icons[(icons.indexOf(icon) + 1) % icons.length]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.groupedBackground }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: Platform.OS === 'ios' ? 14 : insets.top + 8, paddingBottom: 6 }}>
+        <View style={{ flex: 1 }}>
+          <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
+            <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
+            </Glass>
+          </Tap>
+        </View>
+        <Text variant="headline" accessibilityRole="header">
+          Новый герой
+        </Text>
+        <View style={{ flex: 1, alignItems: 'flex-end' }}>
+          <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
+            <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="check" size={18} color="#FFFFFF" strokeWidth={2.6} />
+            </Glass>
+          </Tap>
+        </View>
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+          <View style={{ alignItems: 'center', gap: 12, paddingTop: 10, paddingBottom: 16 }}>
+            <Tap onPress={nextIcon} haptic accessibilityLabel="Сменить значок героя">
+              <Avatar avatar={{ kind: 'hero', icon, color }} size={96} />
+            </Tap>
+            <View accessibilityRole="radiogroup" accessibilityLabel="Цвет героя" style={{ flexDirection: 'row', gap: 10 }}>
+              {heroColors.map((hc) => {
+                const on = hc.id === color;
+                return (
+                  <Tap
+                    key={hc.id}
+                    haptic
+                    accessibilityRole="radio"
+                    accessibilityLabel={hc.name}
+                    accessibilityState={{ checked: on }}
+                    onPress={() => setColor(hc.id)}
+                    style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: hc.bg, borderWidth: 2, borderColor: on ? c.text : c.card }}
+                  />
+                );
+              })}
+            </View>
+            <Text variant="caption" tone="secondary">
+              Нажмите на героя, чтобы сменить значок
+            </Text>
+          </View>
+
+          <Group>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 46, borderBottomWidth: 1, borderBottomColor: c.separator }}>
+              <Text style={{ width: 64 }}>Имя</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="Астронавт Ая"
+                placeholderTextColor={c.textMuted}
+                accessibilityLabel="Имя героя"
+                maxLength={32}
+                style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, color: c.text, paddingVertical: 12 }}
+              />
+            </View>
+            <View style={{ paddingHorizontal: 16, paddingVertical: 10, gap: 4 }}>
+              <Text>Кто это?</Text>
+              <TextInput
+                value={bio}
+                onChangeText={setBio}
+                multiline
+                placeholder="Первая казахстанская девушка-космонавт с орбитальной станции «Байтерек». Скучает по баурсакам."
+                placeholderTextColor={c.textMuted}
+                accessibilityLabel="Описание героя"
+                maxLength={400}
+                style={{ minHeight: 66, fontFamily: fonts.regular, fontSize: 15, lineHeight: 20, color: c.textTertiary, textAlignVertical: 'top', padding: 0 }}
+              />
+            </View>
+          </Group>
+
+          <SectionLabel>ХАРАКТЕР</SectionLabel>
+          <View style={{ marginHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {traits.map((t) => {
+              const on = picked.includes(t);
+              return <Chip key={t} label={t} selected={on} onPress={() => setPicked(on ? picked.filter((x) => x !== t) : [...picked, t])} />;
+            })}
+          </View>
+
+          <View style={{ height: 18 }} />
+          <Group>
+            <Row title="Голос" detail={voice} onPress={() => setVoiceOpen((v) => !v)} />
+            {voiceOpen ? (
+              <View>
+                {voices.map((v) => (
+                  <Tap
+                    key={v}
+                    scaleTo={1}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: v === voice }}
+                    onPress={() => { setVoice(v); setVoiceOpen(false); }}
+                    style={{ minHeight: 44, paddingLeft: 32, paddingRight: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: c.separator, backgroundColor: c.fill }}>
+                    <Text variant="callout">{v}</Text>
+                    {v === voice ? <Icon name="check" size={16} color={c.accent} strokeWidth={2.4} /> : null}
+                  </Tap>
+                ))}
+              </View>
+            ) : null}
+            <Row title="Пишет первым" right={<Toggle label="Пишет первым" value={writesFirst} onValueChange={setWritesFirst} />} />
+            <Row title="Можно звонить" right={<Toggle label="Можно звонить" value={canCall} onValueChange={setCanCall} />} last />
+          </Group>
+
+          <SectionLabel>КТО ВИДИТ</SectionLabel>
+          <Segmented
+            grouped
+            label="Кто видит героя"
+            value={visibility}
+            onChange={setVisibility}
+            options={[
+              { value: 'me', label: 'Только я' },
+              { value: 'friends', label: 'Друзья' },
+              { value: 'all', label: 'Все' },
+            ]}
+            style={{ marginHorizontal: 16 }}
+          />
+          <Text variant="footnote" tone="secondary" style={{ marginTop: 12, marginHorizontal: 32 }}>
+            Герой должен быть вашим персонажем: нельзя выдавать его за реального человека или чужого героя из фильмов и комиксов.
+          </Text>
+          {create.error ? (
+            <Text variant="footnote" tone="danger" style={{ marginTop: 12, marginHorizontal: 32 }}>
+              {create.error.message}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}

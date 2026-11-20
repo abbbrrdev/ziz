@@ -1,0 +1,128 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { useSettings } from '@/store/settings';
+
+import { useApi } from './index';
+import type { Message, NewHero, Skill } from './types';
+
+// Every key starts with the backend identity so demo and server data
+// never mix in the cache.
+function useScope() {
+  const mode = useSettings((s) => s.mode);
+  const serverUrl = useSettings((s) => s.serverUrl);
+  return mode === 'server' ? `server:${serverUrl}` : 'demo';
+}
+
+export const keys = {
+  chats: (s: string) => [s, 'chats'] as const,
+  chat: (s: string, id: string) => [s, 'chat', id] as const,
+  messages: (s: string, id: string) => [s, 'messages', id] as const,
+  heroes: (s: string) => [s, 'heroes'] as const,
+  skills: (s: string) => [s, 'skills'] as const,
+};
+
+export function useChats() {
+  const api = useApi();
+  const scope = useScope();
+  return useQuery({ queryKey: keys.chats(scope), queryFn: () => api.listChats() });
+}
+
+export function useChat(id: string) {
+  const api = useApi();
+  const scope = useScope();
+  return useQuery({ queryKey: keys.chat(scope, id), queryFn: () => api.getChat(id) });
+}
+
+export function useMessages(chatId: string) {
+  const api = useApi();
+  const scope = useScope();
+  return useQuery({
+    queryKey: keys.messages(scope, chatId),
+    queryFn: () => api.listMessages(chatId),
+    // Heroes "write first" on the server; poll while the chat is open.
+    refetchInterval: api.isDemo ? false : 8000,
+  });
+}
+
+export type PendingMessage = Message & { pending?: true; failed?: true };
+
+export function useSendMessage(chatId: string) {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  const key = keys.messages(scope, chatId);
+
+  return useMutation({
+    mutationFn: ({ text, imageUri }: { text: string; imageUri?: string; tempId: string }) => api.sendMessage(chatId, { text, imageUri }),
+    onMutate: async ({ text, imageUri, tempId }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const base = { id: tempId, chatId, createdAt: new Date().toISOString(), pending: true as const, author: { id: 'me', name: 'Вы', isMe: true, isAI: false } };
+      const optimistic: PendingMessage = imageUri
+        ? { ...base, type: 'image', uri: imageUri, text: text || undefined }
+        : { ...base, type: 'text', text };
+      qc.setQueryData<PendingMessage[]>(key, (old = []) => [...old, optimistic]);
+    },
+    onSuccess: ({ sent, replies }, { tempId }) => {
+      qc.setQueryData<PendingMessage[]>(key, (old = []) => [...old.map((m) => (m.id === tempId ? sent : m)), ...replies]);
+      qc.invalidateQueries({ queryKey: keys.chats(scope) });
+    },
+    onError: (_e, { tempId }) => {
+      qc.setQueryData<PendingMessage[]>(key, (old = []) =>
+        old.map((m) => (m.id === tempId ? { ...m, pending: undefined, failed: true } : m)),
+      );
+    },
+  });
+}
+
+export function useMarkRead(chatId: string) {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.markRead(chatId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.chats(scope) }),
+  });
+}
+
+export function useHeroes() {
+  const api = useApi();
+  const scope = useScope();
+  return useQuery({ queryKey: keys.heroes(scope), queryFn: () => api.listHeroes() });
+}
+
+export function useCreateHero() {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewHero) => api.createHero(input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.heroes(scope) });
+      qc.invalidateQueries({ queryKey: keys.chats(scope) });
+    },
+  });
+}
+
+export function useSkills() {
+  const api = useApi();
+  const scope = useScope();
+  return useQuery({ queryKey: keys.skills(scope), queryFn: () => api.listSkills() });
+}
+
+export function useToggleSkill() {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  const key = keys.skills(scope);
+  return useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.setSkill(id, enabled),
+    onMutate: async ({ id, enabled }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<Skill[]>(key);
+      qc.setQueryData<Skill[]>(key, (old = []) => old.map((s) => (s.id === id ? { ...s, enabled } : s)));
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => ctx?.prev && qc.setQueryData(key, ctx.prev),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
