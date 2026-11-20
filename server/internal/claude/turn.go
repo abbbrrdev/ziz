@@ -15,6 +15,25 @@ type Turn struct {
 	// documentProgress prevents one model turn from publishing the same
 	// doc_generate progress line twice when the tool call is repeated.
 	documentProgress map[string]struct{}
+
+	// cardShown is set once show_options/ask_choice successfully sends an
+	// interactive card this turn — the card itself is the reply, so the
+	// agent must not also append a "👍" filler when the model's own text
+	// comes back empty (both tools explicitly tell it not to add anything).
+	cardShown bool
+}
+
+// MarkCardShown records that an interactive card (show_options/ask_choice)
+// was sent to the person this turn.
+func (t *Turn) MarkCardShown() {
+	if t != nil {
+		t.cardShown = true
+	}
+}
+
+// CardShown reports whether MarkCardShown was called this turn.
+func (t *Turn) CardShown() bool {
+	return t != nil && t.cardShown
 }
 
 // MarkDocumentProgress records a generated-document request for this turn.

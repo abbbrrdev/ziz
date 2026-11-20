@@ -40,18 +40,34 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 		return nil, err
 	}
 	reply = strings.TrimSpace(reply)
+	historyText, sendReply := reply, true
 	if reply == "" {
-		reply = "👍"
+		if claude.TurnFrom(ctx).CardShown() {
+			historyText, sendReply = cardShownHistoryNote, false
+		} else {
+			reply = "👍"
+			historyText = reply
+		}
 	}
 	if err := a.store.AppendHistory(message.GroupID,
 		store.Turn{Role: "user", Text: message.Author.Name + ": " + message.Text, At: now},
-		store.Turn{Role: "assistant", Text: reply, At: a.now()},
+		store.Turn{Role: "assistant", Text: historyText, At: a.now()},
 	); err != nil {
 		a.log.Warn("save group history", "err", err)
 	}
 	a.log.Info("group answered", "group", message.GroupID, "author", message.Author.ID)
+	if !sendReply {
+		return nil, nil
+	}
 	return SplitBubbles(reply), nil
 }
+
+// cardShownHistoryNote stands in for the assistant's turn in history when
+// the model's own reply was empty because show_options/ask_choice already
+// sent an interactive card — the Claude API rejects an empty text block, and
+// history needs *something* there, but nothing is actually sent to the
+// person (the card itself was their answer).
+const cardShownHistoryNote = "[показал варианты выбора]"
 
 // Handle processes one message from `handle` and returns the replies to send
 // (Ziz may answer with several short bubbles).
@@ -131,10 +147,17 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		return nil, err
 	}
 	reply = strings.TrimSpace(gov.RedactSensitive(reply))
+	t := claude.TurnFrom(ctx)
+	historyText, sendReply := reply, true
 	if reply == "" {
-		reply = "👍"
+		if t.CardShown() {
+			historyText, sendReply = cardShownHistoryNote, false
+		} else {
+			reply = "👍"
+			historyText = reply
+		}
 	}
-	if t := claude.TurnFrom(ctx); t != nil {
+	if t != nil {
 		model := "cloud"
 		if !t.Cloud && t.Local > 0 {
 			model = "local"
@@ -143,15 +166,18 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	}
 	if err := a.store.AppendHistory(handle,
 		store.Turn{Role: "user", Text: text, At: now},
-		store.Turn{Role: "assistant", Text: reply, At: a.now()},
+		store.Turn{Role: "assistant", Text: historyText, At: a.now()},
 	); err != nil {
 		a.log.Warn("save history", "err", err)
 	}
 	if !isForgetRequest(text) {
 		a.indexMemory(ctx, handle,
 			memory.Record{Role: "user", Text: text, At: now},
-			memory.Record{Role: "assistant", Text: reply, At: a.now()},
+			memory.Record{Role: "assistant", Text: historyText, At: a.now()},
 		)
+	}
+	if !sendReply {
+		return nil, nil
 	}
 	return SplitBubbles(reply), nil
 }

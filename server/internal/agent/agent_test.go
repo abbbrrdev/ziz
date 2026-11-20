@@ -528,3 +528,35 @@ func TestMCPToolIsPrefixedAndDispatched(t *testing.T) {
 		t.Fatalf("tool result not passed through: %+v", result)
 	}
 }
+
+// TestHandleSkipsThumbsUpFallbackAfterShowOptions is the regression test for
+// show_options/ask_choice sending a "👍" filler bubble right after the card
+// itself: both tools explicitly tell the model not to add anything else, so
+// its own text reply comes back empty — Handle must not treat that as "model
+// said nothing" when a card already went out this turn.
+func TestHandleSkipsThumbsUpFallbackAfterShowOptions(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{
+			{Type: "tool_use", ID: "t1", Name: "show_options", Input: json.RawMessage(`{"title":"Сеансы","items":[{"title":"10:00"},{"title":"11:00"}]}`)},
+		}},
+		{StopReason: "end_turn", Content: []claude.Block{}},
+	}}
+	a, st := newTestAgent(t, llm)
+	fake := &fakeRichActions{}
+	a.SetRichActions(fake)
+
+	replies, err := a.Handle(context.Background(), "u1", "хочу в кино")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replies) != 0 {
+		t.Fatalf("replies = %q, want none — the card is the reply", replies)
+	}
+	if fake.n != 1 {
+		t.Fatalf("show_options called %d times, want 1", fake.n)
+	}
+	history := st.User("u1", 0).History
+	if n := len(history); n != 2 || history[n-1].Text != cardShownHistoryNote {
+		t.Fatalf("history = %#v, want last turn %q", history, cardShownHistoryNote)
+	}
+}
