@@ -39,12 +39,12 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 
 ## Пакеты server/internal (подробно — docs/architecture/<файл>.md)
 
-- `entrypoints.md` — `cmd/ziz` и `whatsapp/`: бинарник без/с WhatsApp (свой модуль, whatsmeow)
-- `app.md` — `internal/app`: запуск, каналы, роутер по префиксу хэндла
+- `entrypoints.md` — `cmd/ziz`/`whatsapp/`: бинарник без/с WhatsApp
+- `app.md` — запуск, каналы, роутер по префиксу хэндла
 - `photo.md` — `internal/photo`: разовая классификация фото, confirm-действия
 - `photo-shop.md` — поиск вещи по фото через Search MCP
 - `agent.md` — `internal/agent`: мозг — persona.go (характер), tools.go (инструменты)
-- `models.md` — `internal/claude`, `internal/openai`: клиенты моделей
+- `models.md` — клиенты моделей (claude/openai)
 - `kino.md` — tRPC kino.kz, sessions.findMovies
 - `telegram.md` — `internal/telegram`: Bot API, long polling, `SendCard`/`SendCardPhoto`
 - `render.md` — Markdown модели → HTML
@@ -59,10 +59,10 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `speech.md` — распознавание голосовых и TTS OpenAI
 - `usage.md` — `internal/usage`: приватный учёт использования/расходов (`ZIZ_USAGE=on`)
 - `onboarding.md` — `internal/onboarding`: доступ allowlist/invite/open, инвайты, лист ожидания
-- `mcp.md` — минимальный клиент Model Context Protocol
+- `mcp.md` — минимальный клиент MCP
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`)
 - `osm.md` — заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
-- `voice.md` — звонки на stdlib, SIP по UDP
+- `voice.md` — звонки на stdlib, SIP/UDP
 - `desktop.md` — `internal/desktop`: управление компьютером только через agent-desktop
 - `document-templates.md` — документ по образцу с компьютера (`ZIZ_DOC_TEMPLATES=on`)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
@@ -93,6 +93,8 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `research.md` — `internal/research`: план, веб-поиски, отчёт в Word (`ZIZ_RESEARCH=on`)
 - `stickers.md` — `internal/imagegen`+`sticker`: `create_stickers` — пак из 6-12 картинок, стикерсет/PNG (`ZIZ_STICKERS=on`)
 - `photo-edit.md` — `internal/photoedit`: убрать фон/товар на белом/улучшить/деловой фон + надпись кодом (`ZIZ_PHOTO_EDIT=on`)
+- `flights.md` — `internal/flights`: поиск цен Travelpayouts/Aviasales, `flight_search`, слежение за ценой (`ZIZ_FLIGHTS=on`)
+- `mobile-api.md` — `internal/mobileapi`: API для мобильного приложения — вход по коду, общий чат с мессенджером, перевод rich-ответов, навыки (`ZIZ_MOBILE=on`)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

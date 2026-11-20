@@ -199,6 +199,7 @@ type app struct {
 	groupManager   *groupManager
 	clock          func() time.Time // overridden in tests; nil means time.Now
 	telegramBot    string           // populated after Telegram token validation
+	mobile         *mobileState     // nil unless ZIZ_MOBILE=on (задача 48)
 }
 
 func (a *app) now() time.Time {
@@ -472,27 +473,8 @@ func setup() (*app, error) {
 		a.helperMeal = helpers.NewMealClassifier(cloudPhotoLLM(cfg, usageStore))
 		ag.SetHelperActions(newHelperManager(a))
 	}
-	return a, nil
-}
-
-// enabledPlugins returns the plugins switched on in ZIZ_CHANNEL and fails on
-// channels this binary was built without.
-func enabledPlugins(cfg *config.Config, plugins []Channel) ([]Channel, error) {
-	var out []Channel
-	for _, name := range cfg.Channels {
-		if name == config.ChannelTelegram || name == config.ChannelIMessage {
-			continue
-		}
-		found := false
-		for _, p := range plugins {
-			if p.Name() == name {
-				out = append(out, p)
-				found = true
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("this ziz build has no %s channel — build it from the %s/ folder (see README)", name, name)
-		}
+	if err := a.openMobileStores(cfg); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return a, nil
 }

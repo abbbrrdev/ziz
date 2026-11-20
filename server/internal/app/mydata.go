@@ -111,7 +111,7 @@ func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string
 	if m.rich == nil {
 		return "", errors.New("подтверждение удаления сейчас недоступно")
 	}
-	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
+	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage, вход и история в мобильном приложении. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
 	if err := m.r.Send(ctx, owner, plan); err != nil {
 		return "", err
 	}
@@ -379,6 +379,12 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 	}
 	if m.a.outreach != nil {
 		remove("логи обращений", func() (int, error) { return m.a.outreach.DeleteAll(owner) })
+	}
+	if m.a.mobile != nil {
+		remove("токены приложения", func() (int, error) { return m.a.mobile.auth.DeleteOwner(owner) })
+		remove("журнал приложения", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })
+		remove("настройки навыков приложения", func() (int, error) { return m.a.mobile.skills.DeleteOwner(owner) })
+		remove("telegram username для приложения", func() (int, error) { return m.a.mobile.usernames.DeleteOwner(owner) })
 	}
 	if m.a.groupHistory != nil {
 		remove("история групп", func() (int, error) { return m.a.groupHistory.RemoveAuthor(owner) })

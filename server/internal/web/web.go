@@ -14,8 +14,12 @@ import (
 )
 
 const (
-	maxBody    = 1 << 20 // 1 MiB: OAuth callbacks and webhooks are small
-	reqTimeout = 20 * time.Second
+	// maxBody bounds every request body on this server. Most routes (OAuth
+	// callbacks, webhooks) are tiny; the mobile app's multipart photo upload
+	// (internal/mobileapi, задача 48) is the largest legitimate body, hence
+	// 10 MiB rather than 1.
+	maxBody    = 10 << 20
+	reqTimeout = 60 * time.Second // the mobile app's chat send waits up to 60s for the model
 )
 
 // Server is a router other packages register public routes on

@@ -1,0 +1,190 @@
+package app
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/rauan/ziz/internal/mobileapi"
+	"github.com/rauan/ziz/internal/usage"
+)
+
+// zizAuthor/meAuthor are the only two participants the mobile app's "ziz"
+// chat ever has — there is no group chat and heroes aren't live yet.
+func zizAuthor() mobileapi.Author { return mobileapi.Author{ID: "ziz", Name: "Ziz", IsAI: true} }
+func meAuthor() mobileapi.Author  { return mobileapi.Author{ID: "me", Name: "Вы", IsMe: true} }
+
+func newMessageID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "m" + hex.EncodeToString(b)
+}
+
+// mobileZizChat summarizes handle's one chat from its journal, falling back
+// to the ordinary (unencrypted, 40-turn) agent history for a person who
+// talked to Ziz before the journal existed.
+func (a *app) mobileZizChat(handle string) mobileapi.Chat {
+	chat := mobileapi.Chat{ID: "ziz", Kind: "ziz", Title: "Ziz", Avatar: mobileapi.Avatar{Kind: "ziz"}, IsAI: true, LastMessage: "Напишите Ziz", UpdatedAt: iso(time.Now())}
+	if entries, err := a.mobile.journal.List(handle); err == nil && len(entries) > 0 {
+		last := entries[len(entries)-1]
+		chat.LastMessage, chat.UpdatedAt = last.Text, iso(last.At)
+		return chat
+	}
+	u := a.store.User(handle, 0)
+	if n := len(u.History); n > 0 {
+		last := u.History[n-1]
+		chat.LastMessage, chat.UpdatedAt = last.Text, iso(last.At)
+	}
+	return chat
+}
+
+func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func (a *app) handleMobileChats(w http.ResponseWriter, _ *http.Request, handle string) {
+	writeMobileJSON(w, http.StatusOK, map[string]any{"chats": []mobileapi.Chat{a.mobileZizChat(handle)}})
+}
+
+func (a *app) handleMobileChat(w http.ResponseWriter, r *http.Request, handle string) {
+	if r.PathValue("id") != "ziz" {
+		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	writeMobileJSON(w, http.StatusOK, a.mobileZizChat(handle))
+}
+
+// journalMessages turns a page of entries into mobile Message values; the id
+// only needs to be stable within one response, never resolved back later.
+func journalMessages(entries []mobileapi.JournalEntry) []mobileapi.Message {
+	out := make([]mobileapi.Message, len(entries))
+	for i, e := range entries {
+		author := zizAuthor()
+		if e.Role == "user" {
+			author = meAuthor()
+		}
+		out[i] = mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: author, CreatedAt: iso(e.At), Type: "text", Text: e.Text}
+	}
+	return out
+}
+
+func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	if r.PathValue("id") != "ziz" {
+		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	entries, err := a.mobile.journal.List(handle)
+	if err != nil {
+		writeMobileError(w, http.StatusInternalServerError, "Не получилось загрузить историю")
+		return
+	}
+	if before := strings.TrimSpace(r.URL.Query().Get("before")); before != "" {
+		if cursor, err := time.Parse(time.RFC3339, before); err == nil {
+			trimmed := entries[:0:0]
+			for _, e := range entries {
+				if e.At.Before(cursor) {
+					trimmed = append(trimmed, e)
+				}
+			}
+			entries = trimmed
+		}
+	}
+	const page = 100
+	if n := len(entries); n > page {
+		entries = entries[n-page:]
+	}
+	writeMobileJSON(w, http.StatusOK, map[string]any{"messages": journalMessages(entries)})
+}
+
+func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, _ string) {
+	if r.PathValue("id") != "ziz" {
+		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// readMobileSend extracts the outgoing text and optional photo from either a
+// plain JSON body ({"text":"..."}) or the multipart form the app sends for a
+// photo (field "image" + "text") — see mobile/src/api/http.ts sendMessage.
+func readMobileSend(r *http.Request) (text string, image []byte, mime string, err error) {
+	ct := r.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err = r.ParseMultipartForm(8 << 20); err != nil {
+			return "", nil, "", err
+		}
+		text = r.FormValue("text")
+		file, header, ferr := r.FormFile("image")
+		if ferr == nil {
+			defer file.Close()
+			if image, err = io.ReadAll(file); err != nil {
+				return "", nil, "", err
+			}
+			mime = header.Header.Get("Content-Type")
+			if mime == "" {
+				mime = http.DetectContentType(image)
+			}
+		}
+		return text, image, mime, nil
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err = json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return "", nil, "", err
+	}
+	return in.Text, nil, "", nil
+}
+
+func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, handle string) {
+	if r.PathValue("id") != "ziz" {
+		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	text, image, mime, err := readMobileSend(r)
+	if err != nil {
+		writeMobileError(w, http.StatusBadRequest, "Не получилось прочитать сообщение")
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" && len(image) == 0 {
+		writeMobileError(w, http.StatusBadRequest, "Пустое сообщение")
+		return
+	}
+
+	now := time.Now()
+	sent := mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: meAuthor(), CreatedAt: iso(now), Type: "text", Text: text}
+	journalUserText := text
+	if len(image) > 0 {
+		if url, ferr := a.mobile.router.captureFile(image, mime, "photo.jpg"); ferr == nil {
+			sent.Type, sent.URI, sent.Text = "image", url, text
+		}
+		journalUserText = strings.TrimSpace("[Фото] " + text)
+	}
+	_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "user", Channel: "app", Text: journalUserText, At: now})
+
+	capture := mobileapi.NewCapture(handle)
+	ctx := mobileapi.WithCapture(r.Context(), capture)
+	if len(image) > 0 && a.photos != nil {
+		a.photos.Incoming(ctx, handle, image, mime, text)
+	} else {
+		chatCtx := usage.With(ctx, handle, usage.FeatureChat)
+		replies, herr := a.agent.Handle(chatCtx, handle, text)
+		if herr != nil {
+			a.log.Error("mobile: agent", "from", handle, "err", herr)
+			writeMobileError(w, http.StatusBadGateway, "Не получилось получить ответ. Попробуйте ещё раз.")
+			return
+		}
+		for _, line := range replies {
+			a.mobile.router.captureSend(capture, line)
+		}
+	}
+
+	replyMsgs := capture.Messages("ziz", zizAuthor(), newMessageID, time.Now())
+	for _, line := range capture.PlainText() {
+		_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "app", Text: line, At: time.Now()})
+	}
+	writeMobileJSON(w, http.StatusOK, map[string]any{"sent": sent, "replies": replyMsgs})
+}

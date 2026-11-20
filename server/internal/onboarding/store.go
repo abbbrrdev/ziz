@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -127,6 +128,21 @@ func (s *Store) User(handle string) (User, bool) {
 	defer s.mu.Unlock()
 	u, ok := s.disk.Users[handle]
 	return u, ok
+}
+
+// FindByPrefix looks up an admitted user whose handle starts with prefix —
+// used by the mobile sign-in flow (internal/mobileapi) to match a bare phone
+// number against a WhatsApp handle ("wa:<jid>"), whose exact device suffix
+// it cannot reconstruct from the number alone.
+func (s *Store) FindByPrefix(prefix string) (User, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for handle, u := range s.disk.Users {
+		if strings.HasPrefix(handle, prefix) {
+			return u, true
+		}
+	}
+	return User{}, false
 }
 
 // Legacy admits an old explicit allowlist contact without a welcome message.

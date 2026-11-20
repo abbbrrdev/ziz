@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/widget"
@@ -76,6 +77,24 @@ func (rm *richManager) AskChoice(ctx context.Context, handle string, msg *group.
 // showOptions creates the opaque action batch shared by detailed cards and
 // compact buttons. forcedKind is empty for the original show_options flow.
 func (rm *richManager) showOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options, forcedKind string) error {
+	// A mobile-originated turn captures the card as mobile "choices"/"link"
+	// instead of actually sending it — see mobileapi.Capture. The app has no
+	// groups, so this only ever applies to a personal card.
+	if msg == nil {
+		if cap, ok := mobileapi.CaptureFrom(ctx); ok && handle == cap.Owner {
+			items := make([]mobileapi.OptionItem, len(options.Items))
+			for i, it := range options.Items {
+				items[i] = mobileapi.OptionItem{Title: it.Title, URL: it.URL}
+			}
+			cap.AddOptions(options.Title, items)
+			return nil
+		}
+		// Went out for real over a messenger — still worth a plain-text line
+		// in the mobile journal, so the app's history shows it happened too.
+		if rm.a.mobile != nil {
+			_ = rm.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "messenger", Text: options.Text(), At: rm.a.now()})
+		}
+	}
 	owner, groupID, author := handle, "", ""
 	if msg != nil {
 		groupID, author = handle, msg.Author.ID

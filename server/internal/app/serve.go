@@ -34,6 +34,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	var r router
 	r.publicURL = a.cfg.PublicURL
+	if a.mobile != nil {
+		r.mobileFiles = a.mobile.files
+	}
 	if r.plugins, err = enabledPlugins(a.cfg, plugins); err != nil {
 		return err
 	}
@@ -225,6 +228,9 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.registerBrowserRoutes()
 	}
 	a.registerMyDataRoutes()
+	if a.cfg.Mobile {
+		a.registerMobileRoutes(r)
+	}
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)
 	go func() {

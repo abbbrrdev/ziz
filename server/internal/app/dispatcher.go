@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -99,8 +100,12 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 
 		stopTyping := showTyping(d.ctx, d.out, replyTo)
 		chatCtx := usage.With(d.ctx, handle, usage.FeatureChat)
-		replies, err := d.a.agent.Handle(chatCtx, handle, strings.Join(parts, "\n"))
+		userText := strings.Join(parts, "\n")
+		replies, err := d.a.agent.Handle(chatCtx, handle, userText)
 		stopTyping()
+		if d.a.mobile != nil {
+			_ = d.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "user", Channel: "messenger", Text: userText, At: d.a.now()})
+		}
 
 		if err != nil {
 			d.a.log.Error("agent", "from", handle, "err", err)
@@ -133,6 +138,9 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 			if err := d.out.Send(d.ctx, replyTo, text); err != nil {
 				d.a.log.Error("send", "to", replyTo, "err", err)
 				break
+			}
+			if d.a.mobile != nil {
+				_ = d.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "messenger", Text: text, At: d.a.now()})
 			}
 		}
 		// Offer the button only if Ziz still doesn't know the city after this reply.

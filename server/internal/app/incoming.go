@@ -133,6 +133,17 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 	if a.routeTicketOwner(d.ctx, r, handle, text) {
 		return
 	}
+	if a.mobile != nil && strings.ToLower(strings.TrimSpace(text)) == "выйди из приложения" {
+		n, err := a.mobile.auth.RevokeAllForHandle(handle)
+		if err != nil {
+			_ = r.Send(d.ctx, handle, "Не получилось выйти из приложения. Попробуй ещё раз чуть позже.")
+		} else if n == 0 {
+			_ = r.Send(d.ctx, handle, "Ты и не был(а) залогинен(а) в приложении.")
+		} else {
+			_ = r.Send(d.ctx, handle, "Готово, вышла из приложения на всех устройствах.")
+		}
+		return
+	}
 	// «связать 482913» / «помогать 482913»: a code from the Ziz app on a computer
 	if m := linkRe.FindStringSubmatch(strings.TrimSpace(text)); m != nil && a.desktop != nil {
 		a.linkComputer(d, handle, strings.ToLower(m[1]), m[2])

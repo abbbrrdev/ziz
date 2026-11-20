@@ -1,0 +1,99 @@
+// Package mobileapi implements the server side of docs/tasks/48-mobile-api.md:
+// the Ziz mobile app's contract (mobile/src/api/types.ts, mobile/src/api/http.ts)
+// — sign-in by code, the shared "ziz" chat, rich-reply translation, a skills
+// catalog and a per-person encrypted message journal. internal/app wires this
+// package to the agent, onboarding, the outbound router and the public web
+// server; this package itself knows nothing about HTTP, Telegram or the model.
+package mobileapi
+
+import "time"
+
+// Avatar mirrors mobile/src/api/types.ts's Avatar union. Only the fields the
+// active "kind" needs are set; the rest stay zero and are omitted from JSON.
+type Avatar struct {
+	Kind     string   `json:"kind"`
+	Icon     string   `json:"icon,omitempty"`
+	Color    string   `json:"color,omitempty"`
+	Initials string   `json:"initials,omitempty"`
+	Tint     int      `json:"tint,omitempty"`
+	Members  []Avatar `json:"members,omitempty"`
+}
+
+// Chat mirrors mobile/src/api/types.ts's Chat.
+type Chat struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title"`
+	Subtitle    string `json:"subtitle,omitempty"`
+	Avatar      Avatar `json:"avatar"`
+	IsAI        bool   `json:"isAI"`
+	LastMessage string `json:"lastMessage"`
+	UpdatedAt   string `json:"updatedAt"`
+	Unread      int    `json:"unread"`
+	Pinned      bool   `json:"pinned"`
+	HeroID      string `json:"heroId,omitempty"`
+}
+
+// Author mirrors mobile/src/api/types.ts's Author.
+type Author struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	IsMe  bool   `json:"isMe"`
+	IsAI  bool   `json:"isAI"`
+	Color string `json:"color,omitempty"`
+}
+
+// Cover is the link card's cover (mobile's MessageBody "link" variant).
+type Cover struct {
+	BG       string `json:"bg"`
+	FG       string `json:"fg"`
+	Kicker   string `json:"kicker"`
+	Headline string `json:"headline"`
+}
+
+// Message mirrors mobile/src/api/types.ts's Message & MessageBody, flattened
+// into one struct: Type selects which of the other fields apply, the rest
+// stay zero and are omitted. The server only ever produces "text", "choices",
+// "link" and "image" (see Translate) — "event", "voice" and "poll" are not
+// produced here, though a future feature may reuse the shape.
+type Message struct {
+	ID        string `json:"id"`
+	ChatID    string `json:"chatId"`
+	Author    Author `json:"author"`
+	CreatedAt string `json:"createdAt"`
+	Reaction  string `json:"reaction,omitempty"`
+
+	Type string `json:"type"`
+
+	Text string `json:"text,omitempty"` // text, image caption
+
+	Options []string `json:"options,omitempty"` // choices
+
+	Title string `json:"title,omitempty"` // link
+	Host  string `json:"host,omitempty"`  // link
+	URL   string `json:"url,omitempty"`   // link
+	Cover *Cover `json:"cover,omitempty"` // link
+
+	URI string `json:"uri,omitempty"` // image
+}
+
+// SkillAuthor mirrors Skill.author in mobile/src/api/types.ts: a
+// community/friend skill's byline (initials + tint index).
+type SkillAuthor struct {
+	Initials string `json:"initials"`
+	Tint     int    `json:"tint"`
+}
+
+// Skill mirrors mobile/src/api/types.ts's Skill.
+type Skill struct {
+	ID       string       `json:"id"`
+	Title    string       `json:"title"`
+	Subtitle string       `json:"subtitle"`
+	Icon     string       `json:"icon"`
+	Color    string       `json:"color"`
+	Enabled  bool         `json:"enabled"`
+	Section  string       `json:"section"`
+	Author   *SkillAuthor `json:"author,omitempty"`
+}
+
+func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }

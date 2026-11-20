@@ -110,6 +110,14 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			var ids []string
 			if m.Username != "" {
 				ids = append(ids, "@"+m.Username)
+				// getChat cannot resolve an arbitrary personal user's @username —
+				// build the table from every incoming message instead, so mobile
+				// sign-in (internal/mobileapi) can look it up later.
+				if a.mobile != nil {
+					if err := a.mobile.usernames.Set(m.Username, handle); err != nil {
+						a.log.Warn("mobile: save telegram username", "err", err)
+					}
+				}
 			}
 			if m.Location != nil {
 				a.incomingLocation(d, r, handle, m.Location.Lat, m.Location.Lon, ids...)

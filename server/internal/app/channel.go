@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -82,4 +83,26 @@ type Host interface {
 	// IncomingPollVote passes decrypted native-poll option hashes from a
 	// personal (non-group) chat — the vote on a show_options card.
 	IncomingPollVote(handle, nativeID string, optionHashes [][]byte, identities ...string)
+}
+
+// enabledPlugins returns the plugins switched on in ZIZ_CHANNEL and fails on
+// channels this binary was built without.
+func enabledPlugins(cfg *config.Config, plugins []Channel) ([]Channel, error) {
+	var out []Channel
+	for _, name := range cfg.Channels {
+		if name == config.ChannelTelegram || name == config.ChannelIMessage {
+			continue
+		}
+		found := false
+		for _, p := range plugins {
+			if p.Name() == name {
+				out = append(out, p)
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("this ziz build has no %s channel — build it from the %s/ folder (see README)", name, name)
+		}
+	}
+	return out, nil
 }

@@ -196,6 +196,13 @@ type Config struct {
 	// Buttons enables compact callback buttons from ask_choice. Detailed
 	// show_options cards keep their existing channel-specific behaviour.
 	Buttons bool // ZIZ_BUTTONS=on
+	// Mobile enables /v1/mobile/* on the public web server (ZIZ_PUBLIC_ADDR)
+	// for the Ziz mobile app (задача 48): sign-in by code, the same "ziz"
+	// chat as the messenger, a real skills catalog. MobileOrigins is the
+	// CORS allow-list for the web preview build only — native apps don't
+	// send an Origin header and are unaffected.
+	Mobile        bool     // ZIZ_MOBILE=on
+	MobileOrigins []string // ZIZ_MOBILE_ORIGINS, comma-separated
 	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
 	// default: another person's direct messages are sensitive even though the
 	// Bot API grants the bot access to them.
@@ -1113,6 +1120,25 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.GitHubOAuthClientSecret, err = resolveSecret(os.Getenv("ZIZ_GITHUB_OAUTH_CLIENT_SECRET")); err != nil {
 		return nil, fmt.Errorf("ZIZ_GITHUB_OAUTH_CLIENT_SECRET: %w", err)
+	}
+	switch strings.ToLower(get("ZIZ_MOBILE", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Mobile = true
+	default:
+		return nil, errors.New("ZIZ_MOBILE must be on or off")
+	}
+	c.MobileOrigins = nil
+	for origin := range strings.SplitSeq(get("ZIZ_MOBILE_ORIGINS", ""), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			c.MobileOrigins = append(c.MobileOrigins, origin)
+		}
+	}
+	if c.Mobile && len(c.SecretKey) == 0 {
+		return nil, errors.New("ZIZ_MOBILE включён, но нет ZIZ_SECRET_KEY (нужен для хранения токенов приложения)")
+	}
+	if c.Mobile && c.PublicURL == "" {
+		return nil, errors.New("ZIZ_MOBILE включён, но нет ZIZ_PUBLIC_URL (нужен HTTPS-адрес для приложения)")
 	}
 
 	return c, nil

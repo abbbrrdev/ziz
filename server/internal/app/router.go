@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,20 +13,88 @@ import (
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/imessage"
+	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/telegram"
 )
+
+// documentMIME guesses a download's Content-Type from its extension — the
+// handful of formats internal/docgen actually produces, plus PDF.
+func documentMIME(filename string) string {
+	switch {
+	case strings.HasSuffix(filename, ".docx"):
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case strings.HasSuffix(filename, ".xlsx"):
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case strings.HasSuffix(filename, ".pptx"):
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case strings.HasSuffix(filename, ".pdf"):
+		return "application/pdf"
+	default:
+		return "application/octet-stream"
+	}
+}
 
 // ---------- outgoing messages: one Sender for every channel ----------
 
 // router delivers a message to the right channel by the recipient's handle:
 // "tg:<id>" → Telegram, plugin prefixes (e.g. "wa:") → plugin, anything else → iMessage.
 type router struct {
-	publicURL string
-	tg        *telegram.Client
-	im        iMessageSender
-	relay     *imessage.RelayHub
-	plugins   []Channel
-	groups    *groupManager
+	publicURL   string
+	tg          *telegram.Client
+	im          iMessageSender
+	relay       *imessage.RelayHub
+	plugins     []Channel
+	groups      *groupManager
+	mobileFiles *mobileapi.FileStore // nil unless ZIZ_MOBILE=on
+}
+
+// captureFile uploads data to the mobile file store and returns its signed,
+// time-limited public URL — see mobileapi.FileTTL.
+func (r router) captureFile(data []byte, mime, filename string) (string, error) {
+	if r.mobileFiles == nil {
+		return "", errors.New("mobile file store is not configured")
+	}
+	token, err := r.mobileFiles.Put(data, mime, filename)
+	if err != nil {
+		return "", err
+	}
+	return r.publicURL + "/v1/mobile/files/" + token, nil
+}
+
+// captureSend splits text the same way sendSplittingPreviewLinks does for a
+// real messenger — a line that is only an OG-preview link (an invitation,
+// a document download, …) becomes its own mobile "link" card; everything
+// else stays a plain-text bubble, in order.
+func (r router) captureSend(cap *mobileapi.Capture, text string) {
+	text = r.expandSitePaths(text)
+	pattern := r.previewLinkPattern()
+	for _, part := range splitPreviewMessages(text, pattern) {
+		trimmed := strings.TrimSpace(part)
+		if pattern != nil && pattern.MatchString(trimmed) {
+			title, kicker := previewLinkMeta(trimmed)
+			cap.AddLink(trimmed, title, kicker)
+			continue
+		}
+		cap.AddText(part)
+	}
+}
+
+// previewLinkMeta picks a plausible title/kicker for an OG-preview link from
+// its path alone — the real title (an invitation's event name, a document's
+// filename) lives in whatever store issued the link, not in the URL itself.
+func previewLinkMeta(url string) (title, kicker string) {
+	switch {
+	case strings.Contains(url, "/i/"):
+		return "Открыть приглашение", "ПРИГЛАШЕНИЕ"
+	case strings.Contains(url, "/d/"):
+		return "Скачать документ", "ДОКУМЕНТ"
+	case strings.Contains(url, "/h/"):
+		return "Посмотреть прогресс", "ПРОГРЕСС"
+	case strings.Contains(url, "/oauth/"):
+		return "Подключить", "ПОДКЛЮЧЕНИЕ"
+	default:
+		return "Открыть ссылку", "ССЫЛКА"
+	}
 }
 
 // iMessageSender is implemented by the local AppleScript bridge on the Mac
@@ -51,6 +120,14 @@ func (r router) plugin(to string) Channel {
 // SendPhoto delivers an image on channels that support it. It is deliberately
 // separate from Send because the ordinary Sender interface remains text-only.
 func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption string) error {
+	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
+		url, err := r.captureFile(image, http.DetectContentType(image), "photo.jpg")
+		if err != nil {
+			return err
+		}
+		cap.AddImage(url, caption)
+		return nil
+	}
 	if p := r.plugin(to); p != nil {
 		photo, ok := p.(PhotoChannel)
 		if !ok {
@@ -77,6 +154,14 @@ func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption 
 // SendDocument delivers an arbitrary file (задача 30's generated
 // .xlsx/.docx/.pptx) with its real filename on channels that support it.
 func (r router) SendDocument(ctx context.Context, to, filename string, data []byte) error {
+	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
+		url, err := r.captureFile(data, documentMIME(filename), filename)
+		if err != nil {
+			return err
+		}
+		cap.AddDocument(url, filename)
+		return nil
+	}
 	if p := r.plugin(to); p != nil {
 		doc, ok := p.(DocumentChannel)
 		if !ok {
@@ -102,6 +187,10 @@ func (r router) SendDocument(ctx context.Context, to, filename string, data []by
 
 // SendAudio routes Ogg/Opus voice notes to the selected direct-message channel.
 func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
+	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
+		cap.AddText("[Голосовое сообщение]")
+		return nil
+	}
 	if p := r.plugin(to); p != nil {
 		audio, ok := p.(AudioChannel)
 		if !ok {
@@ -127,6 +216,10 @@ func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
 
 func (r router) Send(ctx context.Context, to, text string) error {
 	text = r.expandSitePaths(text)
+	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
+		r.captureSend(cap, text)
+		return nil
+	}
 	if r.groups != nil && isGroupHandle(to) {
 		return r.groups.Send(ctx, to, text)
 	}
@@ -252,6 +345,9 @@ func isGroupHandle(handle string) bool {
 }
 
 func (r router) Typing(ctx context.Context, to string) {
+	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
+		return // the mobile app's request is already in flight — no indicator to show
+	}
 	if p := r.plugin(to); p != nil {
 		p.Typing(ctx, to)
 		return
