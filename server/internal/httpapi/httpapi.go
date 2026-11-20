@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/httpx"
 )
 
 type Handler interface {
@@ -21,20 +23,20 @@ type Sender interface {
 }
 
 func New(agent Handler, sender Sender, started time.Time, token string) http.Handler {
-	mux := http.NewServeMux()
+	engine := httpx.NewEngine()
 
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	httpx.Handle(engine, "GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uptime": time.Since(started).Round(time.Second).String()})
 	})
 
 	if token == "" {
 		// A local listener is still reachable from a browser process. Do not
 		// expose actions unless an operator explicitly configured a token.
-		return mux
+		return engine
 	}
 
 	// POST /v1/chat {"from":"+7771...","text":"привет"} → Ziz's replies (nothing is sent to iMessage).
-	mux.HandleFunc("POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
+	httpx.Handle(engine, "POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ From, Text string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.From == "" || in.Text == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"from","text"}`})
@@ -49,7 +51,7 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 	})
 
 	// POST /v1/send {"to":"+7771...","text":"..."} → sends an iMessage as Ziz.
-	mux.HandleFunc("POST /v1/send", func(w http.ResponseWriter, r *http.Request) {
+	httpx.Handle(engine, "POST /v1/send", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ To, Text string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.To == "" || in.Text == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"to","text"}`})
@@ -64,7 +66,7 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
-			mux.ServeHTTP(w, r)
+			engine.ServeHTTP(w, r)
 			return
 		}
 		if !bearerToken(r, token) {
@@ -77,7 +79,7 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
 			return
 		}
-		mux.ServeHTTP(w, r)
+		engine.ServeHTTP(w, r)
 	})
 }
 

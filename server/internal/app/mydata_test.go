@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -102,6 +103,35 @@ func TestMyDataDeleteRequiresOpaqueButtonValue(t *testing.T) {
 	}
 	if _, _, exists := a.store.Personal("tg:one"); !exists {
 		t.Fatal("data changed after a forged confirmation")
+	}
+}
+
+// fakeOwnerEraser lets eraseOwnerData's logic be tested without a real
+// docstore/sites Service — the whole point of depending on the narrow
+// ownerDataEraser interface instead of either concrete type.
+type fakeOwnerEraser struct {
+	deleted    int
+	deleteErr  error
+	pendingErr error
+}
+
+func (f fakeOwnerEraser) DeleteAll(string) (int, error)    { return f.deleted, f.deleteErr }
+func (f fakeOwnerEraser) DeletePendingPhotos(string) error { return f.pendingErr }
+
+func TestEraseOwnerDataReturnsPendingErrorOnlyWhenDeleteSucceeded(t *testing.T) {
+	n, err := eraseOwnerData(fakeOwnerEraser{deleted: 3, pendingErr: errors.New("pending boom")}, "tg:one")
+	if n != 3 || err == nil || err.Error() != "pending boom" {
+		t.Fatalf("got n=%d err=%v, want n=3 err=pending boom", n, err)
+	}
+
+	n, err = eraseOwnerData(fakeOwnerEraser{deleted: 2, deleteErr: errors.New("delete boom"), pendingErr: errors.New("pending boom")}, "tg:one")
+	if n != 2 || err == nil || err.Error() != "delete boom" {
+		t.Fatalf("got n=%d err=%v, want n=2 err=delete boom (DeleteAll's error must win)", n, err)
+	}
+
+	n, err = eraseOwnerData(fakeOwnerEraser{deleted: 5}, "tg:one")
+	if n != 5 || err != nil {
+		t.Fatalf("got n=%d err=%v, want n=5 err=nil", n, err)
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/httpx"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -505,8 +506,8 @@ func (h *Hub) send(id string, j Job) {
 
 // Handler serves the Ziz Desktop apps.
 func (h *Hub) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /desktop/poll", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	engine := httpx.NewEngine()
+	httpx.Handle(engine, "POST /desktop/poll", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		h.mu.Lock()
 		c := h.conn(d.ID)
 		c.lastSeen = time.Now()
@@ -530,7 +531,7 @@ func (h *Hub) Handler() http.Handler {
 		case <-r.Context().Done():
 		}
 	}))
-	mux.HandleFunc("POST /desktop/result", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/result", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		var res Result
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&res); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -550,7 +551,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}))
 	// a typed request from the person at the computer
-	mux.HandleFunc("POST /desktop/task", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/task", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		var in struct{ Text string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"text"}`})
@@ -564,7 +565,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"started": true, "text": strings.TrimSpace(in.Text)})
 	}))
 	// a spoken request: audio in the body (audio/wav, audio/mp4…)
-	mux.HandleFunc("POST /desktop/voice", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/voice", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		if h.Speech == nil {
 			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "распознавание речи не настроено на сервере"})
 			return
@@ -590,7 +591,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"started": true, "text": text})
 	}))
 	// the hotkey: a request plus a screenshot — show / write / do / whole Ziz
-	mux.HandleFunc("POST /desktop/ask", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/ask", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		if h.Ask == nil {
 			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "на сервере не настроен ИИ для экрана"})
 			return
@@ -605,7 +606,7 @@ func (h *Hub) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"started": true})
 	}))
 	// speech to text only (when the computer can't recognise speech itself)
-	mux.HandleFunc("POST /desktop/transcribe", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/transcribe", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		if h.Speech == nil {
 			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "распознавание речи не настроено на сервере"})
 			return
@@ -624,7 +625,7 @@ func (h *Hub) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"text": strings.TrimSpace(text)})
 	}))
-	mux.HandleFunc("POST /desktop/register", func(w http.ResponseWriter, r *http.Request) {
+	httpx.Handle(engine, "POST /desktop/register", func(w http.ResponseWriter, r *http.Request) {
 		if !h.OpenRegistration {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "сервер не принимает новые компьютеры"})
 			return
@@ -639,27 +640,27 @@ func (h *Hub) Handler() http.Handler {
 		h.Log.Info("desktop: registered", "device", d.Name, "os", in.OS, "from", r.RemoteAddr)
 		writeJSON(w, http.StatusOK, map[string]string{"token": token, "id": d.ID, "name": d.Name})
 	})
-	mux.HandleFunc("POST /desktop/me", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/me", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		writeJSON(w, http.StatusOK, map[string]any{"name": d.Name, "linked": d.Linked(), "helpers": len(d.Helpers)})
 	}))
-	mux.HandleFunc("POST /desktop/link-code", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/link-code", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		writeJSON(w, http.StatusOK, map[string]any{"code": h.LinkCode(d), "expires_in": 600})
 	}))
-	mux.HandleFunc("POST /desktop/unlink", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/unlink", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		if err := h.Reg.Unlink(d.ID); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"unlinked": true})
 	}))
-	mux.HandleFunc("POST /desktop/stop", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
+	httpx.Handle(engine, "POST /desktop/stop", h.auth(func(w http.ResponseWriter, r *http.Request, d Device) {
 		// Source (задача "desktop ux round 2" п.5): optional — an older
 		// client posts an empty body and Stop() falls back to "unknown".
 		var in struct{ Source string }
 		_ = json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in)
 		writeJSON(w, http.StatusOK, map[string]bool{"stopped": h.Stop(d, in.Source)})
 	}))
-	return mux
+	return engine
 }
 
 func trimName(s string) string {

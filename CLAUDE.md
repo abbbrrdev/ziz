@@ -28,8 +28,9 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - Сейчас закрытый тест: отвечает только контактам из ZIZ_ALLOWED_HANDLES.
 
 ## Стек и принципы кода
-- Go 1.24+, ядро — ТОЛЬКО стандартная библиотека (ноль внешних зависимостей).
-- Внешние зависимости допускаются только в отдельных модулях-плагинах
+- Go 1.25+, ядро — стандартная библиотека + `github.com/gin-gonic/gin`
+  (только транспорт HTTP, `internal/httpx`, детали — `httpx.md`).
+- Прочие внешние зависимости — только в отдельных модулях-плагинах
   (сейчас `whatsapp/`, go 1.26, whatsmeow + modernc sqlite).
 - Модель: OpenAI Responses API (gpt-6-luna) или Anthropic Messages API —
   выбирается ZIZ_PROVIDER; агенту всё равно (общие типы в internal/claude).
@@ -40,6 +41,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 ## Пакеты server/internal (подробно — docs/architecture/<файл>.md)
 
 - `entrypoints.md` — `cmd/ziz`/`whatsapp/`: бинарник без/с WhatsApp
+- `httpx.md` — `internal/httpx`: мост net/http-маршрутов на `gin.Engine`
 - `app.md` — запуск, каналы, роутер по префиксу хэндла
 - `photo.md` — `internal/photo`: разовая классификация фото, confirm-действия
 - `photo-shop.md` — поиск вещи по фото через Search MCP

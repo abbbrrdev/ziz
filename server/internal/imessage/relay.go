@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/httpx"
 )
 
 const (
@@ -113,10 +115,10 @@ func (h *RelayHub) SetIncoming(fn func(context.Context, Message)) {
 // Handler serves only the two relay endpoints. It intentionally is not added
 // to the unauthenticated HTTP panel.
 func (h *RelayHub) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /imessage/poll", h.handlePoll)
-	mux.HandleFunc("POST /imessage/incoming", h.handleIncoming)
-	return mux
+	engine := httpx.NewEngine()
+	httpx.Handle(engine, "POST /imessage/poll", h.handlePoll)
+	httpx.Handle(engine, "POST /imessage/incoming", h.handleIncoming)
+	return engine
 }
 
 // Send queues a personal text message until the relay acknowledges it.

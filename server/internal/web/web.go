@@ -11,6 +11,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/rauan/ziz/internal/httpx"
 )
 
 const (
@@ -25,7 +29,7 @@ const (
 // Server is a router other packages register public routes on
 // (/oauth/<provider>/callback, /hooks/<provider>, …).
 type Server struct {
-	mux       *http.ServeMux
+	engine    *gin.Engine
 	log       *slog.Logger
 	publicURL string
 }
@@ -34,19 +38,19 @@ type Server struct {
 // privacy policy). publicURL (ZIZ_PUBLIC_URL) may be empty in development —
 // URL then returns a path relative to whatever host is actually serving it.
 func New(publicURL string, log *slog.Logger) *Server {
-	s := &Server{mux: http.NewServeMux(), log: log, publicURL: strings.TrimRight(publicURL, "/")}
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	s := &Server{engine: httpx.NewEngine(), log: log, publicURL: strings.TrimRight(publicURL, "/")}
+	s.Handle("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeText(w, http.StatusOK, "ok")
 	})
-	s.mux.HandleFunc("GET /{$}", homePage)
-	s.mux.HandleFunc("GET /privacy", s.handlePrivacy)
+	s.Handle("GET /{$}", homePage)
+	s.Handle("GET /privacy", s.handlePrivacy)
 	return s
 }
 
 // Handle registers a public route. pattern follows net/http's ServeMux
 // syntax, e.g. "GET /oauth/google/callback".
 func (s *Server) Handle(pattern string, h http.HandlerFunc) {
-	s.mux.HandleFunc(pattern, h)
+	httpx.Handle(s.engine, pattern, h)
 }
 
 // URL turns an absolute path into a full public URL, e.g. for OAuth redirect_uri.
@@ -61,7 +65,7 @@ func (s *Server) URL(path string) string {
 // per-request timeout, safe logging (no query string — OAuth codes live
 // there) and basic security headers.
 func (s *Server) Handler() http.Handler {
-	return s.logged(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.mux)), reqTimeout, "timeout"))
+	return s.logged(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout"))
 }
 
 func (s *Server) limitBody(next http.Handler) http.Handler {

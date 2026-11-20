@@ -243,23 +243,38 @@ func myDataConfirmation(text string) (token string, approved, ok bool) {
 	return "", false, false
 }
 
+// ownerDataEraser is the subset of *docstore.Store / *sites.Service that
+// erasing a person's data needs — mirrors internal/agent's own per-feature
+// Actions interfaces (e.g. SitesActions in internal/agent/sites.go) so this
+// use case depends on behavior, not on either store's full concrete API, and
+// a test can fake it without constructing a real docstore/sites Service
+// (sites needs an LLM-backed Filler and its own JSON store).
+type ownerDataEraser interface {
+	DeleteAll(owner string) (int, error)
+	DeletePendingPhotos(owner string) error
+}
+
 func (m *myDataManager) DeleteDocuments(_ context.Context, owner string) (int, error) {
 	if m.a.docStore == nil {
 		return 0, nil
 	}
-	n, err := m.a.docStore.DeleteAll(owner)
-	if pendingErr := m.a.docStore.DeletePendingPhotos(owner); err == nil {
-		err = pendingErr
-	}
-	return n, err
+	return eraseOwnerData(m.a.docStore, owner)
 }
 
 func (m *myDataManager) DeleteSites(_ context.Context, owner string) (int, error) {
 	if m.a.sites == nil {
 		return 0, nil
 	}
-	n, err := m.a.sites.DeleteAll(owner)
-	if pendingErr := m.a.sites.DeletePendingPhotos(owner); err == nil {
+	return eraseOwnerData(m.a.sites, owner)
+}
+
+// eraseOwnerData holds the erasure logic shared by DeleteDocuments and
+// DeleteSites: DeleteAll's error wins over DeletePendingPhotos's unless
+// DeleteAll succeeded. Split out so it can be unit-tested against a fake
+// ownerDataEraser instead of a real docstore/sites Service.
+func eraseOwnerData(s ownerDataEraser, owner string) (int, error) {
+	n, err := s.DeleteAll(owner)
+	if pendingErr := s.DeletePendingPhotos(owner); err == nil {
 		err = pendingErr
 	}
 	return n, err
