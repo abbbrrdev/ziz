@@ -63,7 +63,7 @@ func newTaskTestApp(t *testing.T, llm agent.LLM) (*app, *agent.Agent, *task.Stor
 	t.Cleanup(cancel)
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	return a, ag, tasks, d, sender
 }
 

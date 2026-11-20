@@ -22,7 +22,7 @@ const codeAgentsPollInterval = 2 * time.Minute
 // actually tell the person in chat.
 func (a *app) startCodeAgents(ctx context.Context, d *dispatcher, wg *sync.WaitGroup) {
 	if a.codeGitHub != nil {
-		a.codeGitHub.Notify = func(row codeagent.Row) { d.dispatch(row.Owner, row.Owner, codeTaskNote(row)) }
+		a.codeGitHub.Notify = func(row codeagent.Row) { d.dispatchSystem(row.Owner, row.Owner, codeTaskNote(row)) }
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

@@ -65,7 +65,7 @@ func newGroupTestManager(t *testing.T, mode string) (*groupManager, *fakeGroupCh
 	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
 	a := &app{cfg: &config.Config{Groups: mode, GroupAllow: map[string]bool{"tgg:1": true}, GroupMaxDay: 100, Location: loc}, log: log, store: st, agent: ag, groups: gs}
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &dispatcher{ctx: ctx, a: a, queues: map[string]chan string{}, wg: &sync.WaitGroup{}}
+	d := &dispatcher{ctx: ctx, a: a, queues: map[string]chan dispatchMsg{}, wg: &sync.WaitGroup{}}
 	m := newGroupManager(a, d)
 	a.groupManager = m
 	ag.SetGroupActions(m)

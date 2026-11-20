@@ -86,13 +86,13 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 		a.finishMailConnect(r.Context(), d, handle)
 	case slices.Contains(scopes, google.ScopeCalendarEvents):
 		a.log.Info("calendar connected", "handle", handle)
-		d.dispatch(handle, handle, "[Google Calendar подключён. Коротко подтверди человеку.]")
+		d.dispatchSystem(handle, handle, "[Google Calendar подключён. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeTasks):
 		a.log.Info("tasks connected", "handle", handle)
-		d.dispatch(handle, handle, "[Google Задачи подключены. Коротко подтверди человеку.]")
+		d.dispatchSystem(handle, handle, "[Google Задачи подключены. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeClassroomCourseWorkMe):
 		a.log.Info("classroom connected", "handle", handle)
-		d.dispatch(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
+		d.dispatchSystem(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
 	}
 	web.WriteHTML(w, http.StatusOK, "Google подключён", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
 }
@@ -116,7 +116,7 @@ func (a *app) finishMailConnect(ctx context.Context, d *dispatcher, handle strin
 		a.log.Warn("mail: set notify", "handle", handle, "err", err)
 	}
 	a.log.Info("mail connected", "handle", handle)
-	d.dispatch(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
+	d.dispatchSystem(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
 		"(можно выключить фразой).]", addr))
 }
 
@@ -202,7 +202,7 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 			a.log.Warn("mail: mark notified", "handle", handle, "err", err)
 		}
 		a.log.Info("mail: important message", "handle", handle, "from", full.From, "subject", full.Subject)
-		d.dispatch(handle, handle, fmt.Sprintf("[Пришло письмо от %s: «%s» — %s. Спроси, нужно ли ответить "+
+		d.dispatchSystem(handle, handle, fmt.Sprintf("[Пришло письмо от %s: «%s» — %s. Спроси, нужно ли ответить "+
 			"(email_read %s — подробнее, email_draft_reply — ответ).]", full.From, full.Subject, reason, full.ID))
 	}
 	if newHistoryID != "" {

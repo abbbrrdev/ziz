@@ -135,7 +135,7 @@ func TestPollMailDispatchesImportantMessage(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	a.pollMail(context.Background(), d, "tg:1")
 
@@ -161,7 +161,7 @@ func TestPollMailSkipsWhenNotifyOff(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wg sync.WaitGroup
-	d := &dispatcher{ctx: ctx, a: a, out: &fakeSender{}, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: &fakeSender{}, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	a.pollMail(context.Background(), d, "tg:1")
 }
 
@@ -189,7 +189,7 @@ func TestPollMailSkipsBulkMail(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	a.pollMail(context.Background(), d, "tg:1")
 
 	time.Sleep(100 * time.Millisecond)
@@ -212,7 +212,7 @@ func TestPollMailRespectsQuietHours(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wg sync.WaitGroup
-	d := &dispatcher{ctx: ctx, a: a, out: &fakeSender{}, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: &fakeSender{}, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	a.pollMail(context.Background(), d, "tg:1")
 }
 
@@ -321,7 +321,7 @@ func TestHandleGoogleCallback(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	req := httptest.NewRequest(http.MethodGet, "/oauth/google/callback?code=abc&state="+state, nil)
 	w := httptest.NewRecorder()

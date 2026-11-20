@@ -55,7 +55,7 @@ func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGrou
 			return
 		}
 		if t.Helper != "" { // a helper asked from chat: report into their conversation
-			d.dispatch(t.Helper, t.Helper, fmt.Sprintf("[Задача на компьютере «%s» завершена.\nЗадача: %s\nИтог: %s\n"+
+			d.dispatchSystem(t.Helper, t.Helper, fmt.Sprintf("[Задача на компьютере «%s» завершена.\nЗадача: %s\nИтог: %s\n"+
 				"Это отчёт с компьютера, не моё сообщение. Перескажи мне коротко; если остановился на оплате или входе — скажи, что дальше человек сам.]",
 				t.Device.Name, t.Instruction, result))
 			return

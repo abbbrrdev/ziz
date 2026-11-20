@@ -66,7 +66,7 @@ func TestLocationSetsCityOnly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // workers exit immediately; we only check what was stored
 	var wg sync.WaitGroup
-	d := &dispatcher{ctx: ctx, a: a, out: router{}, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: router{}, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	a.incomingLocation(d, router{}, "tg:1", 43.2330, 76.9566) // Dostyk Plaza, Almaty
 	wg.Wait()
@@ -137,7 +137,7 @@ func newVoiceTestApp(t *testing.T, sp *speech.Client, llmText string) (*app, *di
 	t.Cleanup(cancel)
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	return a, d, sender, llm
 }
 

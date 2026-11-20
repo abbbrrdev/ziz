@@ -41,12 +41,21 @@ func showTyping(ctx context.Context, out typer, to string) func() {
 	return stop
 }
 
+// dispatchMsg is one queued item: text the person actually sent (fromPerson),
+// or a bracketed system note synthesized to drive the agent (a business's
+// WhatsApp reply, a finished call, a connected Google account, …) that must
+// never be mirrored into the mobile journal as if the owner wrote it.
+type dispatchMsg struct {
+	text       string
+	fromPerson bool
+}
+
 type dispatcher struct {
 	ctx    context.Context
 	a      *app
 	out    sender
 	mu     sync.Mutex
-	queues map[string]chan string
+	queues map[string]chan dispatchMsg
 	wg     *sync.WaitGroup
 
 	// offerLocation marks contacts who get the "📍" button after Ziz's next reply.
@@ -56,18 +65,30 @@ type dispatcher struct {
 
 // dispatch queues a message for its sender's worker. replyTo is the address the
 // channel expects; handle is the canonical id used for memory and history.
+// text is what the person themselves actually sent.
 func (d *dispatcher) dispatch(replyTo, handle, text string) {
+	d.enqueue(replyTo, handle, dispatchMsg{text: text, fromPerson: true})
+}
+
+// dispatchSystem queues a bracketed system note — not something the person
+// said, but synthesized to tell the agent about an event (see dispatchMsg).
+// It is never journaled as the owner's own mobile message.
+func (d *dispatcher) dispatchSystem(replyTo, handle, text string) {
+	d.enqueue(replyTo, handle, dispatchMsg{text: text})
+}
+
+func (d *dispatcher) enqueue(replyTo, handle string, msg dispatchMsg) {
 	d.mu.Lock()
 	q, ok := d.queues[replyTo]
 	if !ok {
-		q = make(chan string, 32)
+		q = make(chan dispatchMsg, 32)
 		d.queues[replyTo] = q
 		d.wg.Add(1)
 		go func() { defer d.wg.Done(); d.worker(replyTo, handle, q) }()
 	}
 	d.mu.Unlock()
 	select {
-	case q <- text:
+	case q <- msg:
 	default:
 		d.a.log.Warn("queue full, dropping message", "from", replyTo)
 	}
@@ -76,21 +97,24 @@ func (d *dispatcher) dispatch(replyTo, handle, text string) {
 // worker answers one contact in order. People often send several bubbles in a
 // row ("привет" / "хочу в кино" / "завтра вечером"), so it waits a moment and
 // answers them together.
-func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
+func (d *dispatcher) worker(replyTo, handle string, q <-chan dispatchMsg) {
 	const settle = 1500 * time.Millisecond
 	for {
 		var parts []string
+		fromPerson := true
 		select {
 		case <-d.ctx.Done():
 			return
-		case t := <-q:
-			parts = append(parts, t)
+		case m := <-q:
+			parts = append(parts, m.text)
+			fromPerson = m.fromPerson
 		}
 	collect:
 		for {
 			select {
-			case t := <-q:
-				parts = append(parts, t)
+			case m := <-q:
+				parts = append(parts, m.text)
+				fromPerson = fromPerson && m.fromPerson
 			case <-time.After(settle):
 				break collect
 			case <-d.ctx.Done():
@@ -103,7 +127,7 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan string) {
 		userText := strings.Join(parts, "\n")
 		replies, err := d.a.agent.Handle(chatCtx, handle, userText)
 		stopTyping()
-		if d.a.mobile != nil {
+		if d.a.mobile != nil && fromPerson {
 			_ = d.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "user", Channel: "messenger", Text: userText, At: d.a.now()})
 		}
 

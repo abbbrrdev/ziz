@@ -30,7 +30,7 @@ func (a *app) tickOutreach(ctx context.Context, d *dispatcher) {
 		event := fmt.Sprintf("заведение «%s» не отвечает уже %d мин (переписка %s, цель: %s)",
 			t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose)
 		if a.tasks == nil {
-			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
+			d.dispatchSystem(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
 			continue
 		}
 		if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
@@ -43,7 +43,7 @@ func (a *app) tickOutreach(ctx context.Context, d *dispatcher) {
 		f, err := a.tasks.CreateFollowup(t.Owner, event+" — предложить позвонить или другое место", t.Purpose, a.now(), 1)
 		if err != nil {
 			a.log.Warn("followup: create for stale thread", "chat", t.ID, "err", err)
-			d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
+			d.dispatchSystem(t.Owner, t.Owner, fmt.Sprintf("[Система: %s. Коротко скажи мне и предложи: %s]", event, a.silentOptions()))
 			continue
 		}
 		if err := a.tasks.AddLink(f.ID, task.LinkOutreach, t.ID); err != nil {

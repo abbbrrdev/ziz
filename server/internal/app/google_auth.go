@@ -42,7 +42,7 @@ func (a *app) finishGoogleReconnect(ctx context.Context, d *dispatcher, handle s
 			}
 		}
 	}
-	d.dispatch(handle, handle, "[Доступ к Google восстановлен. Коротко подтверди человеку, что почта, календарь и остальные подключённые сервисы снова доступны.]")
+	d.dispatchSystem(handle, handle, "[Доступ к Google восстановлен. Коротко подтверди человеку, что почта, календарь и остальные подключённые сервисы снова доступны.]")
 }
 
 func containsScope(scopes []string, want string) bool {

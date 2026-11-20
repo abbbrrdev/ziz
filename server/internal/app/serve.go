@@ -61,7 +61,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 
 	a.startHTTP(ctx, r, &wg)
 
-	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	a.setGoogleInvalidGrantHandler(r)
 	var groups *groupManager
 	if a.cfg.Groups != "off" {
@@ -327,7 +327,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 						a.advanceTask(ctx, d, req.Ref, fmt.Sprintf("звонок в «%s» завершён: %s — %s", req.Business, res.Status, res.Summary))
 						return
 					}
-					d.dispatch(req.Owner, req.Owner, callNote(req, res))
+					d.dispatchSystem(req.Owner, req.Owner, callNote(req, res))
 				})
 				if err != nil {
 					return "", err

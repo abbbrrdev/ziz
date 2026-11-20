@@ -73,7 +73,7 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 				return
 			}
 		}
-		d.dispatch(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
+		d.dispatchSystem(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
 			"Это написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; "+
 			"меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]",
 			t.Business, t.ID, strings.TrimSpace(text)))
@@ -179,14 +179,14 @@ func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon 
 	city, km, ok := kino.NearestCity(lat, lon, 80)
 	if !ok {
 		a.log.Info("location: no kino.kz city nearby", "from", handle, "km", int(km))
-		d.dispatch(handle, handle, "[Я отправил геолокацию, но рядом нет городов, которые ты знаешь. Скажи это коротко и по-дружески.]")
+		d.dispatchSystem(handle, handle, "[Я отправил геолокацию, но рядом нет городов, которые ты знаешь. Скажи это коротко и по-дружески.]")
 		return
 	}
 	if err := a.store.SetCity(handle, city.ID); err != nil {
 		a.log.Error("save city", "err", err)
 	}
 	a.log.Info("location → city", "from", handle, "city", city.Name)
-	d.dispatch(handle, handle, "[Я отправил геолокацию — система определила мой город: "+city.Name+
+	d.dispatchSystem(handle, handle, "[Я отправил геолокацию — система определила мой город: "+city.Name+
 		". Коротко подтверди и предложи, чем помочь рядом.]")
 }
 
@@ -205,7 +205,7 @@ func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audi
 	}
 	if a.speech == nil {
 		a.log.Info("voice: speech-to-text unavailable (no OPENAI_API_KEY)", "from", handle)
-		d.dispatch(handle, handle, "[Я отправил голосовое, но у Ziz сейчас нет доступа к распознаванию речи. "+
+		d.dispatchSystem(handle, handle, "[Я отправил голосовое, но у Ziz сейчас нет доступа к распознаванию речи. "+
 			"Вежливо скажи, что голосовые пока не понимаешь, и попроси написать текстом.]")
 		return
 	}
@@ -215,14 +215,14 @@ func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audi
 	stop()
 	if err != nil {
 		a.log.Error("transcribe", "from", handle, "err", err)
-		d.dispatch(handle, handle, "[Я отправил голосовое, но распознать не получилось — технический сбой у Ziz. "+
+		d.dispatchSystem(handle, handle, "[Я отправил голосовое, но распознать не получилось — технический сбой у Ziz. "+
 			"Вежливо попроси написать текстом или прислать ещё раз.]")
 		return
 	}
 	a.recordUsage(usage.With(d.ctx, handle, usage.FeatureSTT), usage.Event{Provider: "openai", Model: a.speech.Model, Requests: 1, AudioSeconds: duration.Seconds()})
 	text = strings.TrimSpace(text)
 	if text == "" {
-		d.dispatch(handle, handle, "[Я отправил голосовое, но там, кажется, не было разборчивой речи (тишина или шум). "+
+		d.dispatchSystem(handle, handle, "[Я отправил голосовое, но там, кажется, не было разборчивой речи (тишина или шум). "+
 			"Спроси, что я хотел сказать, или попроси написать текстом.]")
 		return
 	}
@@ -232,7 +232,7 @@ func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audi
 	}
 	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
 	d.voiceNext.Store(handle, true)
-	d.dispatch(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
+	d.dispatchSystem(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
 }
 
 var linkRe = regexp.MustCompile(`(?i)^(связать|привязать|link|помогать|помочь)\s*:?\s*(\d{6})$`)

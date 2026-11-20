@@ -389,7 +389,7 @@ func TestAskChoiceTelegramTapRemovesButtonsAndFeedsAgent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wg sync.WaitGroup
-	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	choices := rich.Choices{Title: "Когда?", Buttons: []rich.Choice{
 		{Label: "Сегодня", Value: "сегодня"}, {Label: "Завтра", Value: "завтра"},
@@ -476,7 +476,7 @@ func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	sender := &fakeSender{}
-	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	a.incoming(d, router{}, "wa:1", "2")
 	waitForSent(t, sender, 1)
@@ -526,7 +526,7 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 	a := &app{cfg: &config.Config{Groups: "live", GroupMaxDay: 100, Location: loc}, log: log, agent: ag, groups: gs, actions: actions}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	d := &dispatcher{ctx: ctx, a: a, queues: map[string]chan string{}, wg: &sync.WaitGroup{}}
+	d := &dispatcher{ctx: ctx, a: a, queues: map[string]chan dispatchMsg{}, wg: &sync.WaitGroup{}}
 	gm := newGroupManager(a, d)
 	a.groupManager = gm
 	ag.SetGroupActions(gm)
@@ -607,7 +607,7 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	r := router{tg: tg}
-	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	// Wrong message id — the widget_query must be rejected without reaching the agent.
 	wrong := telegram.Message{ChatID: 42, WidgetQueryID: "wq-wrong", WidgetData: acts[0].ID, WidgetMessageID: 999}
@@ -695,7 +695,7 @@ func TestConfirmTapExecutesPendingActionWithoutSecondCard(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 	r := router{tg: tg}
-	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan string{}, wg: &wg}
+	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 	tap := telegram.Message{ChatID: 42, WidgetQueryID: "wq-1", WidgetData: acts[0].ID, WidgetMessageID: 55}
 	a.handleTelegramWidgetQuery(ctx, d, r, tap)

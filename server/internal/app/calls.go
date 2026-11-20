@@ -77,7 +77,7 @@ func (a *app) onIncomingCall(d *dispatcher, r voice.IncomingResult) {
 		a.recordUsage(ctx, usage.Event{Provider: "zadarma", Model: "inbound", Requests: 1, CallMinutes: r.Duration.Minutes()})
 		a.recordUsage(ctx, usage.Event{Provider: "openai", Model: a.cfg.VoiceModel, Requests: 1, AudioSeconds: r.Duration.Seconds()})
 	}
-	d.dispatch(r.Handle, r.Handle, incomingCallNote(r))
+	d.dispatchSystem(r.Handle, r.Handle, incomingCallNote(r))
 }
 
 func incomingCallNote(r voice.IncomingResult) string {

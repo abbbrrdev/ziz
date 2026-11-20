@@ -81,7 +81,7 @@ func TestHandleGoogleCallbackBranchesByProduct(t *testing.T) {
 			defer cancel()
 			var wg sync.WaitGroup
 			sender := &fakeSender{}
-			d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan string{}, wg: &wg}
+			d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 			req := httptest.NewRequest(http.MethodGet, "/oauth/google/callback?code=abc&state="+state, nil)
 			w := httptest.NewRecorder()
