@@ -27,7 +27,6 @@ var legacyOversized = map[string]bool{
 	"internal/telegram/telegram.go": true,
 	"internal/agent/agent.go":       true,
 	"internal/voice/call.go":        true,
-	"internal/config/config.go":     true,
 	"internal/desktop/desktop.go":   true,
 	"internal/connector/oauth.go":   true,
 	"internal/voice/dialer.go":      true,
