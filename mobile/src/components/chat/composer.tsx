@@ -18,6 +18,7 @@ export type Draft = { text: string; imageUri?: string };
 const LINE_HEIGHT = 23;
 const V_PADDING = 11;
 const MAX_LINES = 5;
+const MIN_HEIGHT = LINE_HEIGHT + V_PADDING * 2;
 const MAX_HEIGHT = LINE_HEIGHT * MAX_LINES + V_PADDING * 2;
 
 // Plain fade + scale, no spring/overshoot — the send button should simply
@@ -51,6 +52,7 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
   const c = useColors();
   const [text, setText] = useState('');
   const [imageUri, setImageUri] = useState<string>();
+  const [inputHeight, setInputHeight] = useState(MIN_HEIGHT);
   const canSend = text.trim().length > 0 || !!imageUri;
 
   async function pick() {
@@ -63,6 +65,9 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
     onSend({ text: text.trim(), imageUri });
     setText('');
     setImageUri(undefined);
+    // multiline TextInput + maxHeight alone doesn't reliably shrink back on
+    // iOS after a programmatic clear — drive height explicitly instead.
+    setInputHeight(MIN_HEIGHT);
   }
 
   return (
@@ -92,6 +97,10 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
             onSubmitEditing={Platform.OS === 'web' ? send : undefined}
             blurOnSubmit={false}
             submitBehavior={Platform.OS === 'web' ? 'submit' : 'newline'}
+            onContentSizeChange={(e) => {
+              const next = Math.min(Math.max(e.nativeEvent.contentSize.height + V_PADDING * 2, MIN_HEIGHT), MAX_HEIGHT);
+              setInputHeight(next);
+            }}
             style={{
               flex: 1,
               fontFamily: fonts.regular,
@@ -100,7 +109,7 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
               color: c.text,
               paddingTop: V_PADDING,
               paddingBottom: V_PADDING,
-              maxHeight: MAX_HEIGHT,
+              height: inputHeight,
             }}
           />
           {canSend ? (
