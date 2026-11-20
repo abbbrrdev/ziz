@@ -6,7 +6,10 @@
 // server; this package itself knows nothing about HTTP, Telegram or the model.
 package mobileapi
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Avatar mirrors mobile/src/api/types.ts's Avatar union. Only the fields the
 // active "kind" needs are set; the rest stay zero and are omitted from JSON.
@@ -52,6 +55,27 @@ type Author struct {
 type ChoiceOption struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
+}
+
+// UnmarshalJSON also accepts a bare JSON string — the shape Message.Options
+// and journal.RichPayload.Options used before Label/Value split apart. The
+// encrypted journal is a single blob per person decoded in one shot (see
+// Journal.readLocked): without this, any one old "choices" entry anywhere
+// in someone's history would fail to decode the whole file, breaking every
+// read AND write (Append reads first) for that person from then on.
+func (o *ChoiceOption) UnmarshalJSON(data []byte) error {
+	var plain string
+	if err := json.Unmarshal(data, &plain); err == nil {
+		o.Label, o.Value = plain, plain
+		return nil
+	}
+	type alias ChoiceOption // avoid infinite recursion into this method
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*o = ChoiceOption(a)
+	return nil
 }
 
 // Cover is the link card's cover (mobile's MessageBody "link" variant).
