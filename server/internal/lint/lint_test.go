@@ -22,9 +22,7 @@ const maxLines = 500
 // legacyOversized predates this test and is not part of any task that's
 // touching it — shrink it opportunistically, but don't grow it further, and
 // never add a new entry here: split a new file instead (see CLAUDE.md).
-var legacyOversized = map[string]bool{
-	"internal/agent/agent.go": true,
-}
+var legacyOversized = map[string]bool{}
 
 // skipDirs are non-Go-source trees under the module root.
 var skipDirs = map[string]bool{
