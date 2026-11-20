@@ -7,6 +7,7 @@ import { useChat, useClearMessages, useMarkRead, useMessages, useSendMessage, ty
 import type { Chat } from '@/api/types';
 import { Composer, type Draft } from '@/components/chat/composer';
 import { MessageRow } from '@/components/chat/message';
+import { PickerCard } from '@/components/chat/picker';
 import { buildRows, rowId, type Row } from '@/components/chat/rows';
 import { Typing } from '@/components/chat/typing';
 import { ErrorState, Loading } from '@/components/states';
@@ -54,7 +55,10 @@ export default function ChatScreen() {
   const inverted = useMemo(() => [...rows].reverse(), [rows]);
 
   const lastText = send.variables?.text ?? '';
-  const typingWho = send.isPending && chat.data ? replier(chat.data, lastText) : null;
+  // A picker mid-flow shows its own loading row in place of the step just
+  // answered — the global "печатает" bubble would just duplicate it.
+  const lastRowIsPendingPicker = inverted[0]?.kind === 'picker' && send.isPending;
+  const typingWho = send.isPending && !lastRowIsPendingPicker && chat.data ? replier(chat.data, lastText) : null;
 
   function onSend({ text, imageUri }: Draft) {
     send.mutate({ text, imageUri, tempId: `tmp-${Date.now()}` });
@@ -71,13 +75,16 @@ export default function ChatScreen() {
     ]);
   }
 
-  const renderItem = ({ item }: { item: Row }) => {
+  const renderItem = ({ item, index }: { item: Row; index: number }) => {
     if (item.kind === 'day') {
       return (
         <Text variant="caption" tone="secondary" style={{ textAlign: 'center', marginTop: 10, marginBottom: 8 }}>
           {item.label}
         </Text>
       );
+    }
+    if (item.kind === 'picker') {
+      return <PickerCard steps={item.steps} onChoice={(t) => onSend({ text: t })} pending={index === 0 && send.isPending} />;
     }
     const rid = rowId(item.message);
     const fresh = baseline.id === id && !baseline.ids.has(rid) && !seen.current.has(rid);
