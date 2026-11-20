@@ -70,6 +70,9 @@ export class HttpApi implements ZizApi {
     }
     return request<SendResult>(this.base, path, { method: 'POST', token: this.token, body: form });
   }
+  async clearMessages(chatId: string) {
+    await request<null>(this.base, `/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`, { method: 'DELETE', token: this.token });
+  }
   async markRead(chatId: string) {
     await this.send<null>('POST', `/v1/mobile/chats/${encodeURIComponent(chatId)}/read`);
   }

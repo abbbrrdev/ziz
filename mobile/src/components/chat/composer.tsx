@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Platform, TextInput, View } from 'react-native';
-import Animated, { ZoomIn, ZoomOut } from 'react-native-reanimated';
+import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
@@ -11,6 +11,41 @@ import { fonts } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
 export type Draft = { text: string; imageUri?: string };
+
+// A lineHeight tighter than the font's own line box clips the top of
+// whichever line sits at the TextInput's top edge (iOS clipsToBounds) — e.g.
+// 21 clipped Onest at size 16. 23 gives it enough headroom.
+const LINE_HEIGHT = 23;
+const V_PADDING = 11;
+const MAX_LINES = 5;
+const MAX_HEIGHT = LINE_HEIGHT * MAX_LINES + V_PADDING * 2;
+
+// Plain fade + scale, no spring/overshoot — the send button should simply
+// appear and disappear, not bounce.
+const SEND_BTN_MS = 150;
+const sendBtnEasing = Easing.out(Easing.ease);
+
+const sendBtnEnter: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 0.8 }] },
+    animations: {
+      opacity: withTiming(1, { duration: SEND_BTN_MS, easing: sendBtnEasing }),
+      transform: [{ scale: withTiming(1, { duration: SEND_BTN_MS, easing: sendBtnEasing }) }],
+    },
+  };
+};
+
+const sendBtnExit: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ scale: 1 }] },
+    animations: {
+      opacity: withTiming(0, { duration: SEND_BTN_MS, easing: sendBtnEasing }),
+      transform: [{ scale: withTiming(0.8, { duration: SEND_BTN_MS, easing: sendBtnEasing }) }],
+    },
+  };
+};
 
 export function Composer({ placeholder, onSend, bottomInset }: { placeholder: string; onSend: (d: Draft) => void; bottomInset: number }) {
   const c = useColors();
@@ -53,15 +88,23 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
             placeholder={placeholder}
             placeholderTextColor={c.textSecondary}
             multiline
-            rows={1}
             accessibilityLabel={placeholder}
             onSubmitEditing={Platform.OS === 'web' ? send : undefined}
             blurOnSubmit={false}
             submitBehavior={Platform.OS === 'web' ? 'submit' : 'newline'}
-            style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, lineHeight: 21, color: c.text, paddingTop: 11, paddingBottom: 11, maxHeight: 120 }}
+            style={{
+              flex: 1,
+              fontFamily: fonts.regular,
+              fontSize: 16,
+              lineHeight: LINE_HEIGHT,
+              color: c.text,
+              paddingTop: V_PADDING,
+              paddingBottom: V_PADDING,
+              maxHeight: MAX_HEIGHT,
+            }}
           />
           {canSend ? (
-            <Animated.View entering={ZoomIn.springify().damping(14)} exiting={ZoomOut.duration(120)} style={{ paddingBottom: 4 }}>
+            <Animated.View entering={sendBtnEnter} exiting={sendBtnExit} style={{ paddingBottom: 4 }}>
               <Tap haptic onPress={send} accessibilityLabel="Отправить" style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="send" size={18} color="#FFFFFF" strokeWidth={2.4} />
               </Tap>

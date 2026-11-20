@@ -94,6 +94,7 @@ export interface ZizApi {
   getChat(id: string): Promise<Chat>;
   listMessages(chatId: string): Promise<Message[]>;
   sendMessage(chatId: string, input: { text: string; imageUri?: string }): Promise<SendResult>;
+  clearMessages(chatId: string): Promise<void>;
   markRead(chatId: string): Promise<void>;
   listHeroes(): Promise<Hero[]>;
   createHero(input: NewHero): Promise<{ hero: Hero; chat: Chat }>;

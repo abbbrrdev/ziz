@@ -34,6 +34,11 @@ export class MockApi implements ZizApi {
     return [...(this.messages[chatId] ?? [])];
   }
 
+  async clearMessages(chatId: string): Promise<void> {
+    await wait(120);
+    this.messages[chatId] = [];
+  }
+
   async markRead(chatId: string): Promise<void> {
     const chat = this.chats.find((c) => c.id === chatId);
     if (chat) chat.unread = 0;

@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,28 +46,59 @@ export default function NewHeroScreen() {
   }
 
   const nextIcon = () => setIcon(icons[(icons.indexOf(icon) + 1) % icons.length]);
+  // A real formSheet gets its header (and grabber) from the native stack —
+  // no room for the status bar to be a problem. formSheet falls back to a
+  // plain full-screen "modal" on Android, so there the hand-drawn header
+  // stays, just with a correct safe-area top inset. presentation/headerShown
+  // themselves are set statically in _layout.tsx (a transition-time setting,
+  // too late to change reactively once this screen starts pushing); only the
+  // header's own title/buttons — ordinary dynamic content — are set here.
+  const sheet = Platform.OS === 'ios';
 
   return (
     <View style={{ flex: 1, backgroundColor: c.groupedBackground }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: Platform.OS === 'ios' ? 14 : insets.top + 8, paddingBottom: 6 }}>
-        <View style={{ flex: 1 }}>
-          <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
-            <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
-            </Glass>
-          </Tap>
+      {sheet ? (
+        <Stack.Screen
+          options={{
+            headerTitle: 'Новый герой',
+            headerLeft: () => (
+              <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
+                <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="close" size={14} color={c.text} strokeWidth={2.4} />
+                </Glass>
+              </Tap>
+            ),
+            headerRight: () => (
+              <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
+                <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="check" size={16} color="#FFFFFF" strokeWidth={2.6} />
+                </Glass>
+              </Tap>
+            ),
+          }}
+        />
+      ) : null}
+      {!sheet ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: 6 }}>
+          <View style={{ flex: 1 }}>
+            <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
+              <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
+              </Glass>
+            </Tap>
+          </View>
+          <Text variant="headline" accessibilityRole="header">
+            Новый герой
+          </Text>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
+              <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="check" size={18} color="#FFFFFF" strokeWidth={2.6} />
+              </Glass>
+            </Tap>
+          </View>
         </View>
-        <Text variant="headline" accessibilityRole="header">
-          Новый герой
-        </Text>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
-            <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="check" size={18} color="#FFFFFF" strokeWidth={2.6} />
-            </Glass>
-          </Tap>
-        </View>
-      </View>
+      ) : null}
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">

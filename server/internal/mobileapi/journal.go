@@ -27,11 +27,33 @@ const journalFileVer = 1
 // ("telegram", "whatsapp", "imessage") otherwise — see
 // docs/tasks/48-mobile-api.md point 3: "Сообщения из приложения помечай
 // каналом app".
+//
+// ID is minted once, at Append time, and reused on every later List — a
+// Message's React-Native list key on the mobile app, so it must stay stable
+// across polls or the app replays every bubble's entrance animation (see
+// app's journalMessages). Rich is the structured form of a reply that would
+// otherwise degrade to Text forever (a photo, an invitation link, a choice
+// card) — see Capture.Messages/PlainText, which produce both in lockstep.
 type JournalEntry struct {
-	Role    string    `json:"role"` // "user" | "assistant"
-	Channel string    `json:"channel"`
-	Text    string    `json:"text"`
-	At      time.Time `json:"at"`
+	ID      string       `json:"id,omitempty"`
+	Role    string       `json:"role"` // "user" | "assistant"
+	Channel string       `json:"channel"`
+	Text    string       `json:"text"`
+	At      time.Time    `json:"at"`
+	Rich    *RichPayload `json:"rich,omitempty"`
+}
+
+// RichPayload mirrors the non-text subset of Message: everything Text alone
+// can't carry when a journal entry is replayed into a mobile Message again.
+type RichPayload struct {
+	Type    string   `json:"type"`
+	Text    string   `json:"text,omitempty"` // image caption
+	Options []string `json:"options,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Host    string   `json:"host,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Cover   *Cover   `json:"cover,omitempty"`
+	URI     string   `json:"uri,omitempty"`
 }
 
 type journalFile struct {

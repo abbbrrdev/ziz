@@ -7,7 +7,7 @@ import { useChats } from '@/api/queries';
 import type { Chat } from '@/api/types';
 import { ErrorState, Loading } from '@/components/states';
 import { AIPixel } from '@/components/ui/ai-badge';
-import { Avatar, GroupTile } from '@/components/ui/avatar';
+import { Avatar, chatAvatar, GroupTile } from '@/components/ui/avatar';
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
@@ -102,7 +102,7 @@ export default function ChatsScreen() {
               <Link.AppleZoom>
                 <Tap style={{ flex: 1, alignItems: 'center', gap: 6 }} accessibilityLabel={ch.title}>
                   <View>
-                    {ch.kind === 'group' ? <GroupTile title={ch.title} size={64} /> : <Avatar avatar={ch.avatar} size={64} />}
+                    {ch.kind === 'group' ? <GroupTile title={ch.title} size={64} /> : <Avatar avatar={chatAvatar(ch)} size={64} />}
                     {ch.unread > 0 ? (
                       <View style={{ position: 'absolute', right: 0, top: 0, width: 14, height: 14, borderRadius: 7, backgroundColor: c.accent, borderWidth: 2, borderColor: c.background }} />
                     ) : null}
@@ -151,7 +151,7 @@ function ChatRow({ chat }: { chat: Chat }) {
           scaleTo={0.985}
           accessibilityLabel={`${chat.title}${chat.isAI ? ', ИИ' : ''}. ${chat.lastMessage}`}
           style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' }}>
-          {chat.kind === 'group' ? <GroupTile title={chat.title} /> : <Avatar avatar={chat.avatar} />}
+          {chat.kind === 'group' ? <GroupTile title={chat.title} /> : <Avatar avatar={chatAvatar(chat)} />}
           <View style={{ flex: 1, minWidth: 0, borderBottomWidth: 1, borderBottomColor: c.separator, paddingBottom: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>

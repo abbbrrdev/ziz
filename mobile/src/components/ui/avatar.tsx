@@ -1,11 +1,18 @@
 import { View } from 'react-native';
 
-import type { Avatar as AvatarSpec } from '@/api/types';
+import type { Avatar as AvatarSpec, Chat } from '@/api/types';
 import { fonts, heroColor, personTints } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
 import { Icon, ZizMark } from './icon';
 import { Text } from './text';
+
+// The server is the source of truth for most avatars, but the "ziz" chat is
+// special-cased client-side: whatever shape the server sends for it (an
+// older server version, a format change), the mark must never disappear.
+export function chatAvatar(chat: Pick<Chat, 'kind' | 'avatar'>): AvatarSpec {
+  return chat.kind === 'ziz' ? { kind: 'ziz' } : chat.avatar;
+}
 
 export function Avatar({ avatar, size = 52, ring }: { avatar: AvatarSpec; size?: number; ring?: string }) {
   const c = useColors();
@@ -56,6 +63,14 @@ export function Avatar({ avatar, size = 52, ring }: { avatar: AvatarSpec; size?:
         </View>
       );
     }
+    default:
+      // Server sent an avatar shape this build doesn't know — show the
+      // brand mark instead of an empty circle.
+      return (
+        <View style={[base, { backgroundColor: '#111114' }]} accessibilityLabel="Ziz">
+          <ZizMark size={size * 0.54} />
+        </View>
+      );
   }
 }
 

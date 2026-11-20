@@ -44,7 +44,11 @@ export function useMessages(chatId: string) {
   });
 }
 
-export type PendingMessage = Message & { pending?: true; failed?: true };
+// `clientId` is the id this message was first created with on the device
+// (the optimistic tempId). It survives the server round-trip so the list's
+// row key never changes under a message — only `id` does, when the
+// optimistic entry is reconciled with the server's real one.
+export type PendingMessage = Message & { pending?: true; failed?: true; clientId?: string };
 
 export function useSendMessage(chatId: string) {
   const api = useApi();
@@ -56,20 +60,38 @@ export function useSendMessage(chatId: string) {
     mutationFn: ({ text, imageUri }: { text: string; imageUri?: string; tempId: string }) => api.sendMessage(chatId, { text, imageUri }),
     onMutate: async ({ text, imageUri, tempId }) => {
       await qc.cancelQueries({ queryKey: key });
-      const base = { id: tempId, chatId, createdAt: new Date().toISOString(), pending: true as const, author: { id: 'me', name: 'Вы', isMe: true, isAI: false } };
+      const base = { id: tempId, clientId: tempId, chatId, createdAt: new Date().toISOString(), pending: true as const, author: { id: 'me', name: 'Вы', isMe: true, isAI: false } };
       const optimistic: PendingMessage = imageUri
         ? { ...base, type: 'image', uri: imageUri, text: text || undefined }
         : { ...base, type: 'text', text };
       qc.setQueryData<PendingMessage[]>(key, (old = []) => [...old, optimistic]);
     },
     onSuccess: ({ sent, replies }, { tempId }) => {
-      qc.setQueryData<PendingMessage[]>(key, (old = []) => [...old.map((m) => (m.id === tempId ? sent : m)), ...replies]);
+      // `sent.id` is the server's real id — swap it in, but keep `clientId:
+      // tempId` so the row's React key (and this component's own "seen"
+      // bookkeeping) doesn't change under it, which would otherwise unmount
+      // and remount the bubble mid-send.
+      qc.setQueryData<PendingMessage[]>(key, (old = []) => [...old.map((m) => (m.id === tempId ? { ...sent, clientId: tempId } : m)), ...replies]);
       qc.invalidateQueries({ queryKey: keys.chats(scope) });
     },
     onError: (_e, { tempId }) => {
       qc.setQueryData<PendingMessage[]>(key, (old = []) =>
         old.map((m) => (m.id === tempId ? { ...m, pending: undefined, failed: true } : m)),
       );
+    },
+  });
+}
+
+export function useClearMessages(chatId: string) {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  const key = keys.messages(scope, chatId);
+  return useMutation({
+    mutationFn: () => api.clearMessages(chatId),
+    onSuccess: () => {
+      qc.setQueryData<PendingMessage[]>(key, []);
+      qc.invalidateQueries({ queryKey: keys.chats(scope) });
     },
   });
 }

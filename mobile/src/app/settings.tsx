@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
-import { Link, router } from 'expo-router';
+import { Link, router, Stack } from 'expo-router';
 import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,22 +20,40 @@ export default function SettingsScreen() {
   const s = useSettings();
 
   const connected = s.mode === 'server' && !!s.token;
+  const sheet = Platform.OS === 'ios';
 
   return (
     <View style={{ flex: 1, backgroundColor: c.groupedBackground }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: Platform.OS === 'ios' ? 14 : insets.top + 8, paddingBottom: 6 }}>
-        <View style={{ flex: 1 }} />
-        <Text variant="headline" accessibilityRole="header">
-          Настройки
-        </Text>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
-            <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
-            </Glass>
-          </Tap>
+      {sheet ? (
+        <Stack.Screen
+          options={{
+            headerTitle: 'Настройки',
+            headerLeft: () => null,
+            headerRight: () => (
+              <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+                <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="close" size={14} color={c.text} strokeWidth={2.4} />
+                </Glass>
+              </Tap>
+            ),
+          }}
+        />
+      ) : null}
+      {!sheet ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: 6 }}>
+          <View style={{ flex: 1 }} />
+          <Text variant="headline" accessibilityRole="header">
+            Настройки
+          </Text>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+              <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
+              </Glass>
+            </Tap>
+          </View>
         </View>
-      </View>
+      ) : null}
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
         <SectionLabel>ОФОРМЛЕНИЕ</SectionLabel>

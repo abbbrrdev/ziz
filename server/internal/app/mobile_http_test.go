@@ -55,6 +55,7 @@ func mobileMux(a *app) *http.ServeMux {
 	mux.HandleFunc("GET /v1/mobile/chats/{id}", a.mobileAuthed(a.handleMobileChat))
 	mux.HandleFunc("GET /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileMessages))
 	mux.HandleFunc("POST /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileSendMessage))
+	mux.HandleFunc("DELETE /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileClearMessages))
 	mux.HandleFunc("POST /v1/mobile/chats/{id}/read", a.mobileAuthed(a.handleMobileRead))
 	mux.HandleFunc("GET /v1/mobile/skills", a.mobileAuthed(a.handleMobileSkillsList))
 	mux.HandleFunc("PATCH /v1/mobile/skills/{id}", a.mobileAuthed(a.handleMobileSkillPatch))

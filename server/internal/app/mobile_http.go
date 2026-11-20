@@ -76,6 +76,7 @@ func (a *app) registerMobileRoutes(r router) {
 	a.web.Handle("GET /v1/mobile/chats/{id}", a.mobileAuthed(a.handleMobileChat))
 	a.web.Handle("GET /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileMessages))
 	a.web.Handle("POST /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileSendMessage))
+	a.web.Handle("DELETE /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileClearMessages))
 	a.web.Handle("POST /v1/mobile/chats/{id}/read", a.mobileAuthed(a.handleMobileRead))
 
 	a.web.Handle("GET /v1/mobile/heroes", a.mobileAuthed(a.handleMobileHeroesList))

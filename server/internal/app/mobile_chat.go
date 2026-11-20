@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -56,8 +57,20 @@ func (a *app) handleMobileChat(w http.ResponseWriter, r *http.Request, handle st
 	writeMobileJSON(w, http.StatusOK, a.mobileZizChat(handle))
 }
 
-// journalMessages turns a page of entries into mobile Message values; the id
-// only needs to be stable within one response, never resolved back later.
+// stableJournalID gives a legacy entry (written before JournalEntry.ID
+// existed) a deterministic id derived from its own content, so a poll never
+// mints a fresh random one and makes the app treat every bubble as brand new
+// (replaying its entrance animation on each refetch).
+func stableJournalID(e mobileapi.JournalEntry) string {
+	sum := sha256.Sum256([]byte(e.Role + "|" + e.Channel + "|" + e.Text + "|" + e.At.Format(time.RFC3339Nano)))
+	return "m" + hex.EncodeToString(sum[:8])
+}
+
+// journalMessages turns a page of entries into mobile Message values. The id
+// must stay the same across repeated calls for the same entry — see
+// JournalEntry.ID — and Rich, when present, is what makes a photo or an
+// invitation link survive a reload instead of degrading to its plain-text
+// line forever.
 func journalMessages(entries []mobileapi.JournalEntry) []mobileapi.Message {
 	out := make([]mobileapi.Message, len(entries))
 	for i, e := range entries {
@@ -65,9 +78,33 @@ func journalMessages(entries []mobileapi.JournalEntry) []mobileapi.Message {
 		if e.Role == "user" {
 			author = meAuthor()
 		}
-		out[i] = mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: author, CreatedAt: iso(e.At), Type: "text", Text: e.Text}
+		id := e.ID
+		if id == "" {
+			id = stableJournalID(e)
+		}
+		m := mobileapi.Message{ID: id, ChatID: "ziz", Author: author, CreatedAt: iso(e.At), Type: "text", Text: e.Text}
+		if e.Rich != nil {
+			m.Type = e.Rich.Type
+			m.Text = e.Rich.Text
+			m.Options = e.Rich.Options
+			m.Title = e.Rich.Title
+			m.Host = e.Rich.Host
+			m.URL = e.Rich.URL
+			m.Cover = e.Rich.Cover
+			m.URI = e.Rich.URI
+		}
+		out[i] = m
 	}
 	return out
+}
+
+// richFromMessage captures what Text alone can't: nil for plain text (Text
+// already covers it completely), the non-text fields otherwise.
+func richFromMessage(m mobileapi.Message) *mobileapi.RichPayload {
+	if m.Type == "" || m.Type == "text" {
+		return nil
+	}
+	return &mobileapi.RichPayload{Type: m.Type, Text: m.Text, Options: m.Options, Title: m.Title, Host: m.Host, URL: m.URL, Cover: m.Cover, URI: m.URI}
 }
 
 func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handle string) {
@@ -101,6 +138,22 @@ func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handl
 func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, _ string) {
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleMobileClearMessages erases handle's journal — only the mobile app's
+// chat history with Ziz, not memory, sites, tokens or anything else "мои
+// данные" (task 41) would touch. The agent's own ordinary history
+// (store.User.History, used outside the app) is untouched too.
+func (a *app) handleMobileClearMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	if r.PathValue("id") != "ziz" {
+		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		return
+	}
+	if _, err := a.mobile.journal.DeleteOwner(handle); err != nil {
+		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -163,7 +216,7 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 		}
 		journalUserText = strings.TrimSpace("[Фото] " + text)
 	}
-	_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "user", Channel: "app", Text: journalUserText, At: now})
+	_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{ID: sent.ID, Role: "user", Channel: "app", Text: journalUserText, At: now, Rich: richFromMessage(sent)})
 
 	capture := mobileapi.NewCapture(handle)
 	ctx := mobileapi.WithCapture(r.Context(), capture)
@@ -183,8 +236,17 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 	}
 
 	replyMsgs := capture.Messages("ziz", zizAuthor(), newMessageID, time.Now())
-	for _, line := range capture.PlainText() {
-		_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "app", Text: line, At: time.Now()})
+	// capture.Messages and capture.PlainText walk the same captured items in
+	// the same order, one output per item — zip them so a photo or an
+	// invitation link's Rich form rides along with its plain-text fallback.
+	replyAt := time.Now()
+	for i, line := range capture.PlainText() {
+		entry := mobileapi.JournalEntry{Role: "assistant", Channel: "app", Text: line, At: replyAt}
+		if i < len(replyMsgs) {
+			entry.ID = replyMsgs[i].ID
+			entry.Rich = richFromMessage(replyMsgs[i])
+		}
+		_ = a.mobile.journal.Append(handle, entry)
 	}
 	writeMobileJSON(w, http.StatusOK, map[string]any{"sent": sent, "replies": replyMsgs})
 }

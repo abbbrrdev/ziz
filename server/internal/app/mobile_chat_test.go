@@ -298,6 +298,46 @@ func TestMobileJournalShowsMessengerHistory(t *testing.T) {
 	}
 }
 
+func TestMobileClearMessagesErasesJournalOnly(t *testing.T) {
+	a, _ := newMobileChatTestApp(t, &scriptedMobileLLM{})
+	mux := mobileMux(a)
+	token := mobileToken(t, a, "wa:1")
+
+	if err := a.mobile.journal.Append("wa:1",
+		mobileapi.JournalEntry{Role: "user", Channel: "app", Text: "привет", At: time.Now()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	a.store.AppendHistory("wa:1", store.Turn{Role: "user", Text: "отдельная история", At: time.Now()})
+
+	rec := doMobile(t, mux, "DELETE", "/v1/mobile/chats/ziz/messages", token, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body)
+	}
+
+	entries, err := a.mobile.journal.List("wa:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("journal not cleared: %+v", entries)
+	}
+
+	// Clearing the app's journal must not touch the ordinary agent history
+	// (used by Telegram/WhatsApp) or anything else — it only erases what
+	// GET /v1/mobile/chats/ziz/messages reads from.
+	if u := a.store.User("wa:1", 0); len(u.History) != 1 {
+		t.Fatalf("unrelated history should survive: %+v", u.History)
+	}
+
+	// 404 for any chat id other than "ziz" (mirrors every other mobile chat
+	// handler — there is only one chat today).
+	rec = doMobile(t, mux, "DELETE", "/v1/mobile/chats/group-dr/messages", token, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
 func TestMobileDeleteAllDataRemovesTokensAndJournal(t *testing.T) {
 	a, _ := newMobileChatTestApp(t, &scriptedMobileLLM{})
 	token := mobileToken(t, a, "wa:1")

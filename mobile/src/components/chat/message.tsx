@@ -1,7 +1,7 @@
 import * as WebBrowser from 'expo-web-browser';
 import { Image } from 'expo-image';
 import { View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import Svg, { Path, Rect } from 'react-native-svg';
 
 import type { PendingMessage } from '@/api/queries';
@@ -22,13 +22,26 @@ type Props = {
   animate: boolean;
 };
 
+// A plain fade + settle, no spring — a new bubble should ease in once,
+// never bounce vertically.
+const BUBBLE_IN_MS = 200;
+const bubbleEasing = Easing.out(Easing.quad);
+const bubbleEnter: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: 10 }] },
+    animations: {
+      opacity: withTiming(1, { duration: BUBBLE_IN_MS, easing: bubbleEasing }),
+      transform: [{ translateY: withTiming(0, { duration: BUBBLE_IN_MS, easing: bubbleEasing }) }],
+    },
+  };
+};
+
 export function MessageRow({ row, onChoice, onRetry, animate }: Props) {
   const { message: m, showName, tail, gapBefore } = row;
   const mine = m.author.isMe;
   return (
-    <Animated.View
-      entering={animate ? FadeInDown.springify().damping(18).stiffness(220) : undefined}
-      style={{ marginTop: gapBefore ? 8 : 0 }}>
+    <Animated.View entering={animate ? bubbleEnter : undefined} style={{ marginTop: gapBefore ? 8 : 0 }}>
       {showName ? <SenderName name={m.author.name} ai={m.author.isAI} /> : null}
       <Body m={m} mine={mine} tail={tail} onChoice={onChoice} onRetry={onRetry} />
     </Animated.View>
@@ -53,9 +66,11 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
     case 'image':
       return (
         <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%', marginBottom: 4 }}>
-          <Bubble mine={mine} tail={tail} tint={m.author.color} faded={m.pending}>
+          <Bubble mine={mine} tail={tail} tint={m.author.color}>
             {m.type === 'image' ? (
-              <Image source={{ uri: m.uri }} style={{ width: 220, height: 220, borderRadius: 14, marginHorizontal: -9, marginTop: -4, marginBottom: m.text ? 6 : -4 }} contentFit="cover" />
+              <Tap onPress={() => WebBrowser.openBrowserAsync(m.uri)} accessibilityLabel="Открыть изображение" accessibilityHint="Откроется во весь экран — оттуда можно сохранить">
+                <Image source={{ uri: m.uri }} style={{ width: 220, height: 220, borderRadius: 14, marginHorizontal: -9, marginTop: -4, marginBottom: m.text ? 6 : -4 }} contentFit="cover" />
+              </Tap>
             ) : null}
             {m.type === 'text' || m.text ? <RichText text={m.type === 'text' ? m.text : (m.text ?? '')} mine={mine} /> : null}
           </Bubble>
@@ -145,19 +160,17 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
           accessibilityRole="link"
           accessibilityLabel={`${m.title}, ${m.host}`}
           style={{ alignSelf: 'flex-start', width: 250, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: c.separator, marginTop: 4, marginBottom: 4 }}>
-          <View style={{ height: 128, backgroundColor: m.cover.bg, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-            <Text variant="caption" color={m.cover.fg} style={{ letterSpacing: 1 }}>
+          <View style={{ height: 86, backgroundColor: m.cover.bg, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <Icon name={m.cover.kicker.includes('ФАЙЛ') ? 'doc' : 'link'} size={26} color={m.cover.fg} strokeWidth={1.8} />
+            <Text variant="caption" color={m.cover.fg} weight="medium" style={{ letterSpacing: 1 }}>
               {m.cover.kicker}
-            </Text>
-            <Text color={m.cover.fg} style={{ fontSize: 22, lineHeight: 28, fontStyle: 'italic', fontFamily: 'Georgia' }}>
-              {m.cover.headline}
             </Text>
           </View>
           <View style={{ paddingHorizontal: 12, paddingVertical: 9, backgroundColor: c.fill }}>
-            <Text variant="subhead" weight="semibold">
+            <Text variant="subhead" weight="semibold" numberOfLines={1}>
               {m.title}
             </Text>
-            <Text variant="footnote" tone="secondary">
+            <Text variant="footnote" tone="secondary" numberOfLines={1}>
               {m.host}
             </Text>
           </View>
@@ -166,7 +179,7 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
   }
 }
 
-function Bubble({ mine, tail, tint, faded, children }: { mine: boolean; tail: boolean; tint?: string; faded?: boolean; children: React.ReactNode }) {
+function Bubble({ mine, tail, tint, children }: { mine: boolean; tail: boolean; tint?: string; children: React.ReactNode }) {
   const c = useColors();
   const r = radius.bubble;
   const t = tail ? radius.bubbleTail : r;
@@ -180,7 +193,6 @@ function Bubble({ mine, tail, tint, faded, children }: { mine: boolean; tail: bo
         borderTopRightRadius: r,
         borderBottomLeftRadius: mine ? r : t,
         borderBottomRightRadius: mine ? t : r,
-        opacity: faded ? 0.6 : 1,
       }}>
       {children}
     </View>
