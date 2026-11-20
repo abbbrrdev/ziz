@@ -25,7 +25,6 @@ const maxLines = 500
 var legacyOversized = map[string]bool{
 	"internal/browser/session.go": true,
 	"internal/agent/agent.go":     true,
-	"internal/desktop/desktop.go": true,
 }
 
 // skipDirs are non-Go-source trees under the module root.
