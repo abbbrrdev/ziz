@@ -119,8 +119,13 @@ export default function ChatsScreen() {
     </View>
   );
 
-  if (isLoading) return <View style={{ flex: 1, backgroundColor: c.background }}>{header}<Loading /></View>;
-  if (error) return <View style={{ flex: 1, backgroundColor: c.background }}>{header}<ErrorState message={error.message} onRetry={refetch} /></View>;
+  // These two early returns skip the FlatList below, so unlike its
+  // contentInsetAdjustmentBehavior="automatic" (which header's own
+  // topInsetFor(insets.top) relies on and deliberately leaves at 0 on iOS),
+  // nothing here pushes content below the notch/status bar — add the real
+  // inset by hand instead.
+  if (isLoading) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top }}>{header}<Loading /></View>;
+  if (error) return <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top }}>{header}<ErrorState message={error.message} onRetry={refetch} /></View>;
 
   return (
     <FlatList
