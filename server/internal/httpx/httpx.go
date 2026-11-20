@@ -12,6 +12,7 @@
 package httpx
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -74,4 +75,14 @@ func Handle(e *gin.Engine, pattern string, h http.HandlerFunc) {
 		}
 		h(c.Writer, c.Request)
 	})
+}
+
+// WriteJSON writes v as the JSON response body with status, the one
+// response-writing helper shared by every HTTP server in this process
+// (previously duplicated verbatim across internal/httpapi, internal/desktop
+// and internal/app's mobile API).
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }

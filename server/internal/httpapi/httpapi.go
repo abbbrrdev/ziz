@@ -26,7 +26,7 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 	engine := httpx.NewEngine()
 
 	httpx.Handle(engine, "GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uptime": time.Since(started).Round(time.Second).String()})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "uptime": time.Since(started).Round(time.Second).String()})
 	})
 
 	if token == "" {
@@ -39,29 +39,29 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 	httpx.Handle(engine, "POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ From, Text string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.From == "" || in.Text == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"from","text"}`})
+			httpx.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"from","text"}`})
 			return
 		}
 		replies, err := agent.Handle(r.Context(), in.From, in.Text)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			httpx.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"replies": replies})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"replies": replies})
 	})
 
 	// POST /v1/send {"to":"+7771...","text":"..."} → sends an iMessage as Ziz.
 	httpx.Handle(engine, "POST /v1/send", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ To, Text string }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.To == "" || in.Text == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"to","text"}`})
+			httpx.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"to","text"}`})
 			return
 		}
 		if err := sender.Send(r.Context(), in.To, in.Text); err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			httpx.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"sent": true})
 	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,12 +71,12 @@ func New(agent Handler, sender Sender, started time.Time, token string) http.Han
 		}
 		if !bearerToken(r, token) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Bearer token required"})
+			httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Bearer token required"})
 			return
 		}
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mediaType != "application/json" {
-			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+			httpx.WriteJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
 			return
 		}
 		engine.ServeHTTP(w, r)
@@ -91,10 +91,4 @@ func bearerToken(r *http.Request, token string) bool {
 	}
 	provided = strings.TrimPrefix(provided, prefix)
 	return len(provided) == len(token) && subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

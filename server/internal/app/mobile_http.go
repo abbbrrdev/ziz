@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/httpx"
 	"github.com/rauan/ziz/internal/mobileapi"
 )
 
@@ -140,9 +141,7 @@ func bearerToken(r *http.Request) (string, bool) {
 }
 
 func writeMobileJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.WriteJSON(w, status, v)
 }
 
 func writeMobileError(w http.ResponseWriter, status int, msg string) {
