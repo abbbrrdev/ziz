@@ -572,3 +572,33 @@ func TestHandleSkipsThumbsUpFallbackAfterShowOptions(t *testing.T) {
 		t.Fatalf("history last turn = %q, want it to carry the shown options' URLs forward", last)
 	}
 }
+
+// TestHandleAddsLanguageReminderMatchingLastMessage is the regression test
+// for replying in Russian after an all-English exchange: persona.go's own
+// "answer in the last message's language" line is one sentence inside a
+// long, mostly-Russian prompt, easy to lose track of — a dedicated system
+// block written in the detected language itself is a stronger, separately
+// verifiable signal.
+func TestHandleAddsLanguageReminderMatchingLastMessage(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Sure thing!"}}},
+	}}
+	a, _ := newTestAgent(t, llm)
+
+	if _, err := a.Handle(context.Background(), "u1", "Hello! Find me some movie tickets."); err != nil {
+		t.Fatal(err)
+	}
+	system := llm.reqs[0].System
+	found := false
+	for _, b := range system {
+		if strings.Contains(b.Text, "Reply in English") {
+			found = true
+		}
+		if strings.Contains(b.Text, "Отвечай на русском") {
+			t.Fatalf("system prompt had the Russian reminder for an English message: %+v", system)
+		}
+	}
+	if !found {
+		t.Fatalf("system prompt missing the English reminder: %+v", system)
+	}
+}

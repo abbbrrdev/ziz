@@ -13,9 +13,29 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/memory"
+	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/usage"
 )
+
+// langReminder is a short, high-salience nudge in the SAME language as the
+// person's own message, added as its own system block right before the
+// model answers. persona.go already says to match the last message's
+// language, but that one line competes with a large, mostly-Russian prompt
+// for attention — a block that's itself written in the target language is a
+// much stronger, more consistent signal than hoping the model notices a
+// buried instruction. sites.DetectLang only distinguishes the three
+// languages Ziz actually answers in (see persona.go).
+func langReminder(text string) claude.Block {
+	switch sites.DetectLang(text) {
+	case "en":
+		return claude.Block{Type: "text", Text: "Reply in English: that is the language of the person's last message, regardless of what language the rest of these instructions are written in."}
+	case "kk":
+		return claude.Block{Type: "text", Text: "Жауапты қазақ тілінде жаз: соңғы хабарлама осы тілде, қалған нұсқаулардың тілі маңызды емес."}
+	default:
+		return claude.Block{Type: "text", Text: "Отвечай на русском: это язык последнего сообщения человека, независимо от языка остальных инструкций."}
+	}
+}
 
 func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]string, error) {
 	if message.GroupID == "" || message.Author.ID == "" {
@@ -34,7 +54,10 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 	def, _ := kino.CityByID(a.defaultCity)
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(message.Author.Name+": "+message.Text))
-	system := []claude.Block{{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}}}
+	system := []claude.Block{
+		{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}},
+		langReminder(message.Text),
+	}
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {
 		return nil, err
@@ -132,6 +155,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.peopleLine(handle) + a.computerLine(handle) + a.tasksLine(handle),
 		CacheControl: &claude.CacheControl{Type: "ephemeral"},
 	}}
+	system = append(system, langReminder(text))
 	if context := a.memoryContext(ctx, handle, text); context != "" {
 		system = append(system, claude.Block{Type: "text", Text: context})
 	}
