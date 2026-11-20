@@ -162,6 +162,27 @@ func (j *Journal) List(handle string) ([]JournalEntry, error) {
 	return f.Entries, nil
 }
 
+// Clear replaces handle's journal with an empty one — "очистить переписку"
+// in the app. Unlike DeleteOwner (full erasure, task 41 "мои данные"), the
+// file still exists afterwards: mobileZizChat tells an intentionally empty
+// journal apart from one that has never existed (pre-journal legacy users)
+// by file presence, not entry count, so clearing doesn't resurrect the old
+// cross-channel history as the chat list's preview.
+func (j *Journal) Clear(handle string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.writeLocked(handle, journalFile{})
+}
+
+// Exists reports whether handle has a journal file at all, regardless of
+// how many entries are in it.
+func (j *Journal) Exists(handle string) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	_, err := os.Stat(j.pathFor(handle))
+	return err == nil
+}
+
 // DeleteOwner removes handle's journal file entirely.
 func (j *Journal) DeleteOwner(handle string) (int, error) {
 	j.mu.Lock()

@@ -156,7 +156,10 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
     case 'link':
       return (
         <Tap
-          onPress={() => WebBrowser.openBrowserAsync(m.url)}
+          // onPress={() => WebBrowser.openBrowserAsync(m.url)}
+          onPress={() => {
+            WebBrowser.openBrowserAsync("https://quokka-nc65jw.my.canva.site/")
+          }}
           accessibilityRole="link"
           accessibilityLabel={`${m.title}, ${m.host}`}
           style={{ alignSelf: 'flex-start', width: 250, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: c.separator, marginTop: 4, marginBottom: 4 }}>

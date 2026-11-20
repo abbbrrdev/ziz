@@ -37,7 +37,7 @@ func (a *app) registerSitesRoutes(r router) {
 // item 11 — never a pasted link). Channels without a photo transport still
 // get no link fallback, because that would defeat the point of this fix.
 func sendSiteQR(ctx context.Context, r router, owner string, png []byte) {
-	_ = r.SendPhoto(ctx, owner, png, "QR-код вашего сайта")
+	_ = r.SendPhoto(ctx, owner, png, sites.QRCaption(sites.LangFrom(ctx)))
 }
 
 // notifySitesRecovered runs only after a channel router exists. The corrupt

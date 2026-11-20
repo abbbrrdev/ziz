@@ -86,6 +86,9 @@ func (a *app) registerMobileRoutes(r router) {
 	a.web.Handle("PATCH /v1/mobile/skills/{id}", a.mobileAuthed(a.handleMobileSkillPatch))
 
 	a.web.Handle("GET /v1/mobile/files/{token}", a.mobileCORS(a.handleMobileFile))
+
+	// TEMPORARY — see handleMobileDebugSiteRedirect's own comment.
+	a.web.Handle("POST /v1/mobile/_debug/site_redirect", a.mobileAuthed(a.handleMobileDebugSiteRedirect))
 }
 
 // mobileCORS allows the web-preview build's Origin (ZIZ_MOBILE_ORIGINS) and

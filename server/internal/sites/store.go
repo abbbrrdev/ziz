@@ -40,6 +40,9 @@ type Site struct {
 	// RSVPCapNotified makes the "500 replies" owner notice durable: retries
 	// and restarts must not turn a full invitation into a notification storm.
 	RSVPCapNotified bool `json:"rsvp_cap_notified,omitempty"`
+	// RedirectURL, when set, sends GET /i/{slug} elsewhere instead of
+	// rendering Content — see redirect.go.
+	RedirectURL string `json:"redirect_url,omitempty"`
 }
 
 // RSVP is private attendee data. It is never included in a public render.

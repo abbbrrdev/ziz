@@ -38,6 +38,7 @@ type Service struct {
 	filler    *Filler
 	publicURL string
 	perUser   int
+	unlimited map[string]bool
 	qrEnabled bool
 	qrNotify  QRNotify
 	progress  ProgressNotify
@@ -88,6 +89,10 @@ func (s *Service) SetPerUserLimit(limit int) {
 	}
 }
 
+// SetUnlimitedOwners exempts these handles from the active-site cap
+// entirely (ZIZ_SITES_UNLIMITED_HANDLES) — everyone else keeps perUser.
+func (s *Service) SetUnlimitedOwners(handles map[string]bool) { s.unlimited = handles }
+
 // Result.URL and QRURL are already the full, absolute links the server
 // generates — the same pattern as the Google OAuth start link. A model must
 // never be asked to build or retype a URL itself.
@@ -102,18 +107,19 @@ type Result struct {
 
 func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result, error) {
 	ctx = usage.With(ctx, owner, usage.FeatureSites)
-	if s.store.ActiveCount(owner) >= s.perUser {
+	ctx = withLang(ctx, DetectLang(text))
+	if !s.unlimited[owner] && s.store.ActiveCount(owner) >= s.perUser {
 		return Result{}, fmt.Errorf("достигнут лимит: не больше %d активных сайтов; скрой старый через site_hide", s.perUser)
 	}
 	k := templates.Kind(strings.TrimSpace(kind))
 	if !validKind(k) {
 		k = kindNamed("event")
 	}
-	s.notifyProgress(ctx, owner, "Собираю сайт…")
+	s.notifyProgress(ctx, owner, progressCollecting(LangFrom(ctx)))
 	c, missing, rejected, err := s.fill(ctx, k, text, templates.SiteContent{}, false)
 	if err != nil {
 		if errors.Is(err, ErrFillTimeout) {
-			s.notifyProgress(ctx, owner, "Не успел собрать сайт за 45 секунд. Попробуй ещё раз — начну заново.")
+			s.notifyProgress(ctx, owner, progressTimeout(LangFrom(ctx)))
 		}
 		return Result{}, err
 	}
@@ -183,6 +189,9 @@ func (s *Service) Hide(owner, slug string) (Result, error) {
 	return s.result(v, nil, nil, 0), nil
 }
 
+func (s *Service) SetRedirect(owner, slug, url string) (Site, error) {
+	return s.store.SetRedirect(owner, slug, url)
+}
 func (s *Service) RSVPs(owner, slug string) ([]RSVP, error) { return s.store.RSVPs(owner, slug) }
 func (s *Service) Public(slug string) (Site, bool)          { return s.store.GetPublished(slug) }
 func (s *Service) Submit(slug string, r RSVP) (Site, RSVP, error) {

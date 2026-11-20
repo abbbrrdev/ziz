@@ -336,6 +336,18 @@ func TestMobileClearMessagesErasesJournalOnly(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", rec.Code)
 	}
+
+	// The chat-list preview must show the default placeholder, not fall back
+	// to the (unrelated, un-cleared) legacy history — that fallback is only
+	// for a handle that has never had a journal at all.
+	rec = doMobile(t, mux, "GET", "/v1/mobile/chats/ziz", token, nil)
+	var chat mobileapi.Chat
+	if err := json.Unmarshal(rec.Body.Bytes(), &chat); err != nil {
+		t.Fatal(err)
+	}
+	if chat.LastMessage != "Напишите Ziz" {
+		t.Fatalf("cleared chat's preview = %q, want the default placeholder", chat.LastMessage)
+	}
 }
 
 func TestMobileDeleteAllDataRemovesTokensAndJournal(t *testing.T) {

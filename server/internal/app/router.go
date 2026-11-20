@@ -14,6 +14,7 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/mobileapi"
+	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -65,13 +66,13 @@ func (r router) captureFile(data []byte, mime, filename string) (string, error) 
 // real messenger — a line that is only an OG-preview link (an invitation,
 // a document download, …) becomes its own mobile "link" card; everything
 // else stays a plain-text bubble, in order.
-func (r router) captureSend(cap *mobileapi.Capture, text string) {
+func (r router) captureSend(lang string, cap *mobileapi.Capture, text string) {
 	text = r.expandSitePaths(text)
 	pattern := r.previewLinkPattern()
 	for _, part := range splitPreviewMessages(text, pattern) {
 		trimmed := strings.TrimSpace(part)
 		if pattern != nil && pattern.MatchString(trimmed) {
-			title, kicker := previewLinkMeta(trimmed)
+			title, kicker := previewLinkMeta(trimmed, lang)
 			cap.AddLink(trimmed, title, kicker)
 			continue
 		}
@@ -82,10 +83,12 @@ func (r router) captureSend(cap *mobileapi.Capture, text string) {
 // previewLinkMeta picks a plausible title/kicker for an OG-preview link from
 // its path alone — the real title (an invitation's event name, a document's
 // filename) lives in whatever store issued the link, not in the URL itself.
-func previewLinkMeta(url string) (title, kicker string) {
+// Only the invitation case is translated by lang — the model never writes
+// these cards itself, so an invite shared in English stayed Russian here.
+func previewLinkMeta(url, lang string) (title, kicker string) {
 	switch {
 	case strings.Contains(url, "/i/"):
-		return "Открыть приглашение", "ПРИГЛАШЕНИЕ"
+		return sites.InviteLinkMeta(lang)
 	case strings.Contains(url, "/d/"):
 		return "Скачать документ", "ДОКУМЕНТ"
 	case strings.Contains(url, "/h/"):
@@ -217,7 +220,7 @@ func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
 func (r router) Send(ctx context.Context, to, text string) error {
 	text = r.expandSitePaths(text)
 	if cap, ok := mobileapi.CaptureFrom(ctx); ok && to == cap.Owner {
-		r.captureSend(cap, text)
+		r.captureSend(sites.LangFrom(ctx), cap, text)
 		return nil
 	}
 	if r.groups != nil && isGroupHandle(to) {

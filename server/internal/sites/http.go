@@ -55,6 +55,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
+	if site.RedirectURL != "" {
+		http.Redirect(w, r, site.RedirectURL, http.StatusFound)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		h.render(w, siteContentForRender(site))

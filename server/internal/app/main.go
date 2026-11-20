@@ -387,6 +387,7 @@ func setup() (*app, error) {
 		}
 		siteService := sites.NewService(siteStore, sites.NewFiller(cloudLLM(cfg, usageStore), localModel), cfg.PublicURL)
 		siteService.SetPerUserLimit(cfg.SitesPerUser)
+		siteService.SetUnlimitedOwners(cfg.SitesUnlimitedHandles)
 		a.sites = siteService
 		a.sitesRecovered = siteStore.RecoveredCorrupt()
 		ag.SetSitesActions(siteService)

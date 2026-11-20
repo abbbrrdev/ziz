@@ -469,6 +469,49 @@ func TestCreateEnforcesPerUserLimit(t *testing.T) {
 	}
 }
 
+func TestSetUnlimitedOwnersExemptsFromPerUserLimit(t *testing.T) {
+	svc := testService(t, nil)
+	svc.SetPerUserLimit(2)
+	svc.SetUnlimitedOwners(map[string]bool{"tg:1": true})
+	for i := 0; i < 5; i++ {
+		if _, err := svc.Create(context.Background(), "tg:1", "event", "текст"); err != nil {
+			t.Fatalf("create %d for an unlimited owner: %v", i, err)
+		}
+	}
+	// Still enforced for everyone not on the list.
+	for i := 0; i < 2; i++ {
+		if _, err := svc.Create(context.Background(), "tg:2", "event", "текст"); err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+	}
+	if _, err := svc.Create(context.Background(), "tg:2", "event", "текст"); err == nil {
+		t.Fatal("tg:2 is not unlimited, must still be capped")
+	}
+}
+
+func TestSetRedirectSendsPublicPageElsewhere(t *testing.T) {
+	svc := testService(t, nil)
+	site, err := svc.store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetRedirect("tg:1", site.Slug, "https://example.com/mockup"); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(svc, nil)
+	req := httptest.NewRequest("GET", "/i/"+site.Slug, nil)
+	req.SetPathValue("slug", site.Slug)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://example.com/mockup" {
+		t.Fatalf("status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	// Wrong owner cannot repoint someone else's site.
+	if _, err := svc.SetRedirect("tg:2", site.Slug, "https://evil.example"); !errors.Is(err, ErrOwner) {
+		t.Fatalf("err = %v, want ErrOwner", err)
+	}
+}
+
 // Review item 7: every /i/* response (page, QR, thank-you, photo) must set
 // nosniff, no-referrer and a CSP with frame-ancestors 'none'.
 func TestPublicEndpointsSetSecurityHeaders(t *testing.T) {

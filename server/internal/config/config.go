@@ -225,8 +225,9 @@ type Config struct {
 	Gov bool // ZIZ_GOV=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
-	Sites        bool // ZIZ_SITES=on
-	SitesPerUser int  // ZIZ_SITES_PER_USER, active sites per owner
+	Sites                 bool            // ZIZ_SITES=on
+	SitesPerUser          int             // ZIZ_SITES_PER_USER, active sites per owner
+	SitesUnlimitedHandles map[string]bool // ZIZ_SITES_UNLIMITED_HANDLES, comma-separated: no active-site cap for these owners
 	// RecipeGallery enables the public, operator-moderated recipe catalog.
 	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
 	// CodeAgents enables code_agents/code_task and friends (задача 28):
@@ -548,6 +549,12 @@ func Load(envFile string) (*Config, error) {
 	}
 	if c.SitesPerUser, err = strconv.Atoi(get("ZIZ_SITES_PER_USER", "3")); err != nil || c.SitesPerUser < 1 {
 		return nil, errors.New("ZIZ_SITES_PER_USER must be a positive integer")
+	}
+	c.SitesUnlimitedHandles = map[string]bool{}
+	for h := range strings.SplitSeq(os.Getenv("ZIZ_SITES_UNLIMITED_HANDLES"), ",") {
+		if h = NormalizeHandle(h); h != "" {
+			c.SitesUnlimitedHandles[h] = true
+		}
 	}
 	switch strings.ToLower(get("ZIZ_WATCHERS", "off")) {
 	case "", "off", "false", "0":

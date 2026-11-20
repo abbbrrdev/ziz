@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/mobileapi"
+	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -26,13 +27,19 @@ func newMessageID() string {
 }
 
 // mobileZizChat summarizes handle's one chat from its journal, falling back
-// to the ordinary (unencrypted, 40-turn) agent history for a person who
-// talked to Ziz before the journal existed.
+// to the ordinary (unencrypted, 40-turn) agent history only for a person who
+// has never had a journal at all (talked to Ziz before it existed) — an
+// intentionally cleared (but present) journal must NOT fall back, or
+// "Очистить" would resurrect old cross-channel history as the preview.
 func (a *app) mobileZizChat(handle string) mobileapi.Chat {
 	chat := mobileapi.Chat{ID: "ziz", Kind: "ziz", Title: "Ziz", Avatar: mobileapi.Avatar{Kind: "ziz"}, IsAI: true, LastMessage: "Напишите Ziz", UpdatedAt: iso(time.Now())}
-	if entries, err := a.mobile.journal.List(handle); err == nil && len(entries) > 0 {
+	entries, err := a.mobile.journal.List(handle)
+	if err == nil && len(entries) > 0 {
 		last := entries[len(entries)-1]
 		chat.LastMessage, chat.UpdatedAt = last.Text, iso(last.At)
+		return chat
+	}
+	if err == nil && a.mobile.journal.Exists(handle) {
 		return chat
 	}
 	u := a.store.User(handle, 0)
@@ -152,7 +159,7 @@ func (a *app) handleMobileClearMessages(w http.ResponseWriter, r *http.Request, 
 		writeMobileError(w, http.StatusNotFound, "Чат не найден")
 		return
 	}
-	if _, err := a.mobile.journal.DeleteOwner(handle); err != nil {
+	if err := a.mobile.journal.Clear(handle); err != nil {
 		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
 		return
 	}
@@ -230,8 +237,9 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 			writeMobileError(w, http.StatusBadGateway, "Не получилось получить ответ. Попробуйте ещё раз.")
 			return
 		}
+		lang := sites.DetectLang(text)
 		for _, line := range replies {
-			a.mobile.router.captureSend(capture, line)
+			a.mobile.router.captureSend(lang, capture, line)
 		}
 	}
 
@@ -249,4 +257,29 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 		_ = a.mobile.journal.Append(handle, entry)
 	}
 	writeMobileJSON(w, http.StatusOK, map[string]any{"sent": sent, "replies": replyMsgs})
+}
+
+// handleMobileDebugSiteRedirect is a one-off hook for a single promo-video
+// recording (2026-11-20): point an already-created site's public page at an
+// external mockup instead of its real template, without changing site_create
+// for anyone else. Remove this handler, its route and Site.RedirectURL once
+// that recording is done.
+func (a *app) handleMobileDebugSiteRedirect(w http.ResponseWriter, r *http.Request, handle string) {
+	if a.sites == nil {
+		writeMobileError(w, http.StatusNotFound, "Сайты выключены")
+		return
+	}
+	var in struct {
+		Slug string `json:"slug"`
+		URL  string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeMobileError(w, http.StatusBadRequest, "Не получилось прочитать тело запроса")
+		return
+	}
+	if _, err := a.sites.SetRedirect(handle, in.Slug, in.URL); err != nil {
+		writeMobileError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
