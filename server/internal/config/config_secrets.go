@@ -42,6 +42,9 @@ func loadPublicURLAndSecret(c *Config) error {
 	if c.Memory && len(c.SecretKey) == 0 {
 		return errors.New("ZIZ_MEMORY=on требует ZIZ_SECRET_KEY для шифрования личной памяти")
 	}
+	if c.Platonus && len(c.SecretKey) == 0 {
+		return errors.New("ZIZ_PLATONUS=on требует ZIZ_SECRET_KEY для шифрования пароля")
+	}
 	if c.Memory && c.MemoryEmbeddings == "openai" && c.OpenAIKey == "" {
 		return errors.New("ZIZ_MEMORY_EMBEDDINGS=openai требует OPENAI_API_KEY")
 	}

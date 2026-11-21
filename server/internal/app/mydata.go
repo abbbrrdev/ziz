@@ -380,6 +380,15 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 	if m.a.govDocs != nil {
 		remove("госдокументы", func() (int, error) { return m.a.govDocs.RemoveAll(owner) })
 	}
+	if m.a.platonus != nil {
+		remove("Platonus", func() (int, error) {
+			removed, err := m.a.platonus.store.Clear(owner)
+			if removed {
+				return 1, err
+			}
+			return 0, err
+		})
+	}
 	if m.a.elders != nil {
 		remove("связи с близкими", func() (int, error) { return m.a.elders.ForgetHelper(owner) })
 	}

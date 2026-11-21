@@ -97,6 +97,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `photo-edit.md` — `internal/photoedit`: убрать фон/товар на белом/улучшить/деловой фон + надпись кодом (`ZIZ_PHOTO_EDIT=on`)
 - `flights.md` — `internal/flights`: поиск цен Travelpayouts/Aviasales, `flight_search`, слежение за ценой (`ZIZ_FLIGHTS=on`)
 - `mobile-api.md` — `internal/mobileapi`: API для мобильного приложения — вход по коду, общий чат с мессенджером, перевод rich-ответов, навыки (`ZIZ_MOBILE=on`)
+- `platonus.md` — `internal/platonus`: личный кабинет вуза (оценки, расписание) — Ziz хранит пароль зашифрованным и логинится сама (`ZIZ_PLATONUS=on`)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)

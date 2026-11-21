@@ -36,6 +36,7 @@ func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
 		{ID: "photo-edit", Title: "Редактирование фото", Subtitle: "Убрать фон, товар на белом, улучшить", Icon: "grid", Color: "#8B5CF6", Section: "catalog", GloballyEnabled: a.cfg.PhotoEdit},
 		{ID: "stickers", Title: "Стикеры", Subtitle: "Набор стикеров по описанию", Icon: "grid", Color: "#FFB020", Section: "catalog", GloballyEnabled: a.cfg.Stickers},
 		{ID: "doc-templates", Title: "Документы по образцу", Subtitle: "Счёт, письмо — по вашему шаблону", Icon: "doc", Color: "#111114", Section: "catalog", GloballyEnabled: a.cfg.DocTemplates},
+		{ID: "platonus", Title: "Platonus", Subtitle: "Оценки и расписание вуза", Icon: "grid", Color: "#0E7490", Section: "catalog", GloballyEnabled: a.cfg.Platonus},
 	}
 }
 

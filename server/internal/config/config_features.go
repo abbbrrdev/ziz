@@ -77,6 +77,14 @@ func loadFeatureToggles(c *Config) error {
 	default:
 		return errors.New("ZIZ_GOV must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_PLATONUS", "off")) {
+	case "", "off", "false", "0":
+		c.Platonus = false
+	case "on", "true", "1":
+		c.Platonus = true
+	default:
+		return errors.New("ZIZ_PLATONUS must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_SITES", "off")) {
 	case "", "off", "false", "0":
 		c.Sites = false

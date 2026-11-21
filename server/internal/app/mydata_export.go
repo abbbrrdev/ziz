@@ -114,6 +114,11 @@ func (m *myDataManager) exportSimpleStores(owner string, b *mydata.Bundle) {
 	if m.a.govDocs != nil {
 		b.Sections["government_documents"] = m.a.govDocs.List(owner)
 	}
+	if m.a.platonus != nil {
+		if c, ok := m.a.platonus.store.Status(owner); ok {
+			b.Sections["platonus"] = c // Status never includes the password
+		}
+	}
 	if m.a.helpers != nil {
 		b.Sections["helpers"] = m.a.helpers.List(owner)
 	}

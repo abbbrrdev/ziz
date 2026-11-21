@@ -173,12 +173,13 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
-	watches        *watch.Store   // nil unless ZIZ_WATCHERS=on
-	watchManager   *watchManager  // nil unless ZIZ_WATCHERS=on
-	people         *people.Store  // nil unless ZIZ_BIRTHDAYS=on
-	govDocs        *gov.Store     // nil unless ZIZ_GOV=on
-	elders         *elder.Store   // nil unless ZIZ_ELDER=on
-	helpers        *helpers.Store // nil unless ZIZ_HELPERS=on
+	watches        *watch.Store     // nil unless ZIZ_WATCHERS=on
+	watchManager   *watchManager    // nil unless ZIZ_WATCHERS=on
+	people         *people.Store    // nil unless ZIZ_BIRTHDAYS=on
+	govDocs        *gov.Store       // nil unless ZIZ_GOV=on
+	platonus       *platonusManager // nil unless ZIZ_PLATONUS=on
+	elders         *elder.Store     // nil unless ZIZ_ELDER=on
+	helpers        *helpers.Store   // nil unless ZIZ_HELPERS=on
 	helperMeal     *helpers.MealClassifier
 	sites          *sites.Service    // nil unless ZIZ_SITES=on
 	sitesRecovered bool              // corrupt sites.json was isolated at startup
@@ -366,6 +367,14 @@ func setup() (*app, error) {
 		}
 		a.govDocs = govStore
 		ag.SetGov(govStore)
+	}
+	if cfg.Platonus {
+		platonusMgr, err := newPlatonusManager(cfg.DataDir, cfg.SecretKey, cfg.BrowserBin)
+		if err != nil {
+			return nil, fmt.Errorf("platonus: %w", err)
+		}
+		a.platonus = platonusMgr
+		ag.SetPlatonus(platonusMgr)
 	}
 	if cfg.Statements {
 		statementStore, err := statements.Open(cfg.DataDir)

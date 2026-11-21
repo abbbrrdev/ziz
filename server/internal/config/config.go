@@ -217,6 +217,10 @@ type Config struct {
 	// Gov enables private document-expiry reminders and official government
 	// service guides. It stores no IIN, identity-document number or login data.
 	Gov bool // ZIZ_GOV=on
+	// Platonus enables connecting a university Platonus account: Ziz stores
+	// the password encrypted and logs in itself to check grades/schedule.
+	// Deliberately opt-in — unlike Gov, this does store a real password.
+	Platonus bool // ZIZ_PLATONUS=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
 	Sites                 bool            // ZIZ_SITES=on

@@ -146,6 +146,10 @@ type Agent struct {
 
 	// Stickers (задача 37): nil stickers means ZIZ_STICKERS is off.
 	stickers StickerActions
+
+	// Platonus: nil platonus means ZIZ_PLATONUS is off.
+	platonus                PlatonusAccount
+	platonusToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -173,6 +177,20 @@ type BrowserTasks interface {
 }
 
 func (a *Agent) SetBrowser(b BrowserTasks) { a.browser = b }
+
+// PlatonusAccount is app-owned because connecting needs a real browser
+// session (internal/browser) to test the login — internal/agent never
+// touches that package directly, same reasoning as BrowserTasks above.
+type PlatonusAccount interface {
+	// Connect validates url+email+password with an immediate login attempt
+	// and stores them only on success. Returns a short status line for chat.
+	Connect(ctx context.Context, owner, url, email, password string) (string, error)
+	// Status reports the last cached check without logging in again; ok is
+	// false if owner never connected.
+	Status(owner string) (summary string, ok bool)
+	// Disconnect removes owner's saved credential; ok is false if there was none.
+	Disconnect(owner string) (ok bool, err error)
+}
 
 // MyDataActions is app-owned because export delivery and deletion touch many
 // stores and must not expose their credentials to the model.
