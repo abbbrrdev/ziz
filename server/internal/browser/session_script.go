@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 )
 
-// findLoginFieldJS focuses the first visible, empty login-like text field: an
-// email input, or a plain text input whose name/id/placeholder hints at a
-// login/username. Mirrors the matcher shape of findEmailField in
-// session_nav.go, but also accepts plain text (many portals use a bare
-// <input type=text name=login>, not type=email).
-const findLoginFieldJS = `(()=>{const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=="none"&&s.visibility!=="hidden"&&r.width>0&&r.height>0};const isLogin=e=>e.matches('input[type="email"],input[type="text"][name*="login" i],input[type="text"][id*="login" i],input[type="text"][name*="email" i],input[type="text"][id*="email" i],input[type="text"][name*="user" i],input[type="text"][id*="user" i],input[placeholder*="почт" i],input[placeholder*="email" i],input[placeholder*="логин" i]');const e=[...document.querySelectorAll('input')].find(e=>visible(e)&&!e.disabled&&!e.readOnly&&!e.value&&isLogin(e));if(!e)return false;e.focus();return true})()`
+// findLoginFieldJS focuses the login field. Universities label this field in
+// Kazakh, Russian or English, with text that's often a floating <label> next
+// to the input rather than a placeholder/name/id attribute — so instead of
+// guessing vocabulary, this looks for the visible, empty, non-password
+// text-like input nearest to the password field (same <form> and earliest in
+// DOM order when there is one), falling back to the first such field on the
+// page if there's no password field yet to anchor on.
+const findLoginFieldJS = `(()=>{const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=="none"&&s.visibility!=="hidden"&&r.width>0&&r.height>0};const textish=e=>{const t=(e.getAttribute('type')||'text').toLowerCase();return !['password','hidden','checkbox','radio','submit','button','file','image','reset'].includes(t)};const candidates=[...document.querySelectorAll('input')].filter(e=>visible(e)&&!e.disabled&&!e.readOnly&&!e.value&&textish(e));if(!candidates.length)return false;const pwd=[...document.querySelectorAll('input[type="password"]')].find(visible);let field=candidates[0];if(pwd&&pwd.form){const scoped=candidates.filter(e=>e.form===pwd.form);if(scoped.length)field=scoped[0]}field.focus();return true})()`
 
 // findPasswordFieldJS focuses the first visible password field. hasPasswordFieldJS
 // is the read-only variant used to check whether the page is still a login
@@ -19,8 +21,9 @@ const findPasswordFieldJS = `(()=>{const visible=e=>{const s=getComputedStyle(e)
 const hasPasswordFieldJS = `(()=>{const visible=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=="none"&&s.visibility!=="hidden"&&r.width>0&&r.height>0};return [...document.querySelectorAll('input[type="password"]')].some(visible)})()`
 
 // clickSubmitJS clicks the nearest submit control: a real submit input/button,
-// or a button whose text reads like "войти"/"вход"/"login"/"sign in".
-const clickSubmitJS = `(()=>{const btn=document.querySelector('input[type="submit"],button[type="submit"]')||[...document.querySelectorAll('button,input[type="button"],a[role="button"]')].find(b=>/войти|вход|логин|login|sign in/i.test(b.textContent||b.value||''));if(!btn)return false;btn.click();return true})()`
+// or a button whose text reads like "войти"/"вход"/"кіру"/"login"/"sign in"
+// (Russian, Kazakh, English — the three languages Platonus instances use).
+const clickSubmitJS = `(()=>{const btn=document.querySelector('input[type="submit"],button[type="submit"]')||[...document.querySelectorAll('button,input[type="button"],a[role="button"]')].find(b=>/войти|вход|кіру|кіруі|логин|login|sign in/i.test(b.textContent||b.value||''));if(!btn)return false;btn.click();return true})()`
 
 func (s *Session) evalBool(ctx context.Context, js string) (bool, error) {
 	var out struct {
