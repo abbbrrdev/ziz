@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,27 @@ func (m *kinoBookingManager) session(ctx context.Context, owner string) (*browse
 	return s, nil
 }
 
+// ticketURL is the same ticket-purchase page kino_sessions' own buy_url
+// points at — opening it while logged out is exactly what makes kino.kz
+// redirect to /ru/login (see internal/kino's doc comment on that
+// behavior), so navigating here first does double duty: it's the page a
+// logged-in session can read the hall plan from, and it's what makes the
+// live view show a real login page instead of a blank about:blank tab.
+func (m *kinoBookingManager) ticketURL(movieID, seanceID, cinemaID, cityID int) string {
+	return fmt.Sprintf("%s/ru/movie/%d/tickets/%d?cinemaId=%d&cityId=%d", m.kino.BaseURL, movieID, seanceID, cinemaID, cityID)
+}
+
+// ensureTicketsPage navigates sess to the ticket page only if it isn't
+// already somewhere on kino.kz — a fresh session starts on about:blank and
+// needs this, but re-navigating a session that's mid-login (e.g. the person
+// is typing their SMS code right now) would just disrupt them.
+func (m *kinoBookingManager) ensureTicketsPage(ctx context.Context, sess *browser.Session, movieID, seanceID, cinemaID, cityID int) error {
+	if current, err := sess.URL(ctx); err == nil && strings.Contains(current, "kino.kz") {
+		return nil
+	}
+	return sess.Navigate(ctx, m.ticketURL(movieID, seanceID, cinemaID, cityID))
+}
+
 // loginLink issues a one-time live-view link pointed at owner's kino session,
 // reusing web_task's existing plumbing (see browser_web.go's generalized
 // liveView.Resolve) rather than building a second one.
@@ -92,6 +114,9 @@ func (m *kinoBookingManager) Seats(ctx context.Context, owner string, cityID, mo
 	sess, err := m.session(ctx, owner)
 	if err != nil {
 		return agent.KinoSeatsResult{}, fmt.Errorf("не смог открыть браузер: %w", err)
+	}
+	if err := m.ensureTicketsPage(ctx, sess, movieID, seanceID, cinemaID, cityID); err != nil {
+		return agent.KinoSeatsResult{}, fmt.Errorf("не открылась страница kino.kz: %w", err)
 	}
 	plan, err := m.kino.HallPlan(ctx, sess, cityID, seanceID, "")
 	if errors.Is(err, kino.ErrNotLoggedIn) {
@@ -151,6 +176,9 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 	sess, err := m.session(ctx, owner)
 	if err != nil {
 		return agent.KinoReservation{}, fmt.Errorf("не смог открыть браузер: %w", err)
+	}
+	if err := m.ensureTicketsPage(ctx, sess, in.MovieID, in.SeanceID, in.CinemaID, in.CityID); err != nil {
+		return agent.KinoReservation{}, fmt.Errorf("не открылась страница kino.kz: %w", err)
 	}
 	plan, err := m.kino.HallPlan(ctx, sess, in.CityID, in.SeanceID, "")
 	if errors.Is(err, kino.ErrNotLoggedIn) {
