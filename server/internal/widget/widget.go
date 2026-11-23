@@ -16,6 +16,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Telegram's own limits (core.telegram.org/bots/widgets): the HTML must fit
@@ -35,6 +36,7 @@ const (
 	Confirm  Kind = "confirm"
 	Status   Kind = "status"
 	Briefing Kind = "briefing"
+	Seatmap  Kind = "seatmap"
 )
 
 //go:embed templates/options.html
@@ -49,6 +51,9 @@ var statusHTML string
 //go:embed templates/briefing.html
 var briefingHTML string
 
+//go:embed templates/seatmap.html
+var seatmapHTML string
+
 // HTML returns the static widget document for kind.
 func HTML(kind Kind) (string, error) {
 	switch kind {
@@ -60,6 +65,8 @@ func HTML(kind Kind) (string, error) {
 		return statusHTML, nil
 	case Briefing:
 		return briefingHTML, nil
+	case Seatmap:
+		return seatmapHTML, nil
 	default:
 		return "", fmt.Errorf("widget: unknown kind %q", kind)
 	}
@@ -88,6 +95,8 @@ func Size(kind Kind, rows int) (width, height int) {
 		return 300, clamp(50+34*rows, 120, 400)
 	case Briefing:
 		return 320, clamp(60+70*rows, 160, 560)
+	case Seatmap:
+		return 580, clamp(40+26*rows, 160, 580)
 	default:
 		return 320, 240
 	}
@@ -192,3 +201,45 @@ type BriefingDataSection struct {
 }
 
 func (d BriefingData) Marshal() (string, error) { return checkData(d) }
+
+// Seat states packed into SeatmapRow.Cells — see its doc comment.
+const (
+	SeatFree  = "f" // the hall's main/cheapest price zone, tappable
+	SeatOther = "o" // a different price zone (still free), tappable
+	SeatTaken = "x" // unavailable, not tappable
+)
+
+// SeatmapData is the seat-map widget's chat_data: a kino.kz-style grid, one
+// row per hall row. Each row is packed into a single string —
+// "<label>:<place><state><place><state>…" (see PackSeatmapRow) — not a JSON
+// object per row and not one id per seat: minting a 24-byte internal/action
+// id per seat is exactly what Options' own 6-item cap exists to avoid for
+// a hall of 100+ seats. A tap instead sends the row label and place ("5:8")
+// straight back via TelegramWidget.request; the caller resolves that against
+// its own stored context for the session this widget was shown for (see
+// internal/app/kino_seatmap.go) — nothing here needs a per-seat id. A hall
+// much bigger than any seen so far can still overflow the 1024-byte budget;
+// Marshal returns an error in that case, same as every other widget's data
+// type, for the caller to fall back to a plain list.
+type SeatmapData struct {
+	Title string   `json:"t"`
+	Rows  []string `json:"r"`
+	Note  string   `json:"n,omitempty"`
+}
+
+// PackSeatmapRow packs one row's label and seats into SeatmapData.Rows'
+// compact format. state must be SeatFree, SeatOther or SeatTaken — always a
+// single non-digit letter, so the client can split tokens with /\d+[fox]/g
+// without needing a per-cell separator.
+func PackSeatmapRow(label string, places, states []string) string {
+	var b strings.Builder
+	b.WriteString(label)
+	b.WriteByte(':')
+	for i := range places {
+		b.WriteString(places[i])
+		b.WriteString(states[i])
+	}
+	return b.String()
+}
+
+func (d SeatmapData) Marshal() (string, error) { return checkData(d) }

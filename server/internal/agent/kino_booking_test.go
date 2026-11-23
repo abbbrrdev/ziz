@@ -18,7 +18,7 @@ type fakeKinoBooking struct {
 	cancelCalls  int
 }
 
-func (f *fakeKinoBooking) Seats(_ context.Context, _ string, _, _, _, _ int) (KinoSeatsResult, error) {
+func (f *fakeKinoBooking) Seats(_ context.Context, _ string, _ KinoSeatsInput) (KinoSeatsResult, error) {
 	return f.seatsResult, nil
 }
 

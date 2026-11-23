@@ -1,12 +1,13 @@
 package widget
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
 func TestEveryTemplateFitsTelegramSizeLimits(t *testing.T) {
-	for _, kind := range []Kind{Options, Confirm, Status, Briefing} {
+	for _, kind := range []Kind{Options, Confirm, Status, Briefing, Seatmap} {
 		html, err := HTML(kind)
 		if err != nil {
 			t.Fatal(err)
@@ -118,9 +119,58 @@ func TestStatusAndBriefingDataMarshal(t *testing.T) {
 	}
 }
 
+func TestPackSeatmapRowRoundTripsLabelPlaceAndState(t *testing.T) {
+	got := PackSeatmapRow("5", []string{"14", "13", "9"}, []string{SeatFree, SeatOther, SeatTaken})
+	if want := "5:14f13o9x"; got != want {
+		t.Fatalf("PackSeatmapRow = %q, want %q", got, want)
+	}
+}
+
+func seatmapHall(rows, seatsPerRow int, title string) SeatmapData {
+	d := SeatmapData{Title: title}
+	for r := 1; r <= rows; r++ {
+		places := make([]string, seatsPerRow)
+		states := make([]string, seatsPerRow)
+		for i := range places {
+			places[i] = fmt.Sprintf("%d", i+1)
+			states[i] = SeatFree
+		}
+		d.Rows = append(d.Rows, PackSeatmapRow(fmt.Sprintf("%d", r), places, states))
+	}
+	return d
+}
+
+// TestSeatmapDataFitsBudgetForARealisticHall is the whole point of packing
+// each row into one compact string instead of one JSON object per seat (like
+// Options does, which is exactly why Options is capped at 6 items) — a
+// real multiplex-size hall (the biggest seen so far: 134 seats) must fit
+// comfortably under the 1024-byte chat_data limit, with headroom for a
+// larger IMAX/VIP hall too.
+func TestSeatmapDataFitsBudgetForARealisticHall(t *testing.T) {
+	d := seatmapHall(9, 20, "Kinopark 8 IMAX Saryarka, сегодня 21:30") // 180 seats
+	js, err := d.Marshal()
+	if err != nil {
+		t.Fatalf("180-seat hall must fit under the budget, got: %v", err)
+	}
+	if len(js) > MaxDataBytes {
+		t.Fatalf("chat_data is %d bytes, over the %d limit", len(js), MaxDataBytes)
+	}
+}
+
+// TestSeatmapDataMarshalRejectsOversizedHall mirrors
+// TestOptionsDataMarshalRejectsOversizedPayload: a hall too big for the
+// budget must error, not silently truncate, so the caller
+// (kinoBookingManager.Seats) can fall back to the plain seat list.
+func TestSeatmapDataMarshalRejectsOversizedHall(t *testing.T) {
+	d := seatmapHall(30, 20, "Самый большой зал где-нибудь") // 600 seats
+	if _, err := d.Marshal(); err == nil {
+		t.Fatal("oversized hall must error so the caller falls back to the plain list")
+	}
+}
+
 func TestSizeStaysWithinTelegramWidgetRange(t *testing.T) {
-	for _, kind := range []Kind{Options, Confirm, Status, Briefing} {
-		for _, rows := range []int{0, 1, 6} {
+	for _, kind := range []Kind{Options, Confirm, Status, Briefing, Seatmap} {
+		for _, rows := range []int{0, 1, 6, 13} {
 			w, h := Size(kind, rows)
 			if w < 200 || w > 600 {
 				t.Fatalf("%s rows=%d width=%d out of 200-600", kind, rows, w)

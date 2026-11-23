@@ -133,6 +133,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		if err := a.ensureBrowserLinks(); err != nil {
 			a.log.Warn("kino booking: live view unavailable", "reason", err)
 		}
+		if a.kinoBookingMgr != nil {
+			a.kinoBookingMgr.router = r
+		}
 	}
 
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {

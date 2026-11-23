@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:-apple-system,sans-serif;background:var(--tg-theme-bg-color,#fff);color:var(--tg-theme-text-color,#000)}
+.h{padding:8px 10px 4px;font-weight:700;font-size:14px}
+.row{display:flex;align-items:center;gap:4px;padding:2px 8px}
+.rl{width:16px;font-size:10px;color:var(--tg-theme-hint-color,#888);text-align:right;margin-right:2px}
+.c{flex:0 0 auto;min-width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:9px}
+.f{background:var(--tg-theme-button-color,#8e7cf3);color:var(--tg-theme-button-text-color,#fff)}
+.o{background:#f3a6c4;color:#fff}
+.x{background:var(--tg-theme-secondary-bg-color,#eee);color:var(--tg-theme-hint-color,#999)}
+.n{padding:4px 10px;color:var(--tg-theme-hint-color,#888);font-size:11px}
+</style></head><body><div id=h class=h></div><div id=l></div><div id=n class=n></div>
+<script>
+function render(){
+ var d=JSON.parse(TelegramWidget.chatData||"{}");
+ document.getElementById("h").textContent=d.t||"";
+ var l=document.getElementById("l");l.innerHTML="";
+ (d.r||[]).forEach(function(rowStr){
+  var sep=rowStr.indexOf(":"),label=rowStr.slice(0,sep),packed=rowStr.slice(sep+1);
+  var rd=document.createElement("div");rd.className="row";
+  var rl=document.createElement("div");rl.className="rl";rl.textContent=label;rd.appendChild(rl);
+  (packed.match(/\d+[fox]/g)||[]).forEach(function(tok){
+   var state=tok.slice(-1),place=tok.slice(0,-1);
+   var cell=document.createElement("div");cell.className="c "+(state=="f"?"f":state=="o"?"o":"x");
+   cell.textContent=place;
+   if(state=="f"||state=="o")cell.onclick=function(){TelegramWidget.request(label+":"+place)};
+   rd.appendChild(cell)
+  });
+  l.appendChild(rd)
+ });
+ document.getElementById("n").textContent=d.n||""
+}
+render();TelegramWidget.onEvent("chatDataChanged",render);
+</script></body></html>

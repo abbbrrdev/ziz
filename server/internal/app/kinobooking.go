@@ -31,6 +31,11 @@ const kinoSessionIdleTimeout = 20 * time.Minute
 type kinoBookingManager struct {
 	a    *app
 	kino *kino.Client
+	// router is set once serve() builds the real one (see serve.go), mirroring
+	// a.mobile.router's deferred wiring — Seats needs it to send the seat-map
+	// widget (see kino_seatmap.go) but is constructed in setup(), before any
+	// router exists.
+	router router
 
 	mu       sync.Mutex
 	sessions map[string]*browser.Session
@@ -110,15 +115,15 @@ func (m *kinoBookingManager) loginLink(owner string) (string, error) {
 	return m.a.web.URL("/s/" + token), nil
 }
 
-func (m *kinoBookingManager) Seats(ctx context.Context, owner string, cityID, movieID, cinemaID, seanceID int) (agent.KinoSeatsResult, error) {
+func (m *kinoBookingManager) Seats(ctx context.Context, owner string, in agent.KinoSeatsInput) (agent.KinoSeatsResult, error) {
 	sess, err := m.session(ctx, owner)
 	if err != nil {
 		return agent.KinoSeatsResult{}, fmt.Errorf("не смог открыть браузер: %w", err)
 	}
-	if err := m.ensureTicketsPage(ctx, sess, movieID, seanceID, cinemaID, cityID); err != nil {
+	if err := m.ensureTicketsPage(ctx, sess, in.MovieID, in.SeanceID, in.CinemaID, in.CityID); err != nil {
 		return agent.KinoSeatsResult{}, fmt.Errorf("не открылась страница kino.kz: %w", err)
 	}
-	plan, err := m.kino.HallPlan(ctx, sess, cityID, seanceID, "")
+	plan, err := m.kino.HallPlan(ctx, sess, in.CityID, in.SeanceID, "")
 	if errors.Is(err, kino.ErrNotLoggedIn) {
 		link, lerr := m.loginLink(owner)
 		if lerr != nil {
@@ -128,6 +133,19 @@ func (m *kinoBookingManager) Seats(ctx context.Context, owner string, cityID, mo
 	}
 	if err != nil {
 		return agent.KinoSeatsResult{}, err
+	}
+	title := plan.TheatreName
+	if plan.HallName != "" {
+		title += ", " + plan.HallName
+	}
+	ctxInfo := kinoSeatmapContext{
+		Owner: owner, MovieID: in.MovieID, MovieName: in.MovieName, AgeRestriction: in.AgeRestriction,
+		CinemaID: in.CinemaID, SeanceID: in.SeanceID, CityID: in.CityID, Plan: plan,
+	}
+	if shown, werr := m.a.sendKinoSeatmap(ctx, title, owner, plan, ctxInfo); werr != nil {
+		m.a.log.Warn("kino seatmap: falling back to plain list", "err", werr)
+	} else if shown {
+		return agent.KinoSeatsResult{Shown: true}, nil
 	}
 	result := agent.KinoSeatsResult{HallName: plan.HallName, TheatreName: plan.TheatreName}
 	for _, seat := range bestFreeSeats(plan, 6) {

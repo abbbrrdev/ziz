@@ -395,6 +395,12 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 // production-ready only in a private chat, so there is no group branch here.
 func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r router, m telegram.Message) {
 	owner := fmt.Sprintf("tg:%d", m.ChatID)
+	if a.kinoSeatmaps != nil {
+		if info, ok := a.kinoSeatmaps.get(m.ChatID, m.WidgetMessageID); ok {
+			a.handleKinoSeatmapTap(ctx, r, m, info)
+			return
+		}
+	}
 	act, err := a.actions.ResolveWidget(m.WidgetData, owner, m.ChatID, m.WidgetMessageID)
 	switch {
 	case errors.Is(err, action.ErrExpired):

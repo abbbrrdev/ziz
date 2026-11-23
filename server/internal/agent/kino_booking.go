@@ -21,8 +21,12 @@ var errNoKinoBooking = errors.New("бронь мест в kino.kz выключе
 type KinoBooking interface {
 	// Seats reads free seats for one session (good candidates only — not the
 	// whole hall) with their ticket-type prices. LoginLink non-empty means
-	// "not logged in yet"; Seats/Discounts are empty in that case.
-	Seats(ctx context.Context, owner string, cityID, movieID, cinemaID, seanceID int) (KinoSeatsResult, error)
+	// "not logged in yet"; Seats/Discounts are empty in that case. MovieName/
+	// AgeRestriction travel along only so a tap on a visual seat-map card
+	// (Shown=true, see KinoSeatsResult) can ask the person to confirm with
+	// enough detail for a later movie_reserve_seat call — Seats itself
+	// doesn't need them for anything else.
+	Seats(ctx context.Context, owner string, in KinoSeatsInput) (KinoSeatsResult, error)
 	// Reserve holds one seat (~5 minutes) and immediately creates the order,
 	// returning the checkout link the person pays at themselves.
 	Reserve(ctx context.Context, owner string, in KinoReserveInput) (KinoReservation, error)
@@ -42,11 +46,20 @@ type KinoSeat struct {
 	Discounts []KinoDiscount `json:"discounts"`
 }
 
+type KinoSeatsInput struct {
+	CityID, MovieID, CinemaID, SeanceID int
+	MovieName, AgeRestriction           string
+}
+
 type KinoSeatsResult struct {
 	LoginLink   string     `json:"login_link,omitempty"`
 	HallName    string     `json:"hall_name,omitempty"`
 	TheatreName string     `json:"theatre_name,omitempty"`
 	Seats       []KinoSeat `json:"seats,omitempty"`
+	// Shown is true when a visual seat-map card was already sent directly
+	// (Telegram Widgets, see internal/app/kino_seatmap.go) — Seats is empty
+	// in that case, and the model should not also describe/re-list seats.
+	Shown bool `json:"-"`
 }
 
 type KinoReserveInput struct {
@@ -86,11 +99,12 @@ func kinoBookingTools() []tool {
 		{
 			def: claude.Tool{
 				Name: "movie_seats",
-				Description: "Показать свободные места и цены по типам билета для конкретного сеанса (session_id/cinema_id — из kino_sessions). " +
+				Description: "Показать свободные места и цены по типам билета для конкретного сеанса (session_id/cinema_id — из kino_sessions, movie_name/age_restriction — из kino_movies). " +
 					"Если человек ещё не входил в kino.kz в этом разговоре, вернётся login_link — пришли его как есть одной строкой и попроси войти самому (это не ты вводишь, вход по одноразовому коду). " +
 					"После того как человек напишет, что вошёл, вызови снова.",
-				InputSchema: schema(`{"type":"object","required":["movie_id","cinema_id","session_id"],"properties":{
-					"movie_id":{"type":"integer"},"cinema_id":{"type":"integer"},"session_id":{"type":"integer"},
+				InputSchema: schema(`{"type":"object","required":["movie_id","movie_name","age_restriction","cinema_id","session_id"],"properties":{
+					"movie_id":{"type":"integer"},"movie_name":{"type":"string"},"age_restriction":{"type":"string","description":"например «16», как в kino_movies"},
+					"cinema_id":{"type":"integer"},"session_id":{"type":"integer"},
 					"city":{"type":"string","description":"город; по умолчанию город собеседника"}
 				}}`),
 			},
@@ -140,10 +154,12 @@ func runKinoSeats(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		return nil, err
 	}
 	var p struct {
-		MovieID   int    `json:"movie_id"`
-		CinemaID  int    `json:"cinema_id"`
-		SessionID int    `json:"session_id"`
-		City      string `json:"city"`
+		MovieID        int    `json:"movie_id"`
+		MovieName      string `json:"movie_name"`
+		AgeRestriction string `json:"age_restriction"`
+		CinemaID       int    `json:"cinema_id"`
+		SessionID      int    `json:"session_id"`
+		City           string `json:"city"`
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
@@ -152,7 +168,18 @@ func runKinoSeats(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 	if err != nil {
 		return nil, err
 	}
-	return a.kinoBooking.Seats(ctx, tc.handle, city.ID, p.MovieID, p.CinemaID, p.SessionID)
+	result, err := a.kinoBooking.Seats(ctx, tc.handle, KinoSeatsInput{
+		CityID: city.ID, MovieID: p.MovieID, CinemaID: p.CinemaID, SeanceID: p.SessionID,
+		MovieName: p.MovieName, AgeRestriction: p.AgeRestriction,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result.Shown {
+		claude.TurnFrom(ctx).MarkCardShown("[показал карту мест на сеанс]")
+		return map[string]any{"shown": true, "note": "карта мест уже показана отдельным сообщением; дождись ответа человека"}, nil
+	}
+	return result, nil
 }
 
 func runKinoReserveSeat(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {

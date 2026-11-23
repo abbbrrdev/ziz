@@ -173,14 +173,15 @@ type app struct {
 	tickets        *ticket.Store
 	rfqs           *rfq.Store
 	rfqManager     *rfqManager
-	watches        *watch.Store        // nil unless ZIZ_WATCHERS=on
-	watchManager   *watchManager       // nil unless ZIZ_WATCHERS=on
-	people         *people.Store       // nil unless ZIZ_BIRTHDAYS=on
-	govDocs        *gov.Store          // nil unless ZIZ_GOV=on
-	platonus       *platonusManager    // nil unless ZIZ_PLATONUS=on
-	kinoBookingMgr *kinoBookingManager // nil unless ZIZ_KINO_BOOKING=on
-	elders         *elder.Store        // nil unless ZIZ_ELDER=on
-	helpers        *helpers.Store      // nil unless ZIZ_HELPERS=on
+	watches        *watch.Store         // nil unless ZIZ_WATCHERS=on
+	watchManager   *watchManager        // nil unless ZIZ_WATCHERS=on
+	people         *people.Store        // nil unless ZIZ_BIRTHDAYS=on
+	govDocs        *gov.Store           // nil unless ZIZ_GOV=on
+	platonus       *platonusManager     // nil unless ZIZ_PLATONUS=on
+	kinoBookingMgr *kinoBookingManager  // nil unless ZIZ_KINO_BOOKING=on
+	kinoSeatmaps   *kinoSeatmapRegistry // nil unless ZIZ_KINO_BOOKING=on
+	elders         *elder.Store         // nil unless ZIZ_ELDER=on
+	helpers        *helpers.Store       // nil unless ZIZ_HELPERS=on
 	helperMeal     *helpers.MealClassifier
 	sites          *sites.Service    // nil unless ZIZ_SITES=on
 	sitesRecovered bool              // corrupt sites.json was isolated at startup
@@ -380,6 +381,7 @@ func setup() (*app, error) {
 	if cfg.KinoBooking {
 		kinoMgr := newKinoBookingManager(a)
 		a.kinoBookingMgr = kinoMgr
+		a.kinoSeatmaps = newKinoSeatmapRegistry()
 		ag.SetKinoBooking(kinoMgr)
 	}
 	if cfg.Statements {
