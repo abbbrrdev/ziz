@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -202,6 +203,10 @@ func (s *Session) readLoop() {
 			Method string `json:"method"`
 			Params struct {
 				RequestID string `json:"requestId"`
+				Request   struct {
+					URL     string            `json:"url"`
+					Headers map[string]string `json:"headers"`
+				} `json:"request"`
 			} `json:"params"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
@@ -212,7 +217,7 @@ func (s *Session) readLoop() {
 			continue
 		}
 		if m.ID == 0 {
-			s.noteCDPEvent(m.Method, m.Params.RequestID)
+			s.noteCDPEvent(m.Method, m.Params.RequestID, m.Params.Request.URL, m.Params.Request.Headers)
 			continue
 		}
 		s.mu.Lock()
@@ -225,7 +230,19 @@ func (s *Session) readLoop() {
 	}
 }
 
-func (s *Session) noteCDPEvent(method, requestID string) {
+func (s *Session) noteCDPEvent(method, requestID, reqURL string, headers map[string]string) {
+	if method == "Network.requestWillBeSent" && reqURL != "" {
+		if auth, ok := headerValue(headers, "Authorization"); ok {
+			if host := hostOf(reqURL); host != "" {
+				s.pageMu.Lock()
+				if s.capturedAuthByHost == nil {
+					s.capturedAuthByHost = map[string]string{}
+				}
+				s.capturedAuthByHost[host] = auth
+				s.pageMu.Unlock()
+			}
+		}
+	}
 	if method != "Page.loadEventFired" && method != "Network.requestWillBeSent" && method != "Network.loadingFinished" && method != "Network.loadingFailed" {
 		return
 	}
@@ -247,6 +264,39 @@ func (s *Session) noteCDPEvent(method, requestID string) {
 		delete(s.activeNet, requestID)
 	}
 	s.pageMu.Unlock()
+}
+
+// headerValue looks up name in headers case-insensitively — CDP reports
+// request headers as the page/browser constructed them, not normalized.
+func headerValue(headers map[string]string, name string) (string, bool) {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func hostOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// CapturedAuthHeader returns the last "Authorization" header value seen on
+// an outgoing request to host (e.g. "api.kino.kz") — passively observed via
+// the CDP Network domain (already enabled for every session), so it works
+// regardless of whether or where the page's own code persists that token to
+// storage. Empty/false means no such request has been seen yet in this
+// session — not necessarily "not logged in": a fresh navigation that causes
+// the page to make that request for the first time is usually enough.
+func (s *Session) CapturedAuthHeader(host string) (string, bool) {
+	s.pageMu.Lock()
+	defer s.pageMu.Unlock()
+	v, ok := s.capturedAuthByHost[host]
+	return v, ok
 }
 
 type pageMarker struct {

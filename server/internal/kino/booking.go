@@ -73,20 +73,42 @@ type HallPlan struct {
 // SeanceDateLayout is the naive-local-time layout HallPlan.SeanceAt comes in.
 const SeanceDateLayout = "2006-01-02 15:04:05"
 
+// authHeaderValue returns a ready-to-send "Authorization" header value for
+// api.kino.kz. Prefers Session.CapturedAuthHeader — passively sniffed from a
+// real request the page itself already made with a working token, so it
+// doesn't matter where or whether the site persists that token to storage —
+// and falls back to the FindStoredJWT heuristic (a page that hasn't made any
+// api.kino.kz request yet this session, e.g. right after Navigate, won't
+// have anything captured; some sites may also keep the token in storage
+// without ever letting this capture see it, though none confirmed so far).
+func authHeaderValue(ctx context.Context, sess *browser.Session) (string, error) {
+	if captured, ok := sess.CapturedAuthHeader("api.kino.kz"); ok && captured != "" {
+		return captured, nil
+	}
+	token, err := sess.FindStoredJWT(ctx)
+	if err != nil {
+		return "", err
+	}
+	if token == "" {
+		return "", nil
+	}
+	return "Bearer " + token, nil
+}
+
 // HallPlan reads the seat map and ticket prices for one session. client is
 // the person's own phone number (from their kino.kz profile) — the site
 // requires it as a query parameter; pass "" if unknown, most seances still
 // answer.
 func (c *Client) HallPlan(ctx context.Context, sess *browser.Session, cityID, seanceID int, clientPhone string) (HallPlan, error) {
-	token, err := sess.FindStoredJWT(ctx)
+	auth, err := authHeaderValue(ctx, sess)
 	if err != nil {
 		return HallPlan{}, err
 	}
-	if token == "" {
+	if auth == "" {
 		return HallPlan{}, ErrNotLoggedIn
 	}
 	u := fmt.Sprintf("https://api.kino.kz/new-mediator/seances/hall-plan-prices?city_id=%d&seance_id=%d&client=%s", cityID, seanceID, url.QueryEscape(clientPhone))
-	resp, err := sess.FetchJSON(ctx, "GET", u, map[string]string{"Authorization": "Bearer " + token, "Accept-Language": "ru"}, nil)
+	resp, err := sess.FetchJSON(ctx, "GET", u, map[string]string{"Authorization": auth, "Accept-Language": "ru"}, nil)
 	if err != nil {
 		return HallPlan{}, err
 	}
