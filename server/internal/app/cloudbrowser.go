@@ -83,7 +83,15 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 			}
 			token, issueErr := a.browserLinks.Issue(o.ID)
 			if issueErr == nil {
-				view := liveView{SessionID: o.ID, Owner: o.Owner, Expires: time.Now().Add(15 * time.Minute)}
+				owner := o.Owner
+				resolve := func() (*browser.Session, bool) {
+					s := m.Session(owner)
+					if s != nil {
+						m.Touch(owner)
+					}
+					return s, s != nil
+				}
+				view := liveView{SessionID: o.ID, Resolve: resolve, Expires: time.Now().Add(15 * time.Minute)}
 				if browser.CanOpenPaymentURL(o.PaymentURL) {
 					view.PaymentURL = o.PaymentURL
 				}

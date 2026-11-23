@@ -150,6 +150,10 @@ type Agent struct {
 	// Platonus: nil platonus means ZIZ_PLATONUS is off.
 	platonus                PlatonusAccount
 	platonusToolsRegistered bool
+
+	// kino.kz seat booking: nil kinoBooking means ZIZ_KINO_BOOKING is off.
+	kinoBooking                KinoBooking
+	kinoBookingToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to

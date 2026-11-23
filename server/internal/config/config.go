@@ -221,6 +221,12 @@ type Config struct {
 	// the password encrypted and logs in itself to check grades/schedule.
 	// Deliberately opt-in — unlike Gov, this does store a real password.
 	Platonus bool // ZIZ_PLATONUS=on
+	// KinoBooking lets Ziz pick a seat on kino.kz and create a real order
+	// (not payment) under the person's own account. kino.kz has no password
+	// at all, only a one-time code, so nothing is stored — the person logs
+	// in live through the same browser live-view web_task uses, which this
+	// also needs configured (OPENAI_API_KEY, ZIZ_PUBLIC_URL, ZIZ_SECRET_KEY).
+	KinoBooking bool // ZIZ_KINO_BOOKING=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
 	Sites                 bool            // ZIZ_SITES=on

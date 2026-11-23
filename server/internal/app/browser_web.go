@@ -18,8 +18,15 @@ import (
 const liveViewCookie = "ziz_browser_view"
 
 type liveView struct {
-	SessionID  string
-	Owner      string
+	SessionID string
+	// Resolve returns the current live browser.Session for this view (and
+	// marks it recently used / not idle), or ok=false once it's gone. A
+	// closure, not a stored *browser.Session, because the concrete session
+	// behind an owner can be replaced between Issue and the person actually
+	// opening the link minutes later — exactly what the two existing
+	// callers (browser.Manager for web_task, the kino booking session cache)
+	// already each do their own way.
+	Resolve    func() (*browser.Session, bool)
 	PaymentURL string
 	Expires    time.Time
 }
@@ -66,7 +73,11 @@ func (a *app) handleBrowserRedeem(w http.ResponseWriter, r *http.Request) {
 		delete(a.liveBySession, sessionID)
 	}
 	a.liveMu.Unlock()
-	if !ok || a.webBrowser == nil || a.webBrowser.Session(view.Owner) == nil {
+	if !ok || view.Resolve == nil {
+		http.Error(w, "browser session expired", http.StatusGone)
+		return
+	}
+	if _, stillLive := view.Resolve(); !stillLive {
 		http.Error(w, "browser session expired", http.StatusGone)
 		return
 	}
@@ -101,12 +112,11 @@ func (a *app) browserViewer(w http.ResponseWriter, r *http.Request) (liveView, *
 		ok = false
 	}
 	a.liveMu.Unlock()
-	if !ok || view.SessionID != r.PathValue("id") || a.webBrowser == nil {
+	if !ok || view.SessionID != r.PathValue("id") || view.Resolve == nil {
 		return liveView{}, nil, false
 	}
-	s := a.webBrowser.Session(view.Owner)
-	a.webBrowser.Touch(view.Owner)
-	return view, s, s != nil
+	s, resolved := view.Resolve()
+	return view, s, resolved
 }
 
 func (a *app) handleBrowserView(w http.ResponseWriter, r *http.Request) {

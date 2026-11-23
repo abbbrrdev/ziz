@@ -47,7 +47,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `photo-shop.md` — поиск вещи по фото через Search MCP
 - `agent.md` — `internal/agent`: мозг — persona.go (характер), tools.go (инструменты)
 - `models.md` — клиенты моделей (claude/openai)
-- `kino.md` — tRPC kino.kz, sessions.findMovies
+- `kino.md` — tRPC kino.kz, sessions.findMovies; бронь места и заказ (`ZIZ_KINO_BOOKING=on`)
 - `telegram.md` — `internal/telegram`: Bot API, long polling, `SendCard`/`SendCardPhoto`
 - `render.md` — Markdown модели → HTML
 - `action.md` — id для кнопки/опроса/нумерованного ответа

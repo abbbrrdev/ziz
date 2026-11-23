@@ -55,6 +55,11 @@ type Session struct {
 	Child   int    `json:"child_kzt,omitempty"`
 	VIP     int    `json:"vip_kzt,omitempty"`
 	BuyURL  string `json:"buy_url"`
+	// SessionID and CinemaID are the same ids already encoded in BuyURL —
+	// exposed as plain fields too so a tool can pass them to Booking's
+	// HallPlan/Reserve without parsing them back out of a URL.
+	SessionID int `json:"session_id"`
+	CinemaID  int `json:"cinema_id"`
 }
 
 // Movies lists films showing in the city between from and to (inclusive dates).
@@ -149,17 +154,19 @@ func (c *Client) Sessions(ctx context.Context, city, movieID int, date time.Time
 			lang = ""
 		}
 		out = append(out, Session{
-			Time:    fmt.Sprintf("%s:%s", pad2(s.Hour), pad2(s.Minutes)),
-			Cinema:  r.Cinema.Name,
-			Address: r.Cinema.Address,
-			Hall:    r.Hall.Name,
-			Format:  strings.Join(formats, " "),
-			Lang:    lang,
-			Adult:   s.Adult,
-			Student: s.Student,
-			Child:   s.Child,
-			VIP:     s.VIP,
-			BuyURL:  c.buyURL(movieID, s.SessionID, r.Cinema.ID, city, s.Provider),
+			Time:      fmt.Sprintf("%s:%s", pad2(s.Hour), pad2(s.Minutes)),
+			Cinema:    r.Cinema.Name,
+			Address:   r.Cinema.Address,
+			Hall:      r.Hall.Name,
+			Format:    strings.Join(formats, " "),
+			Lang:      lang,
+			Adult:     s.Adult,
+			Student:   s.Student,
+			Child:     s.Child,
+			VIP:       s.VIP,
+			BuyURL:    c.buyURL(movieID, s.SessionID, r.Cinema.ID, city, s.Provider),
+			SessionID: s.SessionID,
+			CinemaID:  r.Cinema.ID,
 		})
 	}
 	slices.SortStableFunc(out, func(a, b Session) int { return cmp.Compare(a.Time, b.Time) })

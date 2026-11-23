@@ -267,6 +267,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 	a.startBirthdays(ctx, d, wg)
 	a.startGovDocuments(ctx, d, wg)
 	a.startPlatonus(ctx, d, wg)
+	a.startKinoBookingIdleCloser(ctx, wg)
 	if a.elders != nil {
 		a.agent.SetElderNotifier(a.elderNotifier(d))
 		a.startElders(ctx, d, wg)
