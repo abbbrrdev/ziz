@@ -31,6 +31,28 @@ type liveView struct {
 	Expires    time.Time
 }
 
+// ensureBrowserLinks lazily sets up the one-time live-view link plumbing
+// (browserLinks/liveBySession/liveViewers). web_task's own local-Chrome path
+// (startWebBrowser) and kino booking (kinobooking.go) each need this
+// independently of the other — neither should silently lose live-view
+// support just because the other is disabled or using Browserbase instead.
+func (a *app) ensureBrowserLinks() error {
+	if a.browserLinks != nil {
+		return nil
+	}
+	if a.cfg.PublicURL == "" || len(a.cfg.SecretKey) != 32 {
+		return errors.New("ZIZ_PUBLIC_URL and 32-byte ZIZ_SECRET_KEY are required for the live view")
+	}
+	links, err := web.NewOneTimeLink(a.cfg.SecretKey, 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	a.browserLinks = links
+	a.liveBySession = map[string]liveView{}
+	a.liveViewers = map[string]liveView{}
+	return nil
+}
+
 func (a *app) registerBrowserRoutes() {
 	a.web.Handle("GET /s/{token}", a.handleBrowserLink)
 	a.web.Handle("POST /s/redeem", a.handleBrowserRedeem)

@@ -10,7 +10,6 @@ import (
 	"github.com/rauan/ziz/internal/desktop"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
-	"github.com/rauan/ziz/internal/web"
 )
 
 func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
@@ -23,18 +22,10 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		a.log.Info("cloud browser disabled", "reason", "OPENAI_API_KEY is required for computer use")
 		return
 	}
-	if a.cfg.PublicURL == "" || len(a.cfg.SecretKey) != 32 {
-		a.log.Info("cloud browser disabled", "reason", "ZIZ_PUBLIC_URL and 32-byte ZIZ_SECRET_KEY are required for the live view")
+	if err := a.ensureBrowserLinks(); err != nil {
+		a.log.Info("cloud browser disabled", "reason", err)
 		return
 	}
-	links, err := web.NewOneTimeLink(a.cfg.SecretKey, 15*time.Minute)
-	if err != nil {
-		a.log.Warn("cloud browser disabled", "reason", err)
-		return
-	}
-	a.browserLinks = links
-	a.liveBySession = map[string]liveView{}
-	a.liveViewers = map[string]liveView{}
 	runner := desktop.NewOpenAIRunner(a.cfg.OpenAIKey, a.cfg.ComputerModel)
 	runner.ExtraInstructions = "Ты управляешь одной вкладкой Chromium без адресной строки и вкладок, а не рабочим столом. Для навигации используй open_url, go_back и reload; не пользуйся горячими клавишами адресной строки или вкладок. Соблюдай правила сайта; если сайт явно запрещает автоматизацию — остановись. Не обходи CAPTCHA, не вводи пароли, SMS или одноразовые коды, данные карты. Обычное поле e-mail на исходном сайте браузер может заполнить сам, если адрес уже подключён; всё остальное для входа оставь человеку. Перед последним действием бронирования, покупки или записи остановись и спроси явное «да» в чате. Не переписывай длинные URL; короткую ссылку человеку пришлёт Ziz."
 	m := browser.NewManager(a.cfg.DataDir, a.cfg.BrowserBin, a.cfg.BrowserMax, func(runCtx context.Context, instruction, site string, s *browser.Session, progress func(string), confirmed bool, email string) (string, error) {

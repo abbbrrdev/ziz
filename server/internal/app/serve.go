@@ -126,6 +126,14 @@ func serve(ctx context.Context, plugins []Channel) error {
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
 	a.startBrowserbase(r, rm)
 	a.startWebBrowser(ctx, d, r, &wg)
+	if a.cfg.KinoBooking {
+		// Independent of web_task/Browserbase: kino booking always drives its
+		// own local Chrome profile (see kinobooking.go) and only needs the
+		// live-view link plumbing for itself, not web_task's vision loop.
+		if err := a.ensureBrowserLinks(); err != nil {
+			a.log.Warn("kino booking: live view unavailable", "reason", err)
+		}
+	}
 
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
 		return err
