@@ -227,6 +227,12 @@ type Config struct {
 	// in live through the same browser live-view web_task uses, which this
 	// also needs configured (OPENAI_API_KEY, ZIZ_PUBLIC_URL, ZIZ_SECRET_KEY).
 	KinoBooking bool // ZIZ_KINO_BOOKING=on
+	// TicketonBooking is ticket.kz's replacement for KinoBooking: login is
+	// phone + one-time code (typed by the automation itself, not a live
+	// view — see docs/architecture/ticketon.md) and the payment page is a
+	// standalone public site needing no ticketon.kz session at all, so no
+	// browser live-view plumbing is needed for this one either.
+	TicketonBooking bool // ZIZ_TICKETON_BOOKING=on
 	// Sites enables private mini-sites (invitations, business cards and menus)
 	// and their public RSVP endpoint.
 	Sites                 bool            // ZIZ_SITES=on

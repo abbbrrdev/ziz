@@ -150,59 +150,60 @@ type app struct {
 	browserMCP    *mcp.Client // Browserbase MCP, kept outside generic agent MCP tools
 	browserForget func(string) error
 
-	web            *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
-	browserLinks   *web.OneTimeLink
-	liveMu         sync.Mutex
-	liveBySession  map[string]liveView
-	liveViewers    map[string]liveView
-	google         *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
-	mail           *mail.Client      // nil alongside google
-	mailWatch      *mail.Watch       // nil alongside google
-	calendar       *calendar.Service // always set: the built-in calendar works without Google
-	classroom      *classroom.Client // nil unless ZIZ_CLASSROOM=on
-	classroomWatch *classroom.Watch  // nil alongside classroom
-	tasks          *task.Store       // always set: long-running tasks need no external configuration
-	recipes        *recipe.Store
-	connectors     *connector.Store
-	connectorLinks *web.OneTimeLink
-	connectorOAuth *connector.OAuth
-	githubOAuth    *connector.OAuth
-	codeTasks      *codeagent.Store         // nil unless ZIZ_CODE_AGENTS=on
-	codeGitHub     *codeagent.GitHubRunner  // nil unless ZIZ_CODE_AGENTS=on
-	codeDesktop    *codeagent.DesktopRunner // nil unless ZIZ_CODE_AGENTS=on and Ziz Desktop is on
-	tickets        *ticket.Store
-	rfqs           *rfq.Store
-	rfqManager     *rfqManager
-	watches        *watch.Store         // nil unless ZIZ_WATCHERS=on
-	watchManager   *watchManager        // nil unless ZIZ_WATCHERS=on
-	people         *people.Store        // nil unless ZIZ_BIRTHDAYS=on
-	govDocs        *gov.Store           // nil unless ZIZ_GOV=on
-	platonus       *platonusManager     // nil unless ZIZ_PLATONUS=on
-	kinoBookingMgr *kinoBookingManager  // nil unless ZIZ_KINO_BOOKING=on
-	kinoSeatmaps   *kinoSeatmapRegistry // nil unless ZIZ_KINO_BOOKING=on
-	elders         *elder.Store         // nil unless ZIZ_ELDER=on
-	helpers        *helpers.Store       // nil unless ZIZ_HELPERS=on
-	helperMeal     *helpers.MealClassifier
-	sites          *sites.Service    // nil unless ZIZ_SITES=on
-	sitesRecovered bool              // corrupt sites.json was isolated at startup
-	photos         photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
-	photoShop      photoShopper      // nil unless the configured search MCP exposes web_search
-	photoPairs     *photoPairer      // joins a bare photo with its adjacent reference text
-	photoEdit      *photoEditManager // nil unless ZIZ_PHOTO_EDIT=on (задача 38)
-	flightsManager *flightManager    // nil unless ZIZ_FLIGHTS=on and a token is configured (задача 47)
-	statements     *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
-	business       *businessManager  // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
-	docStore       *docstore.Store   // nil unless ZIZ_DOCS=on (задача 30)
-	mcpServers     []agent.MCPServer // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
-	shortlinks     *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
-	actions        *action.Store
-	groups         *group.Store
-	groupHistory   *grouphistory.Store // nil unless ZIZ_GROUP_CATCHUP=on
-	groupMu        sync.Mutex
-	groupManager   *groupManager
-	clock          func() time.Time // overridden in tests; nil means time.Now
-	telegramBot    string           // populated after Telegram token validation
-	mobile         *mobileState     // nil unless ZIZ_MOBILE=on (задача 48)
+	web                *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
+	browserLinks       *web.OneTimeLink
+	liveMu             sync.Mutex
+	liveBySession      map[string]liveView
+	liveViewers        map[string]liveView
+	google             *google.Service   // nil when mail isn't configured (ZIZ_GOOGLE_CLIENT_ID etc.)
+	mail               *mail.Client      // nil alongside google
+	mailWatch          *mail.Watch       // nil alongside google
+	calendar           *calendar.Service // always set: the built-in calendar works without Google
+	classroom          *classroom.Client // nil unless ZIZ_CLASSROOM=on
+	classroomWatch     *classroom.Watch  // nil alongside classroom
+	tasks              *task.Store       // always set: long-running tasks need no external configuration
+	recipes            *recipe.Store
+	connectors         *connector.Store
+	connectorLinks     *web.OneTimeLink
+	connectorOAuth     *connector.OAuth
+	githubOAuth        *connector.OAuth
+	codeTasks          *codeagent.Store         // nil unless ZIZ_CODE_AGENTS=on
+	codeGitHub         *codeagent.GitHubRunner  // nil unless ZIZ_CODE_AGENTS=on
+	codeDesktop        *codeagent.DesktopRunner // nil unless ZIZ_CODE_AGENTS=on and Ziz Desktop is on
+	tickets            *ticket.Store
+	rfqs               *rfq.Store
+	rfqManager         *rfqManager
+	watches            *watch.Store            // nil unless ZIZ_WATCHERS=on
+	watchManager       *watchManager           // nil unless ZIZ_WATCHERS=on
+	people             *people.Store           // nil unless ZIZ_BIRTHDAYS=on
+	govDocs            *gov.Store              // nil unless ZIZ_GOV=on
+	platonus           *platonusManager        // nil unless ZIZ_PLATONUS=on
+	kinoBookingMgr     *kinoBookingManager     // nil unless ZIZ_KINO_BOOKING=on
+	kinoSeatmaps       *kinoSeatmapRegistry    // nil unless ZIZ_KINO_BOOKING=on
+	ticketonBookingMgr *ticketonBookingManager // nil unless ZIZ_TICKETON_BOOKING=on
+	elders             *elder.Store            // nil unless ZIZ_ELDER=on
+	helpers            *helpers.Store          // nil unless ZIZ_HELPERS=on
+	helperMeal         *helpers.MealClassifier
+	sites              *sites.Service    // nil unless ZIZ_SITES=on
+	sitesRecovered     bool              // corrupt sites.json was isolated at startup
+	photos             photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
+	photoShop          photoShopper      // nil unless the configured search MCP exposes web_search
+	photoPairs         *photoPairer      // joins a bare photo with its adjacent reference text
+	photoEdit          *photoEditManager // nil unless ZIZ_PHOTO_EDIT=on (задача 38)
+	flightsManager     *flightManager    // nil unless ZIZ_FLIGHTS=on and a token is configured (задача 47)
+	statements         *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
+	business           *businessManager  // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
+	docStore           *docstore.Store   // nil unless ZIZ_DOCS=on (задача 30)
+	mcpServers         []agent.MCPServer // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
+	shortlinks         *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
+	actions            *action.Store
+	groups             *group.Store
+	groupHistory       *grouphistory.Store // nil unless ZIZ_GROUP_CATCHUP=on
+	groupMu            sync.Mutex
+	groupManager       *groupManager
+	clock              func() time.Time // overridden in tests; nil means time.Now
+	telegramBot        string           // populated after Telegram token validation
+	mobile             *mobileState     // nil unless ZIZ_MOBILE=on (задача 48)
 }
 
 func (a *app) now() time.Time {
@@ -384,6 +385,7 @@ func setup() (*app, error) {
 		a.kinoSeatmaps = newKinoSeatmapRegistry()
 		ag.SetKinoBooking(kinoMgr)
 	}
+	setupTicketonBooking(a, ag, cfg)
 	if cfg.Statements {
 		statementStore, err := statements.Open(cfg.DataDir)
 		if err != nil {

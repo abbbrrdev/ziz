@@ -100,6 +100,7 @@ func journalMessages(entries []mobileapi.JournalEntry) []mobileapi.Message {
 			m.URL = e.Rich.URL
 			m.Cover = e.Rich.Cover
 			m.URI = e.Rich.URI
+			m.Rows = e.Rich.Rows
 		}
 		out[i] = m
 	}
@@ -112,7 +113,7 @@ func richFromMessage(m mobileapi.Message) *mobileapi.RichPayload {
 	if m.Type == "" || m.Type == "text" {
 		return nil
 	}
-	return &mobileapi.RichPayload{Type: m.Type, Text: m.Text, Options: m.Options, Title: m.Title, Host: m.Host, URL: m.URL, Cover: m.Cover, URI: m.URI}
+	return &mobileapi.RichPayload{Type: m.Type, Text: m.Text, Options: m.Options, Title: m.Title, Host: m.Host, URL: m.URL, Cover: m.Cover, URI: m.URI, Rows: m.Rows}
 }
 
 func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handle string) {

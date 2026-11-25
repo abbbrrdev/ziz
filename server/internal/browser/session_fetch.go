@@ -101,3 +101,31 @@ func (s *Session) FindStoredJWT(ctx context.Context) (string, error) {
 	}
 	return out.Result.Value, nil
 }
+
+// Cookie reads one non-HttpOnly cookie's value from the page's own
+// document.cookie — needed for a double-submit CSRF header (the server sets
+// the cookie, the page is expected to read it back and echo it as a header
+// on the next request; ticketon.kz's checkout does exactly this with
+// csrf_token/X-CSRF-Token). Returns "" (not an error) if the cookie isn't
+// set, same convention as FindStoredJWT. name is passed as a JSON-encoded
+// literal, never interpolated as raw JS source.
+func (s *Session) Cookie(ctx context.Context, name string) (string, error) {
+	nameJSON, err := json.Marshal(name)
+	if err != nil {
+		return "", err
+	}
+	expr := fmt.Sprintf(`(n=>{const m=document.cookie.match(new RegExp('(?:^|; )'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'=([^;]*)'));return m?decodeURIComponent(m[1]):''})(%s)`, nameJSON)
+	b, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true})
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return "", err
+	}
+	return out.Result.Value, nil
+}

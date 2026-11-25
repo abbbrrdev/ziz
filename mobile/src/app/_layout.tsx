@@ -70,6 +70,7 @@ export default function RootLayout() {
                 push — it doesn't engage under a modal presentation, so this one screen
                 keeps that default. */}
             <Stack.Screen name="chat/[id]" />
+            <Stack.Screen name="seatmap/[id]" />
             <Stack.Screen name="hero/new" options={modalSheetOptions(c)} />
             <Stack.Screen name="call/[id]" />
             <Stack.Screen name="settings" options={modalSheetOptions(c)} />

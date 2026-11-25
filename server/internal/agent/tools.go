@@ -56,31 +56,39 @@ func schema(s string) json.RawMessage { return json.RawMessage(s) }
 
 func (a *Agent) tools() []tool {
 	return []tool{
-		{
-			def: claude.Tool{
-				Name:        "kino_movies",
-				Description: "Фильмы в прокате на kino.kz в городе на ближайшие дни. Можно отфильтровать по названию (query). Возвращает id фильма для kino_sessions.",
-				InputSchema: schema(`{"type":"object","properties":{
-					"query":{"type":"string","description":"часть названия, например «дюна»; пусто — все фильмы"},
-					"days":{"type":"integer","description":"на сколько дней вперёд смотреть, по умолчанию 7","minimum":1,"maximum":60},
-					"city":{"type":"string","description":"город, например «Шымкент»; по умолчанию город собеседника"}}}`),
-			},
-			run: runKinoMovies,
-		},
-		{
-			def: claude.Tool{
-				Name:        "kino_sessions",
-				Description: "Сеансы фильма на дату: время, кинотеатр, зал, цены (взрослый/студенческий/детский/VIP в тенге, 0 — нет такого тарифа) и buy_url для покупки.",
-				InputSchema: schema(`{"type":"object","required":["movie_id","date"],"properties":{
-					"movie_id":{"type":"integer"},
-					"date":{"type":"string","description":"YYYY-MM-DD"},
-					"after":{"type":"string","description":"только сеансы не раньше этого времени, HH:MM"},
-					"cinema":{"type":"string","description":"часть названия кинотеатра, например «chaplin»"},
-					"limit":{"type":"integer","description":"максимум сеансов в ответе, по умолчанию 12"},
-					"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
-			},
-			run: runKinoSessions,
-		},
+		// kino_movies/kino_sessions disabled: kino.kz's own booking/payment
+		// never worked across a browser-automation session vs. the person's
+		// own browser (see docs/architecture/kino.md and the 2026-11-24
+		// history) — replaced by ticketon_movies/ticketon_sessions
+		// (ticketon_catalog.go), always registered below. kino_events/
+		// kino_event_sessions (non-movie afisha) are untouched — that part
+		// was never broken. runKinoMovies/runKinoSessions kept, not deleted,
+		// in case kino.kz is ever revisited.
+		// {
+		// 	def: claude.Tool{
+		// 		Name:        "kino_movies",
+		// 		Description: "Фильмы в прокате на kino.kz в городе на ближайшие дни. Можно отфильтровать по названию (query). Возвращает id фильма для kino_sessions.",
+		// 		InputSchema: schema(`{"type":"object","properties":{
+		// 			"query":{"type":"string","description":"часть названия, например «дюна»; пусто — все фильмы"},
+		// 			"days":{"type":"integer","description":"на сколько дней вперёд смотреть, по умолчанию 7","minimum":1,"maximum":60},
+		// 			"city":{"type":"string","description":"город, например «Шымкент»; по умолчанию город собеседника"}}}`),
+		// 	},
+		// 	run: runKinoMovies,
+		// },
+		// {
+		// 	def: claude.Tool{
+		// 		Name:        "kino_sessions",
+		// 		Description: "Сеансы фильма на дату: время, кинотеатр, зал, цены (взрослый/студенческий/детский/VIP в тенге, 0 — нет такого тарифа) и buy_url для покупки.",
+		// 		InputSchema: schema(`{"type":"object","required":["movie_id","date"],"properties":{
+		// 			"movie_id":{"type":"integer"},
+		// 			"date":{"type":"string","description":"YYYY-MM-DD"},
+		// 			"after":{"type":"string","description":"только сеансы не раньше этого времени, HH:MM"},
+		// 			"cinema":{"type":"string","description":"часть названия кинотеатра, например «chaplin»"},
+		// 			"limit":{"type":"integer","description":"максимум сеансов в ответе, по умолчанию 12"},
+		// 			"city":{"type":"string","description":"город; по умолчанию город собеседника"}}}`),
+		// 	},
+		// 	run: runKinoSessions,
+		// },
 		{
 			def: claude.Tool{
 				Name: "kino_events",

@@ -46,14 +46,15 @@ type JournalEntry struct {
 // RichPayload mirrors the non-text subset of Message: everything Text alone
 // can't carry when a journal entry is replayed into a mobile Message again.
 type RichPayload struct {
-	Type    string   `json:"type"`
-	Text    string   `json:"text,omitempty"` // image caption
+	Type    string         `json:"type"`
+	Text    string         `json:"text,omitempty"` // image caption
 	Options []ChoiceOption `json:"options,omitempty"`
-	Title   string   `json:"title,omitempty"`
-	Host    string   `json:"host,omitempty"`
-	URL     string   `json:"url,omitempty"`
-	Cover   *Cover   `json:"cover,omitempty"`
-	URI     string   `json:"uri,omitempty"`
+	Title   string         `json:"title,omitempty"`
+	Host    string         `json:"host,omitempty"`
+	URL     string         `json:"url,omitempty"`
+	Cover   *Cover         `json:"cover,omitempty"`
+	URI     string         `json:"uri,omitempty"`
+	Rows    []SeatmapRow   `json:"rows,omitempty"` // seatmap
 }
 
 type journalFile struct {

@@ -41,6 +41,7 @@ const (
 	capturedOptions
 	capturedImage
 	capturedDocument
+	capturedSeatmap
 )
 
 // OptionItem is the subset of rich.Option a capture needs to decide how to
@@ -63,6 +64,8 @@ type capturedItem struct {
 	imageCaption string
 	docURL       string
 	docFilename  string
+	seatmapTitle string
+	seatmapRows  []SeatmapRow
 }
 
 // NewCapture starts an empty capture for owner.
@@ -100,6 +103,17 @@ func (c *Capture) AddLink(url, title, kicker string) {
 		return
 	}
 	c.add(capturedItem{kind: capturedOptions, items: []OptionItem{{Title: title, URL: url}}, text: kicker})
+}
+
+// AddSeatmap records a full kino.kz-style hall grid (see SeatmapRow) — the
+// deterministic, every-seat alternative to AddOptions' model-picked handful,
+// built straight from kino.HallPlan (internal/app/kino_seatmap_mobile.go)
+// the same way sendKinoSeatmap builds the Telegram widget version.
+func (c *Capture) AddSeatmap(title string, rows []SeatmapRow) {
+	if len(rows) == 0 {
+		return
+	}
+	c.add(capturedItem{kind: capturedSeatmap, seatmapTitle: title, seatmapRows: rows})
 }
 
 // AddImage records a photo or sticker already uploaded to a signed URL.
@@ -156,6 +170,8 @@ func (c *Capture) Messages(chatID string, assistant Author, idGen func() string,
 		case capturedDocument:
 			m.Type, m.Title, m.Host, m.URL = "link", it.docFilename, "Документ", it.docURL
 			m.Cover = &Cover{BG: "#111114", FG: "#FFFFFF", Kicker: "ФАЙЛ", Headline: it.docFilename}
+		case capturedSeatmap:
+			m.Type, m.Title, m.Rows = "seatmap", it.seatmapTitle, it.seatmapRows
 		}
 		out = append(out, m)
 	}
@@ -186,6 +202,8 @@ func (c *Capture) PlainText() []string {
 			out = append(out, strings.TrimSpace("[Фото] "+it.imageCaption))
 		case capturedDocument:
 			out = append(out, "[Файл] "+it.docFilename)
+		case capturedSeatmap:
+			out = append(out, "[Карта мест] "+it.seatmapTitle)
 		}
 	}
 	return out

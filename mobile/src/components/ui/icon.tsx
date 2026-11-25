@@ -61,6 +61,7 @@ const icons = {
       <Path d="M14 10a4 4 0 00-5.7 0L6 12.3a4 4 0 005.7 5.7L13 17" />
     </>
   ),
+  expand: <Path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
   // skills
   mail: (
     <>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -85,6 +86,57 @@ func (a *app) sendKinoSeatmap(ctx context.Context, title, owner string, plan kin
 		return false, nil
 	}
 
+	data := widget.SeatmapData{Title: title}
+	for _, row := range buildSeatmapRows(plan) {
+		places := make([]string, len(row.Seats))
+		states := make([]string, len(row.Seats))
+		for i, s := range row.Seats {
+			places[i], states[i] = s.Place, s.Status
+		}
+		data.Rows = append(data.Rows, widget.PackSeatmapRow(row.Label, places, states))
+	}
+	chatData, err := data.Marshal()
+	if err != nil {
+		return false, err
+	}
+	html, err := widget.HTML(widget.Seatmap)
+	if err != nil {
+		return false, err
+	}
+	width, height := widget.Size(widget.Seatmap, len(data.Rows))
+	messageID, err := a.kinoBookingMgr.router.tg.SendWidget(ctx, chatID, html, width, height, chatData, "", true)
+	if err != nil {
+		return false, err
+	}
+	info.Expires = a.now().Add(kinoSeatmapContextTTL)
+	a.kinoSeatmaps.put(chatID, messageID, info)
+	return true, nil
+}
+
+// seatmapSeat/seatmapRow are the channel-neutral shape buildSeatmapRows
+// produces from a kino.HallPlan — one row, left-to-right, classified against
+// the hall's majority price zone. Telegram's widget packs these into
+// SeatmapData's compact string format (see sendKinoSeatmap); the mobile app
+// lays them out in a real fixed-width grid keyed by Col, one cell per column
+// (see sendKinoSeatmapMobile) — which is why Col is Place parsed as a number,
+// not kino.Seat.X: X is the hall's raw on-screen pixel coordinate (see its
+// doc comment and bestFreeSeats' geometric-center use of it), on a scale
+// that has nothing to do with column count and left most of a real hall's
+// rows rendered empty off-screen. Place numbering is what actually carries
+// the aisle gap (row "5" can jump straight from place 7 to 11), matching how
+// kino.kz's own site lays the hall out.
+type seatmapSeat struct {
+	Place  string
+	Col    int
+	Status string // widget.SeatFree / SeatOther / SeatTaken
+}
+
+type seatmapRow struct {
+	Label string
+	Seats []seatmapSeat
+}
+
+func buildSeatmapRows(plan kino.HallPlan) []seatmapRow {
 	standard := majorityPlaceType(plan.Seats)
 	byRow := map[string][]kino.Seat{}
 	var rowOrder []string
@@ -94,44 +146,43 @@ func (a *app) sendKinoSeatmap(ctx context.Context, title, owner string, plan kin
 		}
 		byRow[s.Row] = append(byRow[s.Row], s)
 	}
-	rows := make([]string, 0, len(rowOrder))
+	// kino.kz's hall-plan response groups seats by row in lexicographic
+	// string order ("1","10","11",…,"2","3"…), not screen order — sort row
+	// labels as numbers (falling back to string compare for a non-numeric
+	// label, e.g. a lettered VIP row) so row "2" doesn't print after row "13".
+	sort.SliceStable(rowOrder, func(i, j int) bool {
+		ni, erri := strconv.Atoi(rowOrder[i])
+		nj, errj := strconv.Atoi(rowOrder[j])
+		if erri == nil && errj == nil {
+			return ni < nj
+		}
+		return rowOrder[i] < rowOrder[j]
+	})
+	rows := make([]seatmapRow, 0, len(rowOrder))
 	for _, label := range rowOrder {
 		seats := byRow[label]
 		sort.Slice(seats, func(i, j int) bool { return seats[i].X < seats[j].X })
-		places := make([]string, len(seats))
-		states := make([]string, len(seats))
+		row := seatmapRow{Label: label, Seats: make([]seatmapSeat, len(seats))}
 		for i, s := range seats {
-			places[i] = s.Place
+			status := widget.SeatOther
 			switch {
 			case !s.Free():
-				states[i] = widget.SeatTaken
+				status = widget.SeatTaken
 			case s.PlaceTypeID == standard:
-				states[i] = widget.SeatFree
-			default:
-				states[i] = widget.SeatOther
+				status = widget.SeatFree
 			}
+			// Place is the hall's own seat number and already carries the aisle
+			// gap (see seatmapSeat's doc comment) — fall back to i so one
+			// non-numeric Place can't collapse the whole row onto column 0.
+			col := i
+			if n, err := strconv.Atoi(s.Place); err == nil {
+				col = n
+			}
+			row.Seats[i] = seatmapSeat{Place: s.Place, Col: col, Status: status}
 		}
-		rows = append(rows, widget.PackSeatmapRow(label, places, states))
+		rows = append(rows, row)
 	}
-
-	data := widget.SeatmapData{Title: title}
-	data.Rows = rows
-	chatData, err := data.Marshal()
-	if err != nil {
-		return false, err
-	}
-	html, err := widget.HTML(widget.Seatmap)
-	if err != nil {
-		return false, err
-	}
-	width, height := widget.Size(widget.Seatmap, len(rows))
-	messageID, err := a.kinoBookingMgr.router.tg.SendWidget(ctx, chatID, html, width, height, chatData, "", true)
-	if err != nil {
-		return false, err
-	}
-	info.Expires = a.now().Add(kinoSeatmapContextTTL)
-	a.kinoSeatmaps.put(chatID, messageID, info)
-	return true, nil
+	return rows
 }
 
 // majorityPlaceType picks the hall's main price zone — the one most seats

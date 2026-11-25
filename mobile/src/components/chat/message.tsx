@@ -13,6 +13,7 @@ import { duration } from '@/lib/format';
 import { radius } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
+import { SeatMapCard } from './seatmap';
 import type { Row } from './rows';
 
 type Props = {
@@ -179,6 +180,8 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
           </View>
         </Tap>
       );
+    case 'seatmap':
+      return <SeatMapCard title={m.title} rows={m.rows} onChoice={onChoice} chatId={m.chatId} messageId={m.id} />;
   }
 }
 

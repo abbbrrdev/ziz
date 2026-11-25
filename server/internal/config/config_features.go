@@ -93,6 +93,14 @@ func loadFeatureToggles(c *Config) error {
 	default:
 		return errors.New("ZIZ_KINO_BOOKING must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_TICKETON_BOOKING", "off")) {
+	case "", "off", "false", "0":
+		c.TicketonBooking = false
+	case "on", "true", "1":
+		c.TicketonBooking = true
+	default:
+		return errors.New("ZIZ_TICKETON_BOOKING must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_SITES", "off")) {
 	case "", "off", "false", "0":
 		c.Sites = false

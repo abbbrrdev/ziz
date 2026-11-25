@@ -77,6 +77,13 @@ export function seedChats(): Chat[] {
 let n = 0;
 const id = () => `seed-${++n}`;
 
+// One hall row for the seatmap demo message below — xs can (and for the
+// aisle to show up, must) skip numbers, same as a real kino.kz row.
+const seatRow = (label: string, xs: number[], zone: 'free' | 'other' = 'free', taken: number[] = []) => ({
+  label,
+  seats: xs.map((x) => ({ place: String(x), x, status: (taken.includes(x) ? 'taken' : zone) as 'free' | 'other' | 'taken' })),
+});
+
 export function seedMessages(): Record<string, Message[]> {
   const volt: Author = { id: 'volt', name: 'Капитан Вольт', isMe: false, isAI: true };
   const samga: Author = { id: 'samga', name: 'Батыр Самға', isMe: false, isAI: true };
@@ -96,6 +103,13 @@ export function seedMessages(): Record<string, Message[]> {
       { id: id(), chatId: 'ziz', author: me, createdAt: at(0, 9, 10), type: 'text', text: 'И сделай приглашение на свадьбу Айгерим и Арман, 12 июня' },
       { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 12), type: 'link', title: 'Приглашение на свадьбу', host: 'ziz.kz', url: 'https://ziz.kz',
         cover: { bg: '#4A0E17', fg: '#F6EEE3', kicker: '12 · 06 · 2027', headline: 'Айгерим & Арман' } },
+      { id: id(), chatId: 'ziz', author: me, createdAt: at(0, 9, 14), type: 'text', text: 'Возьми два места на Голодные игры, сеанс в 18:35' },
+      { id: id(), chatId: 'ziz', author: zizAuthor, createdAt: at(0, 9, 15), type: 'seatmap', title: 'Arsenal, зал 3', rows: [
+        seatRow('5', [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17], 'free', [12, 13]),
+        seatRow('6', [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17], 'free', [5, 6]),
+        seatRow('7', [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17]),
+        seatRow('10', [3, 4, 5, 6, 7, 8], 'other', [5, 6]),
+      ] },
     ],
     'hero-volt': [
       { id: id(), chatId: 'hero-volt', author: volt, createdAt: at(0, 8, 15), type: 'text', text: 'Напарник, тревога! Вижу в твоём календаре: собеседование в пятницу.' },

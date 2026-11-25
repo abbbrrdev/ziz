@@ -39,6 +39,15 @@ export type Author = {
 // differ, since there's no subtitle here to show the distinguishing detail.
 export type ChoiceOption = { label: string; value: string };
 
+// A kino.kz-style hall grid for the "seatmap" message — every seat, not just
+// a handful of picks. x is the seat's column position in the real hall,
+// including aisle gaps (a row can jump straight from 7 to 11); rendering
+// must lay seats out by x, not by array index, so the illustration's aisles
+// line up the way they do on the actual site.
+export type SeatStatus = 'free' | 'other' | 'taken';
+export type SeatmapSeat = { place: string; x: number; status: SeatStatus };
+export type SeatmapRow = { label: string; seats: SeatmapSeat[] };
+
 export type Message = {
   id: string;
   chatId: string;
@@ -54,7 +63,8 @@ export type MessageBody =
   | { type: 'voice'; seconds: number }
   | { type: 'poll'; options: { label: string; votes: number }[] }
   | { type: 'link'; title: string; host: string; url: string; cover: { bg: string; fg: string; kicker: string; headline: string } }
-  | { type: 'image'; uri: string; text?: string };
+  | { type: 'image'; uri: string; text?: string }
+  | { type: 'seatmap'; title: string; rows: SeatmapRow[] };
 
 export type HeroTrait = 'Весёлый' | 'Любопытный' | 'Мудрый' | 'С сарказмом' | 'Строгий';
 export type Visibility = 'me' | 'friends' | 'all';

@@ -31,6 +31,7 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
+	"github.com/rauan/ziz/internal/ticketon"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -57,6 +58,7 @@ type MCPServer struct {
 type Agent struct {
 	llm         LLM
 	kino        *kino.Client
+	ticketon    *ticketon.Client
 	weather     *weather.Client
 	rates       *rates.Client
 	store       *store.Store
@@ -154,6 +156,12 @@ type Agent struct {
 	// kino.kz seat booking: nil kinoBooking means ZIZ_KINO_BOOKING is off.
 	kinoBooking                KinoBooking
 	kinoBookingToolsRegistered bool
+
+	// Ticketon.kz seat booking: nil ticketonBooking means ZIZ_TICKETON_BOOKING
+	// is off. Catalog browsing (ticketon_movies/ticketon_sessions) needs no
+	// login and is always registered, same as kino_movies/kino_sessions were.
+	ticketonBooking                TicketonBooking
+	ticketonBookingToolsRegistered bool
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -283,6 +291,13 @@ func (a *Agent) SetCodeAgents(c CodeAgents) { a.codeAgents = c }
 // SetCaller lets Ziz phone businesses (voice calls).
 func (a *Agent) SetCaller(c Caller) { a.caller = c }
 
+// SetTicketonClient replaces the default ticketon.kz client New() wires in —
+// New always registers ticketon_movies/ticketon_sessions unconditionally
+// (see ticketonCatalogTools), so a harness that must never reach the real
+// internet (tools/prompt-eval, задача "Промпты, часть 2" п.2) needs a way
+// to point them at a local fixture server instead.
+func (a *Agent) SetTicketonClient(c *ticketon.Client) { a.ticketon = c }
+
 // SetPlaces enables find_places (2GIS or OpenStreetMap).
 func (a *Agent) SetPlaces(f places.Finder) { a.places = f }
 
@@ -389,9 +404,9 @@ func (a *Agent) SetMemory(m *memory.Store) {
 }
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
-	a := &Agent{llm: llm, kino: k, weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
+	a := &Agent{llm: llm, kino: k, ticketon: ticketon.New(), weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
+	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

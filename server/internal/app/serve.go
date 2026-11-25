@@ -137,6 +137,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 			a.kinoBookingMgr.router = r
 		}
 	}
+	if a.ticketonBookingMgr != nil {
+		// No live-view plumbing needed here at all — see ticketonbooking.go.
+		a.ticketonBookingMgr.router = r
+	}
 
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
 		return err
@@ -279,6 +283,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 	a.startGovDocuments(ctx, d, wg)
 	a.startPlatonus(ctx, d, wg)
 	a.startKinoBookingIdleCloser(ctx, wg)
+	a.startTicketonBookingIdleCloser(ctx, wg)
 	if a.elders != nil {
 		a.agent.SetElderNotifier(a.elderNotifier(d))
 		a.startElders(ctx, d, wg)

@@ -86,11 +86,28 @@ type Cover struct {
 	Headline string `json:"headline"`
 }
 
+// SeatmapSeat is one seat in a "seatmap" message's row — see Message.Rows.
+type SeatmapSeat struct {
+	Place string `json:"place"`
+	// X is Place parsed as a number — kino.kz's own seat numbering already
+	// carries the aisle gap (a row can jump straight from 7 to 11) — not a
+	// raw pixel coordinate: the client lays seats out by X, not by array
+	// index, so the illustration's aisles match kino.kz's own.
+	X      int    `json:"x"`
+	Status string `json:"status"` // "free" | "other" | "taken"
+}
+
+// SeatmapRow is one hall row, left to right.
+type SeatmapRow struct {
+	Label string        `json:"label"`
+	Seats []SeatmapSeat `json:"seats"`
+}
+
 // Message mirrors mobile/src/api/types.ts's Message & MessageBody, flattened
 // into one struct: Type selects which of the other fields apply, the rest
 // stay zero and are omitted. The server only ever produces "text", "choices",
-// "link" and "image" (see Translate) — "event", "voice" and "poll" are not
-// produced here, though a future feature may reuse the shape.
+// "link", "image" and "seatmap" (see Translate) — "event", "voice" and "poll"
+// are not produced here, though a future feature may reuse the shape.
 type Message struct {
 	ID        string `json:"id"`
 	ChatID    string `json:"chatId"`
@@ -104,12 +121,14 @@ type Message struct {
 
 	Options []ChoiceOption `json:"options,omitempty"` // choices
 
-	Title string `json:"title,omitempty"` // link
+	Title string `json:"title,omitempty"` // link, seatmap
 	Host  string `json:"host,omitempty"`  // link
 	URL   string `json:"url,omitempty"`   // link
 	Cover *Cover `json:"cover,omitempty"` // link
 
 	URI string `json:"uri,omitempty"` // image
+
+	Rows []SeatmapRow `json:"rows,omitempty"` // seatmap
 }
 
 // SkillAuthor mirrors Skill.author in mobile/src/api/types.ts: a
