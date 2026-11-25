@@ -16,3 +16,4 @@ server/internal/docgen/testdata/out/
 server/internal/docgenai/testdata/out/
 server/internal/app/testdata/out/
 .claude/settings.local.json
+server/whatsapp/whatsapp
