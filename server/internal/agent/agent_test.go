@@ -80,6 +80,18 @@ func (s *scriptedLLM) Create(_ context.Context, r claude.Request) (*claude.Respo
 	return resp, nil
 }
 
+// sysText joins every block of a request's System — persona.go now splits
+// it into a cached static prefix and an uncached dynamic suffix (see
+// buildSystemBlocks), so a test checking for one piece of content must not
+// assume it all lives in block 0 the way the single-block prompt used to.
+func sysText(sys []claude.Block) string {
+	var b strings.Builder
+	for _, blk := range sys {
+		b.WriteString(blk.Text)
+	}
+	return b.String()
+}
+
 func newTestAgent(t *testing.T, llm LLM) (*Agent, *store.Store) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -160,7 +172,7 @@ func TestToolLoopRemembersAndSchedules(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "+77713061616", "ещё раз"); err != nil {
 		t.Fatal(err)
 	}
-	sys := llm.reqs[2].System[0].Text
+	sys := sysText(llm.reqs[2].System)
 	if !strings.Contains(sys, "зовут Рауан") {
 		t.Fatal("fact missing from system prompt")
 	}
@@ -216,7 +228,7 @@ func TestCityUnknownThenLearned(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "wa:1", "я в шымкенте"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(llm.reqs[0].System[0].Text, "НЕИЗВЕСТЕН") {
+	if !strings.Contains(sysText(llm.reqs[0].System), "not yet KNOWN") {
 		t.Fatal("new user: prompt must say the city is unknown")
 	}
 	if u := st.User("wa:1", 0); u.City != 18 {
@@ -225,7 +237,7 @@ func TestCityUnknownThenLearned(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "wa:1", "что в кино?"); err != nil {
 		t.Fatal(err)
 	}
-	if sys := llm.reqs[2].System[0].Text; !strings.Contains(sys, "Шымкент (запомнен)") {
+	if sys := sysText(llm.reqs[2].System); !strings.Contains(sys, "Шымкент (remembered)") {
 		t.Fatalf("prompt must carry the learned city:\n%s", sys)
 	}
 }
@@ -418,7 +430,7 @@ func TestSystemPromptOffersBriefingOnce(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "u1", "привет"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(llm.reqs[0].System[0].Text, "briefing_offered") {
+	if !strings.Contains(sysText(llm.reqs[0].System), "briefing_offered") {
 		t.Fatal("prompt should nudge Ziz to offer the briefing once")
 	}
 
@@ -429,7 +441,7 @@ func TestSystemPromptOffersBriefingOnce(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "u1", "ещё раз"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(llm.reqs[1].System[0].Text, "briefing_offered") {
+	if strings.Contains(sysText(llm.reqs[1].System), "briefing_offered") {
 		t.Fatal("must not nudge again once already offered")
 	}
 
@@ -440,8 +452,8 @@ func TestSystemPromptOffersBriefingOnce(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "u1", "ещё раз"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(llm.reqs[2].System[0].Text, "Утренний брифинг включён на 08:00") {
-		t.Fatalf("prompt should state the briefing is on:\n%s", llm.reqs[2].System[0].Text)
+	if sys := sysText(llm.reqs[2].System); !strings.Contains(sys, "The morning briefing is on for 08:00") {
+		t.Fatalf("prompt should state the briefing is on:\n%s", sys)
 	}
 }
 
@@ -573,13 +585,14 @@ func TestHandleSkipsThumbsUpFallbackAfterShowOptions(t *testing.T) {
 	}
 }
 
-// TestHandleAddsLanguageReminderMatchingLastMessage is the regression test
-// for replying in Russian after an all-English exchange: persona.go's own
-// "answer in the last message's language" line is one sentence inside a
-// long, mostly-Russian prompt, easy to lose track of — a dedicated system
-// block written in the detected language itself is a stronger, separately
-// verifiable signal.
-func TestHandleAddsLanguageReminderMatchingLastMessage(t *testing.T) {
+// TestHandleAddsLanguageReminderForAnyLanguage replaces the old per-language
+// detection test (Reply in English / Отвечай на русском / Жауапты қазақ
+// тілінде): langReminder now names no specific language and no closed list
+// at all, so the exact same reminder block goes out regardless of what
+// language the person's message used — English here, Turkish in the
+// second call — there's nothing to detect, so there's nothing it can get
+// wrong for a language Ziz was never told about.
+func TestHandleAddsLanguageReminderForAnyLanguage(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{
 		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Sure thing!"}}},
 	}}
@@ -588,17 +601,16 @@ func TestHandleAddsLanguageReminderMatchingLastMessage(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "u1", "Hello! Find me some movie tickets."); err != nil {
 		t.Fatal(err)
 	}
-	system := llm.reqs[0].System
-	found := false
-	for _, b := range system {
-		if strings.Contains(b.Text, "Reply in English") {
-			found = true
-		}
-		if strings.Contains(b.Text, "Отвечай на русском") {
-			t.Fatalf("system prompt had the Russian reminder for an English message: %+v", system)
-		}
+	const want = "exact same language as the person's very last message"
+	if sys := sysText(llm.reqs[0].System); !strings.Contains(sys, want) {
+		t.Fatalf("system prompt missing the language reminder: %q", sys)
 	}
-	if !found {
-		t.Fatalf("system prompt missing the English reminder: %+v", system)
+
+	llm.resps = []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Tabii ki!"}}}}
+	if _, err := a.Handle(context.Background(), "u1", "Merhaba! Sinema bileti bulabilir misin?"); err != nil {
+		t.Fatal(err)
+	}
+	if sys := sysText(llm.reqs[1].System); !strings.Contains(sys, want) {
+		t.Fatalf("the reminder must not depend on detecting a specific language (Turkish here): %q", sys)
 	}
 }

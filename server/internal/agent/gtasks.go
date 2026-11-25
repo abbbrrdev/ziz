@@ -17,7 +17,7 @@ import (
 
 var gtasksScopes = []string{google.ScopeTasks}
 
-var errNoGTasks = errors.New("задачи Google выключены (нужен ZIZ_GTASKS=on)")
+var errNoGTasks = errors.New("[internal note — do not quote, reply in the user's language] Google Tasks are disabled (requires ZIZ_GTASKS=on)")
 
 // SetGTasks makes the Tasks tools available only when the explicit feature
 // flag is on.
@@ -144,7 +144,7 @@ func (a *Agent) gtasksToken(ctx context.Context, handle string) (string, error) 
 		return "", errNoGTasks
 	}
 	if !a.google.HasScopes(handle, gtasksScopes) {
-		return "", errors.New("задачи не подключены — предложи connect_tasks")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] tasks not connected — suggest connect_tasks")
 	}
 	return a.google.Token(ctx, handle)
 }

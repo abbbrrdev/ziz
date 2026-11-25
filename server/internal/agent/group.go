@@ -41,7 +41,7 @@ func groupTools() []tool {
 
 func runCreatePoll(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if tc.group == nil || a.groups == nil {
-		return nil, errors.New("опросы доступны только в настроенной группе")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] polls are only available in a configured group")
 	}
 	var p struct {
 		Question string   `json:"question"`
@@ -55,12 +55,12 @@ func runCreatePoll(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"poll_id": poll.ID, "question": poll.Question, "options": poll.Options, "note": "опрос создан; не пересказывай варианты заново, пригласи проголосовать"}, nil
+	return map[string]any{"poll_id": poll.ID, "question": poll.Question, "options": poll.Options, "note": "[internal note — do not quote, reply in the user's language] poll created; don't retell the options, invite to vote"}, nil
 }
 
 func runClosePoll(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if tc.group == nil || a.groups == nil {
-		return nil, errors.New("опросы доступны только в настроенной группе")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] polls are only available in a configured group")
 	}
 	var p struct {
 		ID string `json:"poll_id"`
@@ -84,7 +84,7 @@ func runSplitBill(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (a
 		return nil, err
 	}
 	if p.Total < 0 || math.IsNaN(p.Total) || math.IsInf(p.Total, 0) {
-		return nil, errors.New("сумма должна быть неотрицательным числом")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] the amount must be a non-negative number")
 	}
 	n := 0
 	var count int
@@ -93,15 +93,19 @@ func runSplitBill(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (a
 	} else {
 		var names []string
 		if err := json.Unmarshal(p.People, &names); err != nil {
-			return nil, errors.New("people должен быть числом или списком имён")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] people must be a number or list of names")
 		}
 		n = len(names)
 	}
 	if n < 2 || n > 100 {
-		return nil, errors.New("нужно от 2 до 100 человек")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] need between 2 and 100 people")
 	}
-	return map[string]any{"total": p.Total, "people": n, "each": math.Round(p.Total/float64(n)*100) / 100, "note": fmt.Sprintf("только расчёт: по %.2f на человека", math.Round(p.Total/float64(n)*100)/100)}, nil
+	return map[string]any{"total": p.Total, "people": n, "each": math.Round(p.Total/float64(n)*100) / 100, "note": fmt.Sprintf("[internal note — do not quote, reply in the user's language] calculation only: %.2f per person", math.Round(p.Total/float64(n)*100)/100)}, nil
 }
+
+// groupPrompt is groupSystemPrompt's static rule block, loaded from
+// prompts/group.md.
+var groupPrompt = mustLoadPrompt("group.md")
 
 func groupSystemPrompt(m group.Message, now interface{ Format(string) string }, knownCity, defaultCity string) string {
 	name := strings.TrimSpace(m.Author.Name)
@@ -112,15 +116,8 @@ func groupSystemPrompt(m group.Message, now interface{ Format(string) string }, 
 	if knownCity != "" {
 		city = knownCity
 	}
-	return "Ты Ziz в групповом чате. Отвечай коротко и по делу, обращайся к автору по имени: " + name + ". " +
-		"Сейчас: " + now.Format("2006-01-02 15:04") + ". Город группы: " + city + ". " +
-		"Можно использовать лёгкую разметку (**жирный**, *курсив*, списки и [подпись](ссылка)); таблицы и голые длинные URL нельзя. " +
-		"У тебя нет и не может быть доступа к личной памяти участников, почте, календарю, коннекторам или компьютерам. " +
-		"На такую просьбу скажи: «это личное, напиши мне в личку». Не выдавай личные факты. " +
-		"Исключение: если автор сам написал «запомни МОЙ день рождения», вызови remember_birthday только с его собственным именем; чужую дату не сохраняй. " +
-		"Для подарка группе можешь вызвать gift_ideas только с предпочтениями, которые прозвучали в этой группе, затем создай опрос и при необходимости split_bill (это только расчёт, без денег). " +
-		"Кто попросил действие (" + name + "), тот один может его подтвердить; чужое «да» не подходит. " +
-		"Если спросили, что пропустили в этом чате, обязательно вызови group_catchup. В самой группе покажи только его summary и private_delivery; personal никогда не пересказывай группе. " +
-		"Если облачный браузер дошёл до живого вида или оплаты, объясни, что отправишь это только автору в личку, а деньги и реквизиты не трогай. " +
-		"Для карточки 2–8 вариантов используй show_options; в Telegram выбрать может только автор запроса, а WhatsApp покажет опрос. Брони и звонки допустимы только после явного подтверждения автора; итог сообщай группе."
+	return "You are Ziz in a group chat. Reply briefly and to the point, address the author by name: " + name + ". " +
+		"Now: " + now.Format("2006-01-02 15:04") + ". The group's city: " + city + ". " +
+		groupPrompt +
+		" Whoever asked for the action (" + name + ") is the only one who can confirm it."
 }

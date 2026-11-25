@@ -63,7 +63,7 @@ func TestRunShowOptionsAlreadyShown(t *testing.T) {
 	}
 	res, ok := out.(map[string]any)
 	note, _ := res["note"].(string)
-	if !ok || res["shown"] != false || !strings.Contains(note, "не упоминай карточку/кнопки") {
+	if !ok || res["shown"] != false || !strings.Contains(note, "already sent") {
 		t.Fatalf("result = %#v", out)
 	}
 }

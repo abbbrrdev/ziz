@@ -124,7 +124,7 @@ func TestElderGuardIgnoresBenignTextAndUsesSimplifiedPersona(t *testing.T) {
 		t.Fatalf("expected the model to be called once, got %d", len(llm.reqs))
 	}
 	sys := llm.reqs[0].System[0].Text
-	if !strings.Contains(sys, "Говори медленно") {
+	if !strings.Contains(sys, "Speak slowly") {
 		t.Fatalf("elder persona not used: %q", sys)
 	}
 	for _, def := range llm.reqs[0].Tools {

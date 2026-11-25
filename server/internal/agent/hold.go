@@ -73,17 +73,17 @@ func runHoldForMe(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		return nil, err
 	}
 	if a.holdCaller == nil {
-		return nil, errors.New("«повиси на линии» здесь недоступно (не настроена телефония)")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] 'hold for me' is not available here (telephony not configured)")
 	}
 	if a.tasks == nil {
 		return nil, errNoTasks
 	}
 	business, goal := strings.TrimSpace(p.Business), strings.TrimSpace(p.Goal)
 	if business == "" || goal == "" {
-		return nil, errors.New("нужны business и goal")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] need business and goal")
 	}
 	if a.store.User(tc.handle, 0).Phone == "" {
-		return nil, errors.New("нет сохранённого номера телефона — спроси номер и вызови set_my_phone, иначе соединять будет не с кем")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] no saved phone number — ask for the number and call set_my_phone, otherwise there's no one to connect to")
 	}
 
 	taskID := strings.TrimSpace(p.TaskID)
@@ -106,5 +106,5 @@ func runHoldForMe(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		return nil, err
 	}
 	return map[string]any{"task_id": taskID, "target": target,
-		"note": "звонок начался в фоне; скажи человеку коротко, что звонишь и соединишь, когда ответит оператор — прогресс придёт отдельно"}, nil
+		"note": "[internal note — do not quote, reply in the user's language] the call has started in the background; tell the person briefly that you're calling and will connect them when the operator answers — progress will come separately"}, nil
 }

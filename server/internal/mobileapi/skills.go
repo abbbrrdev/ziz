@@ -89,6 +89,16 @@ func (s *SkillsStore) enabledLocked(handle string, def SkillDef) bool {
 	return def.GloballyEnabled
 }
 
+// Enabled reports def's effective state for handle — the single-skill form
+// of Build, used by internal/agent's per-message prompt/tool gating
+// (agent.SkillGate) so it doesn't need a whole rendered list just to check
+// one id.
+func (s *SkillsStore) Enabled(handle string, def SkillDef) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enabledLocked(handle, def)
+}
+
 // Build renders defs for handle as the mobile Skill list.
 func (s *SkillsStore) Build(handle string, defs []SkillDef) []Skill {
 	s.mu.Lock()

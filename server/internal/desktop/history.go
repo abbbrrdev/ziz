@@ -64,7 +64,7 @@ func (h *Hub) recentContext(id string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Недавний разговор на этом компьютере (от старых к новым):\n")
+	b.WriteString("Recent conversation on this computer (oldest first):\n")
 	for _, e := range entries {
 		fmt.Fprintf(&b, "- %s\n", e.text)
 	}

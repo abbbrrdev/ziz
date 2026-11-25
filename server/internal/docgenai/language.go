@@ -33,10 +33,10 @@ func detectLanguage(explicit, topic, details string) string {
 func languageName(lang string) string {
 	switch lang {
 	case "kk":
-		return "казахском"
+		return "Kazakh"
 	case "en":
-		return "английском"
+		return "English"
 	default:
-		return "русском"
+		return "Russian"
 	}
 }

@@ -20,8 +20,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/desktop/prompts"
 	"github.com/rauan/ziz/internal/usage"
 )
+
+// mustLoadPrompt reads one of prompts/*.md at package init — embed.FS
+// content never changes at runtime, so a read error here means a broken
+// build, not a runtime condition.
+func mustLoadPrompt(file string) string {
+	b, err := prompts.Files.ReadFile(file)
+	if err != nil {
+		panic("desktop/prompts: " + file + ": " + err.Error())
+	}
+	return strings.TrimRight(string(b), "\n")
+}
 
 type deviceKey struct{}
 

@@ -36,7 +36,7 @@ func callTools() []tool {
 					phone = phoneFromHandle(tc.handle)
 				}
 				if phone == "" {
-					return nil, errors.New("номер не определить автоматически — спроси его и передай явно, в формате +7…")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] couldn't determine the number automatically — ask for it and pass it explicitly in format +7…")
 				}
 				norm, err := a.store.SetPhone(tc.handle, phone)
 				if err != nil {
@@ -100,7 +100,7 @@ func runCallMe(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any
 		return nil, errors.New("this time is already in the past")
 	}
 	if a.store.User(tc.handle, 0).Phone == "" {
-		return nil, errors.New("нет сохранённого номера телефона — спроси номер и вызови set_my_phone")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] no saved phone number — ask for it and call set_my_phone")
 	}
 	t, err := a.tasks.CreateCallMe(tc.handle, purpose, at)
 	if err != nil {

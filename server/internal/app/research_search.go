@@ -41,7 +41,7 @@ func newResearchSearcher(servers []agent.MCPServer) *researchSearcher {
 // Search implements research.SearchFunc's shape as a method value.
 func (s *researchSearcher) Search(ctx context.Context, query string) ([]research.SearchResult, error) {
 	if s == nil {
-		return nil, errors.New("поиск не настроен (нужен search MCP сервер с web_search)")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] search not configured (need search MCP server with web_search)")
 	}
 	args, err := researchSearchArguments(s.input, query)
 	if err != nil {

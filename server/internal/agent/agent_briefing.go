@@ -103,6 +103,8 @@ func (a *Agent) BriefingWidget(ctx context.Context, handle string) (widget.Brief
 	return data, nil
 }
 
+var briefingCardPrompt = mustLoadPrompt("briefing_card.md")
+
 // Briefing composes the morning briefing for handle: weather, air quality,
 // exchange rates and today's reminders, written by the model in Ziz's voice
 // as a card with one labeled section per kind of fact that has data.
@@ -119,13 +121,10 @@ func (a *Agent) Briefing(ctx context.Context, handle string) (string, error) {
 	for _, s := range sections {
 		fmt.Fprintf(&facts, "%s:\n%s\n\n", s.header, strings.Join(s.facts, "\n"))
 	}
-	prompt := "Собери утренний брифинг карточкой на " + now.Format("2006-01-02") + ": сначала жирным заголовок с сегодняшней датой " +
-		"(словами, по-русски), потом для каждого раздела ниже, у которого есть факты, — жирным его заголовок ровно как написан " +
-		"(эмодзи и всё), и под ним 1–2 коротких строки своими словами по его фактам. Разделы без фактов не упоминай и не выдумывай. " +
-		"Факты:\n" + facts.String()
+	prompt := strings.NewReplacer("{{DATE}}", now.Format("2006-01-02"), "{{FACTS}}", facts.String()).Replace(briefingCardPrompt)
 	resp, err := a.llm.Create(ctx, claude.Request{
 		MaxTokens: 300,
-		System:    []claude.Block{{Type: "text", Text: persona}},
+		System:    []claude.Block{{Type: "text", Text: a.staticPrompt(handle)}},
 		Messages:  []claude.Message{claude.UserText(prompt)},
 	})
 	if err != nil {

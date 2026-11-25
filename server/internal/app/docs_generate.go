@@ -113,10 +113,10 @@ func (m *docManager) Generate(ctx context.Context, owner string, req agent.Gener
 	switch kind {
 	case docgen.Xlsx, docgen.Docx, docgen.Pptx:
 	default:
-		return agent.DocResult{}, fmt.Errorf("doc_generate: неизвестный тип документа %q", req.Kind)
+		return agent.DocResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] doc_generate: unknown document type %q", req.Kind)
 	}
 	if m.gen.normal == nil {
-		return agent.DocResult{}, fmt.Errorf("doc_generate не настроен")
+		return agent.DocResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] doc_generate not configured")
 	}
 	// The same tool call can be emitted twice by the model in one turn. The
 	// document generation may still run again (and return its own result), but

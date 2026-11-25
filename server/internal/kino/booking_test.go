@@ -11,6 +11,16 @@ func TestSeatFree(t *testing.T) {
 	}
 }
 
+func TestSalesClosed(t *testing.T) {
+	closedPage := "Продажа на этот сеанс закрыта кинотеатром\nКинотеатр закрыл продажу билетов на этот сеанс. Пожалуйста, выберите другое время или другой кинотеатр.\n← Выбрать другой сеанс"
+	if !SalesClosed(closedPage) {
+		t.Fatal("expected the cinema's closed-sales banner to be detected")
+	}
+	if SalesClosed("Ряд 5, место 8 — свободно") {
+		t.Fatal("a normal ticket page must not be reported as sales-closed")
+	}
+}
+
 func TestHallPlanSeatLookup(t *testing.T) {
 	plan := HallPlan{Seats: []Seat{
 		{Row: "5", Place: "8", Status: 1},

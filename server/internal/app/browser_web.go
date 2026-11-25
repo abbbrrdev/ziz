@@ -153,9 +153,21 @@ func (a *app) handleBrowserView(w http.ResponseWriter, r *http.Request) {
 	if view.PaymentURL != "" {
 		payButton = `<p><a class="pay" href="/s/view/` + view.SessionID + `/pay">Открыть оплату у себя</a></p>`
 	}
-	body := `<p class="warn">Вы управляете браузером Ziz. Не вводите здесь данные карты.</p><p>Вход, CAPTCHA и SMS-код вводите сами. Действия бронирования и записи сначала подтверди в чате с Ziz.</p>` + payButton + `
-<img id="screen" alt="Экран браузера"><div><input id="text" autocomplete="off" placeholder="Текст для текущего поля"><button id="send">Ввести</button></div><p id="status"></p>
-<style>body{max-width:1320px!important}.warn{background:#fff2cc;padding:12px;border-radius:8px;font-weight:700}.pay{display:inline-block;background:#1769aa;color:white;padding:12px 18px;border-radius:8px;text-decoration:none}#screen{width:100%;max-width:1280px;touch-action:none;border:1px solid #aaa}input{font-size:18px;padding:10px;width:min(70%,600px)}button{font-size:18px;padding:10px}</style>
+	body := `<p class="warn">Вы управляете браузером Ziz. Не вводите здесь данные карты.</p><p class="hint">Вход, CAPTCHA и SMS-код вводите сами. Действия бронирования и записи сначала подтверди в чате с Ziz.</p>` + payButton + `
+<div class="screen-wrap"><img id="screen" alt="Экран браузера"></div><div class="row"><input id="text" autocomplete="off" placeholder="Текст для текущего поля"><button id="send">Ввести</button></div><p id="status"></p>
+<style>
+body{max-width:720px!important;padding:0 16px!important}
+h1{font-size:19px;font-weight:600;margin:0 0 14px}
+.warn{background:#fff2cc;padding:12px 14px;border-radius:10px;font-weight:600;font-size:14px;margin:0 0 8px}
+.hint{color:#666;font-size:14px;margin:0 0 14px}
+.pay{display:inline-block;background:#1769aa;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600;margin-bottom:14px}
+.screen-wrap{background:#eee;border-radius:14px;overflow:hidden;border:1px solid #ddd;line-height:0}
+#screen{width:100%;touch-action:none;display:block}
+.row{display:flex;gap:8px;margin-top:12px}
+input{font-size:16px;padding:12px 14px;flex:1;min-width:0;border:1px solid #ccc;border-radius:10px}
+button{font-size:16px;padding:12px 20px;border:none;border-radius:10px;background:#1769aa;color:#fff;font-weight:600}
+#status{color:#c0392b;margin-top:8px;font-size:14px;min-height:1.2em}
+</style>
 <script>const sid=` + string(idJSON) + `,img=document.getElementById('screen'),status=document.getElementById('status');function refresh(){img.src='/s/view/'+sid+'/shot?t='+Date.now()}setInterval(refresh,1800);refresh();async function act(a){status.textContent='';const r=await fetch('/s/view/'+sid+'/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});if(!r.ok){status.textContent=await r.text()}else{setTimeout(refresh,250)}}img.addEventListener('pointerup',e=>{const r=img.getBoundingClientRect();act({type:'click',x:Math.round((e.clientX-r.left)*1280/r.width),y:Math.round((e.clientY-r.top)*800/r.height)})});img.addEventListener('wheel',e=>{e.preventDefault();act({type:'scroll',x:Math.round(e.offsetX*1280/img.clientWidth),y:Math.round(e.offsetY*800/img.clientHeight),scroll_y:Math.round(e.deltaY)})},{passive:false});document.getElementById('send').onclick=()=>{const x=document.getElementById('text');if(x.value){act({type:'type',text:x.value});x.value=''}};document.getElementById('text').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('send').click()}})</script>`
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 	web.WriteHTML(w, http.StatusOK, "Живой вид браузера Ziz", body)

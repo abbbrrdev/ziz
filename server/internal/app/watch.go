@@ -59,7 +59,7 @@ func newWatchManager(a *app, r router, st *watch.Store) *watchManager {
 // person never supplies an arbitrary URL under the National Bank's name.
 func (wm *watchManager) CreateNBKRate(_ context.Context, owner, query, currency string, threshold float64, direction string) (watch.Watch, error) {
 	if n, limit := wm.store.CountActive(owner), wm.a.cfg.WatchersPerUser; n >= limit {
-		return watch.Watch{}, fmt.Errorf("уже %d активных наблюдений (максимум %d) — останови одно (watch_cancel), чтобы добавить новое", n, limit)
+		return watch.Watch{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] already %d active watches (limit %d) — stop one (watch_cancel) to add a new one", n, limit)
 	}
 	now := wm.a.now()
 	return wm.store.Create(watch.Watch{
@@ -72,14 +72,14 @@ func (wm *watchManager) CreateNBKRate(_ context.Context, owner, query, currency 
 // Create implements agent.WatchActions.
 func (wm *watchManager) Create(ctx context.Context, owner, query, rawURL string, priceMin, priceMax float64) (watch.Watch, error) {
 	if n, limit := wm.store.CountActive(owner), wm.a.cfg.WatchersPerUser; n >= limit {
-		return watch.Watch{}, fmt.Errorf("уже %d активных наблюдений (максимум %d) — останови одно (watch_cancel), чтобы добавить новое", n, limit)
+		return watch.Watch{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] already %d active watches (limit %d) — stop one (watch_cancel) to add a new one", n, limit)
 	}
 	ok, reason, err := watch.CheckAccess(ctx, wm.http, rawURL)
 	if err != nil {
-		return watch.Watch{}, fmt.Errorf("не похоже на рабочую ссылку: %w", err)
+		return watch.Watch{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] doesn't look like a working link: %w", err)
 	}
 	if !ok {
-		return watch.Watch{}, fmt.Errorf("не могу следить за этим сайтом: %s", reason)
+		return watch.Watch{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] can't watch this site: %s", reason)
 	}
 	now := wm.a.now()
 	return wm.store.Create(watch.Watch{
@@ -98,7 +98,7 @@ func (wm *watchManager) List(owner string) []watch.Watch { return wm.store.List(
 func (wm *watchManager) Cancel(owner, fragment string) ([]string, error) {
 	matches := wm.store.FindActiveByQuery(owner, fragment)
 	if len(matches) == 0 {
-		return nil, errors.New("не нашёл активное наблюдение с таким описанием")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] no active watch with that description found")
 	}
 	if len(matches) > 1 {
 		names := make([]string, len(matches))

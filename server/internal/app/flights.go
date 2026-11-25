@@ -51,11 +51,11 @@ const flightsCacheNote = "Цены из кэша Aviasales, точная цен�
 func (m *flightManager) Search(ctx context.Context, owner string, req agent.FlightSearchRequest) (string, error) {
 	origin, ok := flights.ResolveCity(req.Origin)
 	if !ok {
-		return "", fmt.Errorf("не понял город «%s» — назови его точнее (например, Алматы или ALA)", req.Origin)
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't understand city %q — be more specific (e.g. Almaty or ALA)", req.Origin)
 	}
 	destination, ok := flights.ResolveCity(req.Destination)
 	if !ok {
-		return "", fmt.Errorf("не понял город «%s» — назови его точнее (например, Дубай или DXB)", req.Destination)
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't understand city %q — be more specific (e.g. Dubai or DXB)", req.Destination)
 	}
 	spec, err := dateSpecFromRequest(req)
 	if err != nil {
@@ -72,7 +72,7 @@ func (m *flightManager) Search(ctx context.Context, owner string, req agent.Flig
 
 	offers, err := m.provider.PricesForDates(ctx, q)
 	if err != nil {
-		return "", fmt.Errorf("не получилось найти билеты: %w", err)
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't find flights: %w", err)
 	}
 	if _, err := m.a.usage.RecordContext(usage.With(ctx, owner, usage.FeatureFlights),
 		usage.Event{Provider: "travelpayouts", Model: "prices_for_dates", Requests: 1}); err != nil {
@@ -88,7 +88,7 @@ func (m *flightManager) Search(ctx context.Context, owner string, req agent.Flig
 		m.reply(ctx, owner, routeLabel, ranked)
 	}
 
-	note := fmt.Sprintf("показал %d вариантов %s", shown, routeLabel)
+	note := fmt.Sprintf("[internal note — do not quote, reply in the user's language] showed %d options %s", shown, routeLabel)
 	if req.Watch {
 		note += "; " + m.maybeCreateWatch(ctx, owner, origin, destination, departureAt, returnAt, req)
 	}
@@ -139,16 +139,16 @@ func (m *flightManager) maybeCreateWatch(ctx context.Context, owner, origin, des
 		threshold = req.MaxPrice
 	}
 	if threshold <= 0 {
-		return "слежение не создано: нужна цена-порог"
+		return "watch not created: price threshold needed"
 	}
 	if m.a.watchManager == nil {
-		return "слежение выключено (нужен ZIZ_WATCHERS=on)"
+		return "watches disabled (need ZIZ_WATCHERS=on)"
 	}
 	_, err := m.a.watchManager.CreateFlightWatch(ctx, owner, origin, destination, departureAt, returnAt, req.DirectOnly, threshold)
 	if err != nil {
-		return "слежение не создано: " + err.Error()
+		return "watch not created: " + err.Error()
 	}
-	return fmt.Sprintf("слежение создано, порог %.0f ₸", threshold)
+	return fmt.Sprintf("watch created, threshold %.0f KZT", threshold)
 }
 
 func dateSpecFromRequest(req agent.FlightSearchRequest) (flights.DateSpec, error) {
@@ -156,7 +156,7 @@ func dateSpecFromRequest(req agent.FlightSearchRequest) (flights.DateSpec, error
 	switch mode {
 	case flights.DateWeekend, flights.DateMonth, flights.DateRange, flights.DateExact:
 	default:
-		return flights.DateSpec{}, fmt.Errorf("не понял, на какие даты искать — назови точный день, месяц или «на выходные»")
+		return flights.DateSpec{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't understand what dates to search — say the exact day, month or \"for a weekend\"")
 	}
 	return flights.DateSpec{Mode: mode, Day: req.Day, DayEnd: req.DayEnd, Month: req.Month, Year: req.Year}, nil
 }

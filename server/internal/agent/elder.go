@@ -138,39 +138,41 @@ func elderAlarmReply(e elder.Elder) string {
 	return "Позвони сейчас 103 или 112. Я уже написал твоим близким."
 }
 
+// elderPrompt is the static, non-parameterized middle of elderSystemPrompt
+// — how to talk, what's allowed, the revoke rule — loaded from
+// prompts/elder.md (English; {{LANGUAGE}} is substituted below). The
+// dynamic greeting/helpers/schedule/notes around it stay in Go, same as
+// persona.go's dynamicPrompt.
+var elderPrompt = mustLoadPrompt("elder.md")
+
 // elderSystemPrompt replaces persona.go's systemPrompt entirely for an
-// elder conversation: short, simple, one step at a time, no jargon.
+// elder conversation: short, simple, one step at a time, no jargon. The
+// language rule is explicit and NOT open-ended like the main persona's
+// (задача "Промпты, часть 2" п.1): an elder calls in by voice, over an
+// ordinary phone, so there is no typed message to detect a language
+// from — default to Russian/Kazakh, whichever e.Language actually says.
 func elderSystemPrompt(e elder.Elder, now time.Time) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Ты — Ziz, помощник %s по обычному телефону. Сейчас %s.\n\n", e.Name, now.Format("15:04, Monday 02.01.2006"))
-	b.WriteString("Как говорить:\n")
-	b.WriteString("- Говори медленно, короткими простыми предложениями. Без иностранных и технических слов.\n")
-	b.WriteString("- Один шаг за раз: не задавай два вопроса сразу, дождись ответа на первый.\n")
-	b.WriteString("- После каждого шага переспроси и подтверди: «Записал: к стоматологу во вторник в 10, верно?»\n")
-	b.WriteString("- Если есть несколько вариантов на выбор — назови их пронумерованным списком «1. …, 2. …, 3. …» и спроси номер, не жди нажатия кнопки.\n")
+	lang := "Russian"
 	if e.Language == "kk" {
-		fmt.Fprintf(&b, "- Говори по-казахски, если %s сама говорит по-казахски; иначе — по-русски.\n", e.Name)
+		lang = "Kazakh"
 	}
-	b.WriteString("\nМожно: записать к врачу или в другое место, напомнить то, что уже назначено, позвать близкого через call_relative, ответить на обычный вопрос.\n")
-	b.WriteString("Нельзя: платить самому, просить номер карты, код из СМС или пароль, менять что-то без явного «да» в этом разговоре. " +
-		"Деньги и данные карты никогда не проходят через тебя — это всегда делает сам человек.\n")
-	b.WriteString("\nЕсли она(он) своими словами попросит больше не звонить и не помогать, не рассказывать близким о подозрительных звонках и " +
-		"самочувствии, или не присылать им вечерний итог — вызови elder_revoke с area=help/alerts/digest соответственно, один раз на каждую " +
-		"названную область, без уточняющих вопросов о причине.\n")
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are Ziz, %s's assistant on an ordinary phone. It is now %s.\n\n", e.Name, now.Format("15:04, Monday 02.01.2006"))
+	b.WriteString(strings.ReplaceAll(elderPrompt, "{{LANGUAGE}}", lang))
 	if len(e.Helpers) > 0 {
-		b.WriteString("\nЕё близкие (зови через call_relative по имени):")
+		b.WriteString("\n\nHer/his relatives (call them via call_relative by name):")
 		for _, h := range e.Helpers {
 			fmt.Fprintf(&b, " %s;", h.Name)
 		}
 	}
 	if len(e.Schedule) > 0 {
-		b.WriteString("\n\nЕё расписание напоминаний (отвечай по нему на «какие таблетки» и похожее, не выдумывай):")
+		b.WriteString("\n\nHer/his reminder schedule (answer \"what pills\" and similar from this, never invent it):")
 		for _, r := range e.Schedule {
 			fmt.Fprintf(&b, "\n- %s: %s", r.Time, r.Text)
 		}
 	}
 	if e.Notes != "" {
-		fmt.Fprintf(&b, "\n\nЧто важно о ней помнить: %s", e.Notes)
+		fmt.Fprintf(&b, "\n\nWhat matters to remember about her/him: %s", e.Notes)
 	}
 	return b.String()
 }
@@ -282,7 +284,7 @@ func elderTools() []tool {
 
 func runElderAdd(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if a.elders == nil {
-		return nil, errors.New("режим для старших выключен")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] elder mode is disabled")
 	}
 	var p struct{ Name, Phone, HelperName, Language string }
 	if err := json.Unmarshal(in, &p); err != nil {
@@ -308,7 +310,7 @@ func runElderRecheckConsent(ctx context.Context, a *Agent, tc toolCtx, in json.R
 
 func startElderConsentCall(ctx context.Context, a *Agent, e elder.Elder) (any, error) {
 	if a.elderConsentCaller == nil {
-		return map[string]any{"phone": e.Phone, "consent_call": "unavailable", "note": "звонки выключены — согласие нужно получить иначе"}, nil
+		return map[string]any{"phone": e.Phone, "consent_call": "unavailable", "note": "[internal note — do not quote, reply in the user's language] calls are off — consent must be obtained another way"}, nil
 	}
 	if err := a.elderConsentCaller(ctx, e); err != nil {
 		return map[string]any{"phone": e.Phone, "consent_call": "failed", "error": err.Error()}, nil
@@ -329,7 +331,7 @@ func runElderReportsOff(_ context.Context, a *Agent, tc toolCtx, in json.RawMess
 
 func runElderList(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 	if a.elders == nil {
-		return nil, errors.New("режим для старших выключен")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] elder mode is disabled")
 	}
 	list := a.elders.List(tc.handle)
 	out := make([]map[string]any, 0, len(list))
@@ -388,7 +390,7 @@ func runElderScheduleResume(_ context.Context, a *Agent, tc toolCtx, in json.Raw
 // her schedule or consents.
 func (a *Agent) elderOwnedBy(handle string, in json.RawMessage) (elder.Elder, error) {
 	if a.elders == nil {
-		return elder.Elder{}, errors.New("режим для старших выключен")
+		return elder.Elder{}, errors.New("[internal note — do not quote, reply in the user's language] elder mode is disabled")
 	}
 	var p struct{ Phone string }
 	if err := json.Unmarshal(in, &p); err != nil {
@@ -396,17 +398,17 @@ func (a *Agent) elderOwnedBy(handle string, in json.RawMessage) (elder.Elder, er
 	}
 	e, ok := a.elders.FindByPhone(p.Phone)
 	if !ok {
-		return elder.Elder{}, errors.New("профиль не найден")
+		return elder.Elder{}, errors.New("[internal note — do not quote, reply in the user's language] profile not found")
 	}
 	if !slices.ContainsFunc(e.Helpers, func(h elder.Helper) bool { return h.Handle == handle }) {
-		return elder.Elder{}, errors.New("это не твой профиль")
+		return elder.Elder{}, errors.New("[internal note — do not quote, reply in the user's language] this is not your profile")
 	}
 	return e, nil
 }
 
 func runCallRelative(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if tc.elder == nil {
-		return nil, errors.New("call_relative доступен только в режиме для старших")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] call_relative is only available in elder mode")
 	}
 	var p struct{ Who, Reason string }
 	if err := json.Unmarshal(in, &p); err != nil {
@@ -417,7 +419,7 @@ func runCallRelative(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		return strings.Contains(strings.ToLower(h.Name), strings.ToLower(who)) || strings.Contains(strings.ToLower(who), strings.ToLower(h.Name))
 	})
 	if i < 0 {
-		return nil, fmt.Errorf("не нашёл среди близких %q — уточни имя", who)
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't find %q among relatives — clarify the name", who)
 	}
 	helper := tc.elder.Helpers[i]
 	text := fmt.Sprintf("📞 %s просит, чтобы вы ей позвонили.", tc.elder.Name)
@@ -425,7 +427,7 @@ func runCallRelative(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		text += " Причина: " + strings.TrimSpace(p.Reason)
 	}
 	if a.notifyHelpers == nil {
-		return nil, errors.New("не получилось написать близкому — попробуй позже")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] couldn't message the relative — try later")
 	}
 	if err := a.notifyHelpers(ctx, []string{helper.Handle}, text); err != nil {
 		return nil, err
@@ -439,7 +441,7 @@ func runCallRelative(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 // docs/architecture/elder.md.
 func runElderRevoke(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if tc.elder == nil {
-		return nil, errors.New("elder_revoke доступен только в разговоре со старшим")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] elder_revoke is only available in conversation with an elder")
 	}
 	var p struct{ Area string }
 	if err := json.Unmarshal(in, &p); err != nil {

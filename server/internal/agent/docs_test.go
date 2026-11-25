@@ -118,7 +118,7 @@ func TestDocToolsKeepNewDocumentsSeparateFromExplicitEdits(t *testing.T) {
 	// «Сделай таблицу» must create a new document, even when the model
 	// accidentally tries to update an earlier one first.
 	newCtx := toolCtx{handle: "tg:1", userText: "Сделай таблицу бюджета"}
-	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, newCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Такси",2500]]}]}`)); err == nil || !strings.Contains(err.Error(), "новый документ") {
+	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, newCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Такси",2500]]}]}`)); err == nil || !strings.Contains(err.Error(), "new document") {
 		t.Fatalf("new request must reject doc_update, err=%v", err)
 	}
 	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, newCtx, newTable); err != nil {
@@ -131,7 +131,7 @@ func TestDocToolsKeepNewDocumentsSeparateFromExplicitEdits(t *testing.T) {
 	// The object, not «сделай», selects the operation: a column belongs to
 	// an existing table, while a table is a new document.
 	columnCtx := toolCtx{handle: "tg:1", userText: "Сделай колонку категория"}
-	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, columnCtx, newTable); err == nil || !strings.Contains(err.Error(), "правку") {
+	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, columnCtx, newTable); err == nil || !strings.Contains(err.Error(), "edits") {
 		t.Fatalf("column request must reject doc_create, err=%v", err)
 	}
 	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, columnCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_column","sheet":"Траты","name":"Категория","type":"text"}]}`)); err != nil {
@@ -140,7 +140,7 @@ func TestDocToolsKeepNewDocumentsSeparateFromExplicitEdits(t *testing.T) {
 
 	// «Добавь в прошлую» must update an existing document, never create one.
 	editCtx := toolCtx{handle: "tg:1", userText: "Добавь такси в прошлую таблицу"}
-	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, editCtx, newTable); err == nil || !strings.Contains(err.Error(), "правку") {
+	if _, err := a.toolIndex["doc_create"].run(context.Background(), a, editCtx, newTable); err == nil || !strings.Contains(err.Error(), "edits") {
 		t.Fatalf("explicit edit must reject doc_create, err=%v", err)
 	}
 	if _, err := a.toolIndex["doc_update"].run(context.Background(), a, editCtx, json.RawMessage(`{"id":"old-doc","patch":[{"op":"add_rows","sheet":"Траты","rows":[["Такси",2500]]}]}`)); err != nil {

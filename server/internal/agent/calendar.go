@@ -16,7 +16,7 @@ import (
 // free time before proposing it to a business, adding/changing/removing
 // events, and connecting either Google Calendar or the built-in Ziz one.
 
-var errNoCalendar = errors.New("календарь не настроен на сервере")
+var errNoCalendar = errors.New("[internal note — do not quote, reply in the user's language] calendar is not configured on the server")
 
 const defaultEventDuration = time.Hour
 
@@ -226,7 +226,7 @@ func runCalendarAddEvent(ctx context.Context, a *Agent, tc toolCtx, in json.RawM
 				conflicts[i] = b.Start.In(a.loc).Format("15:04") + "–" + b.End.In(a.loc).Format("15:04")
 			}
 			return map[string]any{"conflict": conflicts,
-				"note": "это время пересекается с другим событием; спроси человека и, если он согласен, повтори с force:true"}, nil
+				"note": "[internal note — do not quote, reply in the user's language] this time overlaps with another event; ask the person and if they agree, retry with force:true"}, nil
 		}
 	}
 

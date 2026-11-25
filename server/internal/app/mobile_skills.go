@@ -40,6 +40,41 @@ func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
 	}
 }
 
+// agentModuleSkillID maps internal/agent's static-prompt module ids
+// (persona.go's promptModules) to the mobile app's personal skill-toggle
+// id, for the modules that actually have one. Most modules (kino, memory,
+// reminders, …) have no mobile toggle at all — skillGate below leaves
+// those vacuously enabled, gated only by their own ZIZ_* flag.
+var agentModuleSkillID = map[string]string{
+	"google":            "google",
+	"flights":           "flights",
+	"platonus":          "platonus",
+	"bookings_outreach": "calls",
+	"calls":             "calls",
+	"helpers":           "food",
+}
+
+// skillGate is agent.SkillGate: whether handle personally enabled
+// moduleID, for the subset of modules with a corresponding mobile skill
+// (agentModuleSkillID). Wired once at startup (main.go) — a.mobile may
+// still be nil then (ZIZ_MOBILE is set up later, in serve.go); that's fine,
+// this reads it fresh on every call.
+func (a *app) skillGate(handle, moduleID string) bool {
+	if a.mobile == nil {
+		return true
+	}
+	skillID, mapped := agentModuleSkillID[moduleID]
+	if !mapped {
+		return true
+	}
+	for _, def := range a.mobileSkillDefs(handle) {
+		if def.ID == skillID {
+			return a.mobile.skills.Enabled(handle, def)
+		}
+	}
+	return true
+}
+
 func (a *app) handleMobileSkillsList(w http.ResponseWriter, _ *http.Request, handle string) {
 	writeMobileJSON(w, http.StatusOK, map[string]any{"skills": a.mobile.skills.Build(handle, a.mobileSkillDefs(handle))})
 }

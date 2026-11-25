@@ -8,7 +8,7 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 )
 
-var errNoPlatonus = errors.New("Platonus не подключён (нужен ZIZ_PLATONUS=on)")
+var errNoPlatonus = errors.New("[internal note — do not quote, reply in the user's language] Platonus isn't connected (needs ZIZ_PLATONUS=on)")
 
 // SetPlatonus makes the Platonus tools available only when the explicit
 // feature flag is on. Personal only, same reasoning as govTools — exclude
@@ -65,7 +65,7 @@ func personalPlatonus(a *Agent, tc toolCtx) error {
 		return errNoPlatonus
 	}
 	if tc.group != nil {
-		return errors.New("Platonus доступен только в личном чате")
+		return errors.New("[internal note — do not quote, reply in the user's language] Platonus is available only in personal chat")
 	}
 	return nil
 }

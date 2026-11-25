@@ -36,9 +36,9 @@ func briefingTools() []tool {
 					return nil, err
 				}
 				if v == "" {
-					return "брифинг выключен", nil
+					return "[internal note — do not quote, reply in the user's language] briefing is off", nil
 				}
-				return "брифинг включён на " + v, nil
+				return "[internal note — do not quote, reply in the user's language] briefing is on at " + v, nil
 			},
 		},
 		{
@@ -57,12 +57,12 @@ func briefingTools() []tool {
 					if err != nil {
 						return nil, err
 					}
-					return map[string]any{"text": text, "note": "отправь этот текст человеку как обычное сообщение"}, nil
+					return map[string]any{"text": text, "note": "[internal note — do not quote, reply in the user's language] send this text to the person as a regular message"}, nil
 				}
 				if err := a.briefingSender.SendBriefingNow(ctx, tc.handle); err != nil {
 					return nil, err
 				}
-				return map[string]any{"sent": true, "note": "брифинг уже отправлен отдельным сообщением; не пересказывай его, просто коротко подтверди"}, nil
+				return map[string]any{"sent": true, "note": "[internal note — do not quote, reply in the user's language] briefing was already sent as a separate message; don't retell it, just confirm briefly"}, nil
 			},
 		},
 		{

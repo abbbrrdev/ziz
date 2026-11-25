@@ -12,7 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/gov"
 )
 
-var errNoGov = errors.New("госуслуги и авто выключены (нужен ZIZ_GOV=on)")
+var errNoGov = errors.New("[internal note — do not quote, reply in the user's language] gov services and auto are disabled (requires ZIZ_GOV=on)")
 
 // SetGov makes private document memory available only when the explicit
 // feature flag is on. These tools are not group-safe and groupToolDefs keeps
@@ -86,7 +86,7 @@ func personalGov(a *Agent, tc toolCtx) error {
 		return errNoGov
 	}
 	if tc.group != nil {
-		return errors.New("документы и авто доступны только в личном чате")
+		return errors.New("[internal note — do not quote, reply in the user's language] documents and auto are available only in personal chat")
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func runDocList(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any
 	for _, doc := range docs {
 		out = append(out, safeDocument(doc))
 	}
-	return map[string]any{"documents": out, "note": "покажи только эти поля; ИИН и номера документов не хранятся"}, nil
+	return map[string]any{"documents": out, "note": "[internal note — do not quote, reply in the user's language] show only these fields; IIN and document numbers are not stored"}, nil
 }
 
 func runDocRemove(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -173,7 +173,7 @@ func runGovGuide(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (a
 	return map[string]any{
 		"title": guide.Title, "steps": guide.Steps, "bring": guide.Bring,
 		"official_url": guide.URL, "note": guide.Note,
-		"privacy": "не проси и не повторяй ИИН, номера документов, ЭЦП, пароль или СМС-код; не входи и не оплачивай за человека",
+		"privacy": "[internal note — do not quote, reply in the user's language] don't ask for or repeat IIN, document numbers, digital signature, password or SMS code; don't log in or pay on behalf of the person",
 	}, nil
 }
 

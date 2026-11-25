@@ -131,7 +131,7 @@ func (m *docManager) Find(owner, id, sheet, query, column string) (agent.DocFind
 		return agent.DocFindResult{}, err
 	}
 	if spec.Kind != docgen.Xlsx {
-		return agent.DocFindResult{}, fmt.Errorf("doc_find работает только с xlsx, а этот документ — %s", spec.Kind)
+		return agent.DocFindResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] doc_find only works with xlsx, but this document is %s", spec.Kind)
 	}
 	matches, total, err := docgen.FindRows(*spec.Xlsx, sheet, query, column)
 	if err != nil {

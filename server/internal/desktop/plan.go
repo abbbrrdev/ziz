@@ -46,11 +46,7 @@ type ContentPreparer interface {
 	Prepare(ctx context.Context, info Info, request string) (ContentResult, error)
 }
 
-const planSystem = `Ты — планировщик задач на компьютере человека. По просьбе определи:
-1) action — что физически сделать на компьютере (открыть, кликнуть, напечатать, переключиться и т.п.), без самого текста содержания;
-2) needs_content — true, если для задачи нужен готовый текст: ЛЮБАЯ просьба «напиши/составь/сделай отчёт/письмо/текст/заметку/список о …» — это needs_content=true, даже если тема простая или звучит коротко (например «напиши отчёт о погоде», «составь список покупок», «напиши заметку про идею для подарка»); false — только если задача вообще не про текст (просто открыть/нажать/починить что-то, например «открой YouTube») или человек уже продиктовал весь нужный текст целиком в своей просьбе (тогда печатать/вставлять то, что он сказал, — не содержание, которое нужно готовить);
-3) content_request — если needs_content: коротко и точно, какой текст подготовить (тема, какие факты нужны, объём); иначе пустая строка.
-Отвечай только одним вызовом инструмента plan, без пояснений.`
+var planSystem = mustLoadPrompt("plan.md")
 
 const planToolSchema = `{"type":"object","required":["action","needs_content","content_request"],"properties":{
 	"action":{"type":"string"},
@@ -67,7 +63,7 @@ func (a *AgentDesktopRunner) planTask(ctx context.Context, instruction string) p
 	resp, err := a.LLM.Create(ctx, claude.Request{
 		Model: a.Model, MaxTokens: 400,
 		System:   []claude.Block{{Type: "text", Text: planSystem}},
-		Messages: []claude.Message{claude.UserText("Просьба: " + instruction)},
+		Messages: []claude.Message{claude.UserText("Request: " + instruction)},
 		Tools:    []claude.Tool{{Name: "plan", Description: "Решение о задаче и о том, нужен ли готовый текст.", InputSchema: json.RawMessage(planToolSchema)}},
 	})
 	if err != nil {
@@ -132,7 +128,7 @@ func (a *AgentDesktopRunner) prepareContent(ctx context.Context, info Info, inst
 // permanent rule against browsing for facts.
 func taskMessage(action, readyText string) string {
 	if readyText == "" {
-		return "Задача: " + action
+		return "Task: " + action
 	}
-	return fmt.Sprintf("Задача: %s\n\nТекст уже готов (его подготовил сервер его собственными инструментами) — вставь его инструментом paste как есть, слово в слово, не меняй и не сокращай. НЕ ищи и не проверяй эту информацию сам, не открывай сайты за фактами — открывай сайт только если это сама цель действия (например сайт документа, куда нужно вставить текст):\n\n%s", action, readyText)
+	return fmt.Sprintf("Task: %s\n\nThe text is already ready (the server prepared it with its own tools) — insert it with the paste tool exactly as-is, word for word, don't change or shorten it. Do NOT look up or verify this information yourself, don't open sites to get facts — only open a site if that's the action's own goal (e.g. the document's own site, where the text needs to be inserted):\n\n%s", action, readyText)
 }

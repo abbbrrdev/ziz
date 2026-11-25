@@ -66,7 +66,7 @@ func (a *Agent) SetDocsActions(actions DocsActions) {
 	}
 }
 
-var errNoDocs = errors.New("документы выключены (нужен ZIZ_DOCS=on)")
+var errNoDocs = errors.New("[internal note — do not quote, reply in the user's language] documents disabled (requires ZIZ_DOCS=on)")
 
 // DocumentReplyContext is appended by channel ingress only when a message is
 // a reply to one of Ziz's own /d/<token> links. It lets document tools treat
@@ -142,11 +142,11 @@ func requireDocumentAction(userText string, want documentAction) error {
 	case got == want:
 		return nil
 	case got == documentActionCreate:
-		return errors.New("человек просит новый документ: не изменяй прежний, используй doc_create или doc_generate")
+		return errors.New("[internal note — do not quote, reply in the user's language] the person is asking for a new document: don't change the previous one, use doc_create or doc_generate")
 	case got == documentActionUpdate:
-		return errors.New("человек явно просит правку прежнего документа: сначала найди его через doc_list/doc_get, затем используй doc_update; новый документ не создавай")
+		return errors.New("[internal note — do not quote, reply in the user's language] the person explicitly asks for edits to the previous document: first find it through doc_list/doc_get, then use doc_update; don't create a new document")
 	default:
-		return errors.New("неясно, нужен новый документ или правка прежнего: сначала вызови ask_choice с вариантами «Новая таблица» и «Дополнить прошлую», затем дождись выбора")
+		return errors.New("[internal note — do not quote, reply in the user's language] it's unclear if a new document or edits to the previous one are needed: first call ask_choice with options 'New table' and 'Add to the previous one', then wait for a choice")
 	}
 }
 
@@ -246,7 +246,7 @@ func docTools() []tool {
 					return a.docs.UpdatePatch(ctx, tc.handle, p.ID, p.Title, p.Patch)
 				}
 				if len(p.Spec) == 0 {
-					return nil, errors.New("нужен spec (целиком) или patch (список операций)")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] need either spec (complete) or patch (list of operations)")
 				}
 				spec, err := buildDocSpec(p.Kind, p.Spec)
 				if err != nil {
@@ -357,22 +357,22 @@ func buildDocSpec(kind string, raw json.RawMessage) (docgen.Spec, error) {
 	case docgen.Xlsx:
 		var s docgen.XlsxSpec
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return docgen.Spec{}, fmt.Errorf("не разобрал spec для xlsx: %w", err)
+			return docgen.Spec{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't parse xlsx spec: %w", err)
 		}
 		return docgen.Spec{Kind: docgen.Xlsx, Xlsx: &s}, nil
 	case docgen.Docx:
 		var s docgen.DocxSpec
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return docgen.Spec{}, fmt.Errorf("не разобрал spec для docx: %w", err)
+			return docgen.Spec{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't parse docx spec: %w", err)
 		}
 		return docgen.Spec{Kind: docgen.Docx, Docx: &s}, nil
 	case docgen.Pptx:
 		var s docgen.PptxSpec
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return docgen.Spec{}, fmt.Errorf("не разобрал spec для pptx: %w", err)
+			return docgen.Spec{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't parse pptx spec: %w", err)
 		}
 		return docgen.Spec{Kind: docgen.Pptx, Pptx: &s}, nil
 	default:
-		return docgen.Spec{}, fmt.Errorf("неизвестный тип документа %q: ожидается xlsx, docx или pptx", kind)
+		return docgen.Spec{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] unknown document type %q: expected xlsx, docx, or pptx", kind)
 	}
 }

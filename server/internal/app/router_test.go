@@ -71,6 +71,26 @@ func TestSplitPreviewMessagesMatchesHelperLinks(t *testing.T) {
 	}
 }
 
+// TestSplitPreviewMessagesMatchesLiveViewLinks checks the one-time browser
+// live-view /s/<token> link (internal/web.OneTimeLink) — used by web_task's
+// CAPTCHA/SMS handoff and kino booking's login link — gets the same
+// treatment, despite its token looking different (two base64url parts
+// joined by a dot, not a single slug).
+func TestSplitPreviewMessagesMatchesLiveViewLinks(t *testing.T) {
+	r := router{publicURL: "https://ziz.example"}
+	text := "Войди по одноразовой ссылке:\nhttps://ziz.example/s/eyJpIjoiYWJjIn0.dGVzdC1zaWc\nНапиши, когда войдёшь."
+	got := splitPreviewMessages(text, r.previewLinkPattern())
+	want := []string{"Войди по одноразовой ссылке:", "https://ziz.example/s/eyJpIjoiYWJjIn0.dGVzdC1zaWc", "Напиши, когда войдёшь."}
+	if len(got) != len(want) {
+		t.Fatalf("got %d parts, want %d: %q", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("part %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 // TestSplitPreviewMessagesIgnoresLinkMixedWithText checks the "только из
 // URL" rule: a line that pairs the link with any other text on the same
 // line is not split out — it already won't get a preview card either way,

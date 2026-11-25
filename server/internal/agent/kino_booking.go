@@ -8,7 +8,7 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 )
 
-var errNoKinoBooking = errors.New("бронь мест в kino.kz выключена (нужен ZIZ_KINO_BOOKING=on)")
+var errNoKinoBooking = errors.New("[internal note — do not quote, reply in the user's language] kino.kz seat booking is off (needs ZIZ_KINO_BOOKING=on)")
 
 // KinoBooking is app-owned because reserving a seat needs a real, logged-in
 // browser session (internal/browser + internal/kino's authenticated calls) —
@@ -56,9 +56,18 @@ type KinoSeatsResult struct {
 	HallName    string     `json:"hall_name,omitempty"`
 	TheatreName string     `json:"theatre_name,omitempty"`
 	Seats       []KinoSeat `json:"seats,omitempty"`
-	// Shown is true when a visual seat-map card was already sent directly
-	// (Telegram Widgets, see internal/app/kino_seatmap.go) — Seats is empty
-	// in that case, and the model should not also describe/re-list seats.
+	// Discounts is the hall's available ticket types, independent of any
+	// specific seat — populated whenever Seats itself isn't (Shown==true),
+	// since a free-typed answer to a seat-map screenshot ("ряд 6, место 3,
+	// студенческий") still needs a discount_id to call movie_reserve_seat
+	// with; Telegram's own widget tap flow ignores this (it resolves the
+	// discount itself, see internal/app/kino_seatmap.go's handleKinoSeatmapTap).
+	Discounts []KinoDiscount `json:"discounts,omitempty"`
+	// Shown is true when a visual seat-map card or screenshot was already
+	// sent directly (Telegram Widgets or a live kino.kz screenshot, see
+	// internal/app/kino_seatmap.go / kinobooking.go's sendSeatScreenshot) —
+	// Seats is empty in that case, and the model should not also
+	// describe/re-list seats.
 	Shown bool `json:"-"`
 }
 
@@ -101,7 +110,12 @@ func kinoBookingTools() []tool {
 				Name: "movie_seats",
 				Description: "Показать свободные места и цены по типам билета для конкретного сеанса (session_id/cinema_id — из kino_sessions, movie_name/age_restriction — из kino_movies). " +
 					"Если человек ещё не входил в kino.kz в этом разговоре, вернётся login_link — пришли его как есть одной строкой и попроси войти самому (это не ты вводишь, вход по одноразовому коду). " +
-					"После того как человек напишет, что вошёл, вызови снова.",
+					"После того как человек напишет, что вошёл, вызови снова. " +
+					"Если вернулось shown=true — карта мест уже отправлена отдельной карточкой/картинкой, твой ответ в этом ходе должен остаться пустым; " +
+					"когда человек потом назовёт ряд, место и тип билета текстом, бери discount_id для movie_reserve_seat из поля discounts (сопоставь по названию тарифа), а не выдумывай и не пересказывай это поле человеку. " +
+					"Если человек назвал только ряд и место, без типа билета — НЕ вызывай movie_seats снова (карта уже показана и не изменилась): " +
+					"просто спроси обычным текстом, какой тип билета, перечисли варианты из уже полученного discounts. " +
+					"Как только тип билета известен — сразу вызывай movie_reserve_seat, не переспрашивая лишний раз.",
 				InputSchema: schema(`{"type":"object","required":["movie_id","movie_name","age_restriction","cinema_id","session_id"],"properties":{
 					"movie_id":{"type":"integer"},"movie_name":{"type":"string"},"age_restriction":{"type":"string","description":"например «16», как в kino_movies"},
 					"cinema_id":{"type":"integer"},"session_id":{"type":"integer"},
@@ -144,7 +158,7 @@ func personalKinoBooking(a *Agent, tc toolCtx) error {
 		return errNoKinoBooking
 	}
 	if tc.group != nil {
-		return errors.New("бронь билетов доступна только в личном чате")
+		return errors.New("[internal note — do not quote, reply in the user's language] ticket booking is available only in personal chat")
 	}
 	return nil
 }
@@ -176,8 +190,19 @@ func runKinoSeats(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		return nil, err
 	}
 	if result.Shown {
-		claude.TurnFrom(ctx).MarkCardShown("[показал карту мест на сеанс]")
-		return map[string]any{"shown": true, "note": "карта мест уже показана отдельным сообщением; дождись ответа человека"}, nil
+		claude.TurnFrom(ctx).MarkCardShown("[showed seat map for the session]")
+		// Keep this note as terse and purely procedural as ask_choice's own
+		// ("options already sent as a separate message; don't repeat them and
+		// wait for the person's reply", buttons.go) — a longer, explanation-style note
+		// here once read as something to paraphrase back to the person
+		// instead of a silent-wait signal, and the model answered with that
+		// paraphrase in English even though the person had just written in
+		// Russian (see movie_reserve_seat's description for the discount_id
+		// mechanics instead of repeating them here).
+		return map[string]any{
+			"shown": true, "discounts": result.Discounts,
+			"note": "[internal note — do not quote, reply in the user's language] seat map already shown as a separate message; wait for the person's reply",
+		}, nil
 	}
 	return result, nil
 }

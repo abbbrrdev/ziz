@@ -12,7 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 )
 
-var errNoCodeAgents = errors.New("ИИ-программисты выключены на сервере (нужен ZIZ_CODE_AGENTS=on)")
+var errNoCodeAgents = errors.New("[internal note — do not quote, reply in the user's language] AI programmers are off on the server (need ZIZ_CODE_AGENTS=on)")
 
 const codeTaskConfirmationTTL = 15 * time.Minute
 
@@ -144,18 +144,18 @@ func runCodeTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 		return nil, errNoCodeAgents
 	}
 	if tc.automation {
-		return nil, errors.New("автоматизация не может запускать ИИ-программистов; предложи это человеку")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] automation can't run AI programmers; suggest it to the person")
 	}
 	var p CodeTaskRequest
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
 	}
 	if (p.Repo == "") == (p.Device == "" || p.Dir == "") {
-		return nil, errors.New("нужен либо repo, либо device и dir — не оба и не ни один")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] need either repo or device and dir — not both and not neither")
 	}
 	desktopMode := p.Device != ""
 	if desktopMode && strings.EqualFold(p.Agent, "cursor") {
-		return nil, errors.New("Cursor запускаю только через GitHub (@cursor) — на твоём Mac у него нет песочницы")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] I only run Cursor via GitHub (@cursor) — it doesn't have a sandbox on your Mac")
 	}
 
 	// Desktop mode gets an extra, one-time gate per (handle, device, agent):
@@ -166,8 +166,8 @@ func runCodeTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 			a.rememberCodeTaskConfirmation(tc.handle, warnHash)
 			return map[string]any{
 				"confirmation_required": true, "agent": p.Agent, "device": p.Device, "dir": p.Dir,
-				"warning": fmt.Sprintf("Первый запуск %s на «%s»: он получит доступ к папке «%s» и сможет менять в ней файлы. Продолжить?", p.Agent, p.Device, p.Dir),
-				"note":    "Это одноразовое предупреждение для этого компьютера и агента. Дождись явного «да», затем повтори вызов с теми же agent/device/dir/task — дальше будет обычное подтверждение запуска задачи.",
+				"warning": fmt.Sprintf("[internal note — do not quote, reply in the user's language] First run of %s on \"%s\": it will get access to folder \"%s\" and can modify files in it. Continue?", p.Agent, p.Device, p.Dir),
+				"note":    "[internal note — do not quote, reply in the user's language] This is a one-time warning for this computer and agent. Wait for explicit \"yes\", then retry with the same agent/device/dir/task — after that there will be normal task confirmation.",
 			}, nil
 		}
 		if err := a.codeAgents.MarkDeviceAgentWarned(tc.handle, p.Device, p.Agent); err != nil {
@@ -184,11 +184,11 @@ func runCodeTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 		}
 		resp := map[string]any{
 			"confirmation_required": true, "agent": p.Agent, "where": where, "task": p.Task,
-			"note": "Покажи человеку, что собираешься запустить, и дождись явного «да» в следующем сообщении. Затем повтори вызов без изменений agent/repo/device/dir/task.",
+			"note": "[internal note — do not quote, reply in the user's language] Show the person what I'm about to run and wait for explicit \"yes\" in the next message. Then retry the call without changes to agent/repo/device/dir/task.",
 		}
 		if p.Repo != "" {
 			if public, err := a.codeAgents.RepoPublic(ctx, tc.handle, p.Repo); err == nil && public {
-				resp["warning"] = "⚠️ Репозиторий публичный: текст задачи увидят все."
+				resp["warning"] = "⚠️ [internal note — do not quote, reply in the user's language] Repository is public: everyone can see the task text."
 			}
 		}
 		return resp, nil
@@ -201,7 +201,7 @@ func runCodeTaskPush(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		return nil, errNoCodeAgents
 	}
 	if tc.automation {
-		return nil, errors.New("автоматизация не может пушить за человека")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] automation can't push on behalf of the person")
 	}
 	var p struct{ ID string }
 	if err := json.Unmarshal(in, &p); err != nil {
@@ -215,7 +215,7 @@ func runCodeTaskPush(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		a.rememberCodeTaskConfirmation(tc.handle, hash)
 		return map[string]any{
 			"confirmation_required": true, "id": p.ID,
-			"note": "Покажи человеку diff этой задачи (code_task_status) и дождись явного «да». Затем повтори вызов с тем же id.",
+			"note": "[internal note — do not quote, reply in the user's language] Show the person the diff of this task (code_task_status) and wait for explicit \"yes\". Then retry the call with the same id.",
 		}, nil
 	}
 	return a.codeAgents.Push(ctx, tc.handle, p.ID)

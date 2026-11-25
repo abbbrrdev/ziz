@@ -13,6 +13,7 @@ import (
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/kino"
+	"github.com/rauan/ziz/internal/mobileapi"
 )
 
 // kinoSessionIdleTimeout closes a person's kino.kz Chrome profile after this
@@ -87,12 +88,54 @@ func (m *kinoBookingManager) ensureTicketsPage(ctx context.Context, sess *browse
 	return sess.Navigate(ctx, m.ticketURL(movieID, seanceID, cinemaID, cityID))
 }
 
+// errSalesClosed means kino.kz itself has closed sales for this showtime —
+// true regardless of login, so checkSalesClosed runs before any auth check
+// and short-circuits straight to a chat answer instead of a login link that
+// would only lead the person to a dead live-view page.
+var errSalesClosed = errors.New("[internal note — do not quote, reply in the user's language] the cinema closed ticket sales for this showtime — suggest viewing at a different time or cinema via kino_sessions")
+
+// checkSalesClosed reads the ticket page's own visible text for kino.kz's
+// "sales closed" banner. A VisibleText error is swallowed (best-effort) so
+// the normal HallPlan/login-link flow still runs and surfaces whatever the
+// real problem turns out to be.
+func (m *kinoBookingManager) checkSalesClosed(ctx context.Context, sess *browser.Session) error {
+	text, err := sess.VisibleText(ctx)
+	if err != nil {
+		return nil
+	}
+	if kino.SalesClosed(text) {
+		return errSalesClosed
+	}
+	return nil
+}
+
+// sendSeatScreenshot sends a real screenshot of the live, already-logged-in
+// kino.kz ticket page — the mobile app's current stand-in for a proper
+// seat-map card (see the commented-out sendKinoSeatmapMobile call in Seats).
+// ok=false (no error) means it isn't applicable (not a mobile-originated
+// turn) or the screenshot/send failed; either way the caller falls back to
+// the plain text seat list.
+func (m *kinoBookingManager) sendSeatScreenshot(ctx context.Context, sess *browser.Session, owner, caption string) bool {
+	if _, ok := mobileapi.CaptureFrom(ctx); !ok {
+		return false
+	}
+	shot, err := sess.Screenshot(ctx)
+	if err != nil || len(shot) == 0 {
+		return false
+	}
+	if err := m.router.SendPhoto(ctx, owner, shot, caption); err != nil {
+		m.a.log.Warn("kino seat screenshot: send", "err", err)
+		return false
+	}
+	return true
+}
+
 // loginLink issues a one-time live-view link pointed at owner's kino session,
 // reusing web_task's existing plumbing (see browser_web.go's generalized
 // liveView.Resolve) rather than building a second one.
 func (m *kinoBookingManager) loginLink(owner string) (string, error) {
 	if m.a.browserLinks == nil {
-		return "", errors.New("живой вид браузера не настроен (нужны те же OPENAI_API_KEY/ZIZ_PUBLIC_URL/ZIZ_SECRET_KEY, что и для web_task)")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] live browser view is not configured (needs the same OPENAI_API_KEY/ZIZ_PUBLIC_URL/ZIZ_SECRET_KEY as web_task)")
 	}
 	sessionKey := "kino:" + owner
 	token, err := m.a.browserLinks.Issue(sessionKey)
@@ -118,10 +161,13 @@ func (m *kinoBookingManager) loginLink(owner string) (string, error) {
 func (m *kinoBookingManager) Seats(ctx context.Context, owner string, in agent.KinoSeatsInput) (agent.KinoSeatsResult, error) {
 	sess, err := m.session(ctx, owner)
 	if err != nil {
-		return agent.KinoSeatsResult{}, fmt.Errorf("не смог открыть браузер: %w", err)
+		return agent.KinoSeatsResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't open browser: %w", err)
 	}
 	if err := m.ensureTicketsPage(ctx, sess, in.MovieID, in.SeanceID, in.CinemaID, in.CityID); err != nil {
-		return agent.KinoSeatsResult{}, fmt.Errorf("не открылась страница kino.kz: %w", err)
+		return agent.KinoSeatsResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] kino.kz page didn't open: %w", err)
+	}
+	if err := m.checkSalesClosed(ctx, sess); err != nil {
+		return agent.KinoSeatsResult{}, err
 	}
 	plan, err := m.kino.HallPlan(ctx, sess, in.CityID, in.SeanceID, "")
 	if errors.Is(err, kino.ErrNotLoggedIn) {
@@ -142,10 +188,30 @@ func (m *kinoBookingManager) Seats(ctx context.Context, owner string, in agent.K
 		Owner: owner, MovieID: in.MovieID, MovieName: in.MovieName, AgeRestriction: in.AgeRestriction,
 		CinemaID: in.CinemaID, SeanceID: in.SeanceID, CityID: in.CityID, Plan: plan,
 	}
+	// The hall's whole ticket-type catalog, independent of any one seat — a
+	// screenshot (or widget) leaves the model with no per-seat Seats/Discounts
+	// of its own, but it still needs a discount_id once the person names a
+	// seat and ticket type in plain text, see KinoSeatsResult.Discounts.
+	hallDiscounts := make([]agent.KinoDiscount, len(plan.Discounts))
+	for i, d := range plan.Discounts {
+		hallDiscounts[i] = agent.KinoDiscount{ID: d.DiscountID, Name: d.Name, Price: d.Price}
+	}
 	if shown, werr := m.a.sendKinoSeatmap(ctx, title, owner, plan, ctxInfo); werr != nil {
 		m.a.log.Warn("kino seatmap: falling back to plain list", "err", werr)
 	} else if shown {
-		return agent.KinoSeatsResult{Shown: true}, nil
+		return agent.KinoSeatsResult{Shown: true, Discounts: hallDiscounts}, nil
+	}
+	// The hand-built mobile seat-map card (every seat laid out in its own
+	// illustrated grid) kept shipping with rough edges the real kino.kz page
+	// never has — wrong row order, unclear colors, no way to act on a tap
+	// beyond re-sending plain text that just reopens the same card. Disabled
+	// in favor of a real screenshot of the live, already-logged-in kino.kz
+	// page below; see sendKinoSeatmapMobile/buildSeatmapRows to revive it.
+	// if m.a.sendKinoSeatmapMobile(ctx, title, owner, plan) {
+	// 	return agent.KinoSeatsResult{Shown: true}, nil
+	// }
+	if m.sendSeatScreenshot(ctx, sess, owner, title) {
+		return agent.KinoSeatsResult{Shown: true, Discounts: hallDiscounts}, nil
 	}
 	result := agent.KinoSeatsResult{HallName: plan.HallName, TheatreName: plan.TheatreName}
 	for _, seat := range bestFreeSeats(plan, 6) {
@@ -193,10 +259,13 @@ func bestFreeSeats(plan kino.HallPlan, n int) []kino.Seat {
 func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent.KinoReserveInput) (agent.KinoReservation, error) {
 	sess, err := m.session(ctx, owner)
 	if err != nil {
-		return agent.KinoReservation{}, fmt.Errorf("не смог открыть браузер: %w", err)
+		return agent.KinoReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't open browser: %w", err)
 	}
 	if err := m.ensureTicketsPage(ctx, sess, in.MovieID, in.SeanceID, in.CinemaID, in.CityID); err != nil {
-		return agent.KinoReservation{}, fmt.Errorf("не открылась страница kino.kz: %w", err)
+		return agent.KinoReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] kino.kz page didn't open: %w", err)
+	}
+	if err := m.checkSalesClosed(ctx, sess); err != nil {
+		return agent.KinoReservation{}, err
 	}
 	plan, err := m.kino.HallPlan(ctx, sess, in.CityID, in.SeanceID, "")
 	if errors.Is(err, kino.ErrNotLoggedIn) {
@@ -211,7 +280,7 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 	}
 	seat, ok := plan.Seat(in.Row, in.Place)
 	if !ok || !seat.Free() {
-		return agent.KinoReservation{}, errors.New("это место уже занято или не найдено — обнови через movie_seats")
+		return agent.KinoReservation{}, errors.New("[internal note — do not quote, reply in the user's language] this seat is taken or not found — refresh via movie_seats")
 	}
 	var discount *kino.Discount
 	for _, d := range plan.DiscountsFor(seat) {
@@ -222,7 +291,7 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 		}
 	}
 	if discount == nil {
-		return agent.KinoReservation{}, errors.New("такой тип билета недоступен для этого места — выбери из discount_id, который вернул movie_seats")
+		return agent.KinoReservation{}, errors.New("[internal note — do not quote, reply in the user's language] this ticket type is not available for this seat — choose from discount_id returned by movie_seats")
 	}
 
 	reserved, err := m.kino.Reserve(ctx, sess, kino.ReserveRequest{
@@ -234,7 +303,7 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 		}},
 	})
 	if err != nil {
-		return agent.KinoReservation{}, fmt.Errorf("не получилось забронировать место: %w", err)
+		return agent.KinoReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't reserve the seat: %w", err)
 	}
 
 	seanceAt := time.Now().UTC()
@@ -255,10 +324,40 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 	if err != nil {
 		// The reservation itself (not yet an invoice) has no cancel endpoint
 		// we know of — it releases itself after kino.kz's own 5-minute hold.
-		return agent.KinoReservation{}, fmt.Errorf("забронировал место, но не получилось создать заказ — бронь сама снимется через 5 минут: %w", err)
+		return agent.KinoReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] reserved the seat but couldn't create an order — reservation will be released in 5 minutes: %w", err)
+	}
+	checkoutURL := m.kino.CheckoutURL(in.MovieID, in.SeanceID, invoice.ID, in.CinemaID, in.CityID)
+	// That checkout page is kino.kz's own first-party page — it needs the
+	// same logged-in session Ziz's browser has, which the person's own phone
+	// browser never shares (they only ever logged in inside Ziz's live view),
+	// so handing it over as-is just shows kino.kz's own error page. Kazakh
+	// ticket sites hand off to a standalone payment gateway (Kaspi/Epay/
+	// Homebank/…) for the actual payment, and those are public — if the
+	// already-logged-in session lands on one, prefer that link instead; same
+	// detection web_task already uses for its own payment handoff (see
+	// browser.PaymentRisk). Best effort: if navigation fails or the checkout
+	// page needs a click before it gets there, this silently falls back to
+	// the plain checkout link, same as before.
+	if err := sess.Navigate(ctx, checkoutURL); err == nil {
+		if risk, rerr := sess.PaymentRisk(ctx); rerr == nil && risk.PaymentURL != "" {
+			checkoutURL = risk.PaymentURL
+		}
+		// There is no way for the person to check what the authenticated
+		// session itself sees at checkoutURL — the live view has no address
+		// bar, only clicks/typing on whatever is already open — so send it
+		// as a screenshot alongside the link. Doubles as the one diagnostic
+		// that actually distinguishes "needs a session the phone doesn't
+		// have" (this screenshot shows a normal order) from "the checkout
+		// request itself is wrong" (this screenshot errors too, logged in
+		// and all) without needing a second round trip to find out.
+		orderTitle := "Заказ: " + plan.TheatreName
+		if plan.HallName != "" {
+			orderTitle += ", " + plan.HallName
+		}
+		m.sendSeatScreenshot(ctx, sess, owner, orderTitle)
 	}
 	return agent.KinoReservation{
-		CheckoutURL:      m.kino.CheckoutURL(in.MovieID, in.SeanceID, invoice.ID, in.CinemaID, in.CityID),
+		CheckoutURL:      checkoutURL,
 		Amount:           invoice.Amount,
 		ExpiresInMinutes: 5,
 		InvoiceID:        invoice.ID,
@@ -269,7 +368,7 @@ func (m *kinoBookingManager) Reserve(ctx context.Context, owner string, in agent
 func (m *kinoBookingManager) Cancel(ctx context.Context, owner string, invoiceID int, reservationID string, seanceID int) error {
 	sess, err := m.session(ctx, owner)
 	if err != nil {
-		return fmt.Errorf("не смог открыть браузер: %w", err)
+		return fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't open browser: %w", err)
 	}
 	return m.kino.CancelInvoice(ctx, sess, invoiceID, reservationID, seanceID)
 }

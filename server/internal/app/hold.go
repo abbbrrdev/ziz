@@ -25,19 +25,19 @@ func (a *app) wireHold(ctx context.Context, d *dispatcher, svc *voice.Service) {
 	}
 	a.agent.SetHoldCaller(func(_ context.Context, owner string, r agent.HoldCallRequest) (string, error) {
 		if !a.allowHold(owner) {
-			return "", errors.New("дневной лимит «повиси на линии» исчерпан — попробуй завтра")
+			return "", errors.New("[internal note — do not quote, reply in the user's language] daily \"hold for me\" limit exhausted — try tomorrow")
 		}
 		phone := r.Phone
 		if phone == "" {
 			cc, ok := findCallcenter(a.callcenters, r.Business)
 			if !ok {
-				return "", fmt.Errorf("не знаю номера колл-центра «%s» — найди его через find_places или веб-поиск и передай phone явно", r.Business)
+				return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] don't know the call center number for %q — find it via find_places or web search and pass phone explicitly", r.Business)
 			}
 			phone = cc.Phone
 		}
 		myPhone := a.store.User(owner, 0).Phone
 		if myPhone == "" {
-			return "", errors.New("нет сохранённого номера человека — вызови set_my_phone")
+			return "", errors.New("[internal note — do not quote, reply in the user's language] no saved person's phone number — call set_my_phone")
 		}
 		// the call outlives the message that asked for it: the app's context
 		target, err := svc.StartHold(ctx, voice.HoldRequest{
@@ -91,8 +91,8 @@ func (a *app) onHoldEvent(ctx context.Context, d *dispatcher, req voice.HoldRequ
 			a.recordUsage(usageCtx, usage.Event{Provider: "openai", Model: a.cfg.VoiceModel, Requests: 1, AudioSeconds: e.Waited.Seconds()})
 		}
 		a.advanceTask(ctx, d, req.Ref, fmt.Sprintf(
-			"звонок-ожидание в «%s» завершён: %s — %s (длилось %s). Если connected — закрой дело через task_done; "+
-				"если person_no_answer — извинись и предложи повторить; иначе скажи честно, что вышло, и предложи, что дальше",
+			"[internal note — do not quote, reply in the user's language] hold call at %q done: %s — %s (lasted %s). If connected — close the task via task_done; "+
+				"if person_no_answer — apologize and suggest retry; otherwise say honestly what happened and suggest what's next",
 			req.Business, e.Status, e.Detail, e.Waited))
 	}
 }

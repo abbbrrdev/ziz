@@ -327,7 +327,7 @@ func TestAgentDesktopRunnerRoutesPasteAndOpenURLAsClientNativeJobs(t *testing.T)
 // instead of repeating the same step.
 func TestAgentDesktopSystemPromptHasNavigationAndPasteRules(t *testing.T) {
 	sys := fmt.Sprintf(agentDesktopSystem, osHints("mac"))
-	for _, want := range []string{"open_url", "paste", "focus_window", "трёх разных попыток"} {
+	for _, want := range []string{"open_url", "paste", "focus_window", "three different attempts"} {
 		if !strings.Contains(sys, want) {
 			t.Fatalf("system prompt missing rule mentioning %q:\n%s", want, sys)
 		}
@@ -400,7 +400,7 @@ func TestContentPrepBeforeActionRestrictsOpenURLToTheActionSite(t *testing.T) {
 		t.Fatal("expected a plan call followed by at least one executor call")
 	}
 	exec0 := llm.requests[1].Messages[0].Content[0].Text
-	if !strings.Contains(exec0, "Погода в Астане: ясно, +5°C.") || !strings.Contains(exec0, "НЕ ищи") {
+	if !strings.Contains(exec0, "Погода в Астане: ясно, +5°C.") || !strings.Contains(exec0, "NOT look up") {
 		t.Fatalf("executor's first message missing ready text / no-search instruction: %q", exec0)
 	}
 	for _, j := range hands.jobs {
@@ -692,10 +692,10 @@ type fakePlannerLLM struct{}
 var planContentKeyword = regexp.MustCompile(`(?i)напиши|составь|отчёт|отчет|письмо|заметк|список`)
 
 func (fakePlannerLLM) Create(_ context.Context, req claude.Request) (*claude.Response, error) {
-	if len(req.System) > 0 && strings.Contains(req.System[0].Text, "планировщик") {
+	if len(req.System) > 0 && strings.Contains(req.System[0].Text, "planner") {
 		instr := ""
 		if len(req.Messages) > 0 && len(req.Messages[0].Content) > 0 {
-			instr = strings.TrimPrefix(req.Messages[0].Content[0].Text, "Просьба: ")
+			instr = strings.TrimPrefix(req.Messages[0].Content[0].Text, "Request: ")
 		}
 		needs := planContentKeyword.MatchString(instr)
 		contentReq := ""

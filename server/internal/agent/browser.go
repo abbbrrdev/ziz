@@ -18,7 +18,7 @@ func browserTools() []tool {
 		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам показывает ask_choice с точным содержимым — продолжай с confirmed=true только после нажатия «Да» в этой карточке. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"true только после подтверждения ожидающего действия в чате"}}}`)}, run: runWebTask},
 		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.browser == nil {
-				return nil, errors.New("облачный браузер не настроен")
+				return nil, errors.New("[internal note — do not quote, reply in the user's language] cloud browser is not set up")
 			}
 			return map[string]bool{"stopped": a.browser.Stop(tc.handle)}, nil
 		}},
@@ -36,7 +36,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		return nil, err
 	}
 	if a.browser == nil {
-		return nil, errors.New("облачный браузер выключен")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] cloud browser is turned off")
 	}
 	p.Instruction = strings.TrimSpace(p.Instruction)
 	if p.Instruction == "" {
@@ -50,7 +50,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		}
 		u, err := url.Parse(site)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return nil, errors.New("site должен быть адресом сайта http(s)")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] site must be an http(s) address")
 		}
 		p.Site = u.String()
 	}
@@ -65,7 +65,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		owner = tc.author.ID
 	}
 	if p.Confirmed && (!explicitYes(tc.userText) || requiresButton(a.browser) && !buttonYes(tc.userText) || !a.browser.Confirm(owner, linkID)) {
-		return nil, errors.New("не вижу ожидающего действия для подтверждения; спроси человека ещё раз")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] I don't see a pending action to confirm; ask the person again")
 	}
 	id, err := a.browser.StartAt(ctx, owner, linkID, p.Instruction, p.Site, p.Confirmed)
 	if err != nil {
@@ -74,7 +74,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 			return map[string]any{
 				"started":    false,
 				"session_id": active.ExistingSessionID(),
-				"note":       "облачный браузер уже выполняет задачу; не запускай новую и дождись её итога. Заменить её можно только через web_task_stop",
+				"note":       "[internal note — do not quote, reply in the user's language] cloud browser is already running a task; don't start a new one and wait for its result. You can only replace it via web_task_stop",
 			}, nil
 		}
 		return nil, err
@@ -87,7 +87,7 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if tc.group != nil && a.groups != nil {
 		a.groups.LinkBrowser(*tc.group, id)
 	}
-	return map[string]any{"started": true, "session_id": id, "note": "облачный браузер начал работу; напиши человеку, что займусь этим и пришлю итог"}, nil
+	return map[string]any{"started": true, "session_id": id, "note": "[internal note — do not quote, reply in the user's language] cloud browser is working; tell the person I'll handle this and send the result"}, nil
 }
 
 type buttonConfirmationBrowser interface{ RequiresButtonConfirmation() bool }

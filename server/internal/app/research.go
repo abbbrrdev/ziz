@@ -62,7 +62,7 @@ func (m *researchManager) Start(_ context.Context, owner string, req research.Re
 	m.mu.Lock()
 	if m.active[owner] {
 		m.mu.Unlock()
-		return fmt.Errorf("уже идёт одно исследование — дождись отчёта, потом начни новое")
+		return fmt.Errorf("[internal note — do not quote, reply in the user's language] research already running for this person — wait for the report, then start a new one")
 	}
 	m.active[owner] = true
 	m.mu.Unlock()

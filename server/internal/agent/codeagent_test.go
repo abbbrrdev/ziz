@@ -79,7 +79,7 @@ func TestCodeTaskDesktopFirstRunWarning(t *testing.T) {
 		t.Fatalf("expected a confirmation_required response, got %#v", out)
 	}
 	warning, _ := m["warning"].(string)
-	if !strings.Contains(warning, "Первый запуск") {
+	if !strings.Contains(warning, "First run") {
 		t.Fatalf("expected a first-run warning, got %q", warning)
 	}
 	if len(fake.starts) != 0 || fake.warned[fake.key("Мой Mac", "claude")] {
@@ -169,7 +169,7 @@ func TestCodeTaskWarnsOnPublicRepo(t *testing.T) {
 		t.Fatalf("expected confirmation_required, got %#v", out)
 	}
 	warning, _ := m["warning"].(string)
-	if !strings.Contains(warning, "публичный") {
+	if !strings.Contains(warning, "public") {
 		t.Fatalf("expected a public-repo warning, got %q", warning)
 	}
 }

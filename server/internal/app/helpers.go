@@ -41,7 +41,7 @@ func (m *helperManager) CreateFromTemplate(_ context.Context, owner string, kind
 		}
 		return created, m.URL(created.Slug), nil
 	}
-	return helpers.Helper{}, "", fmt.Errorf("неизвестный шаблон %q", kind)
+	return helpers.Helper{}, "", fmt.Errorf("[internal note — do not quote, reply in the user's language] unknown template %q", kind)
 }
 
 func (m *helperManager) CreateCustom(_ context.Context, owner, name, icon, goal, instructions string, checkinTimes []string, weekdays []int) (helpers.Helper, string, error) {

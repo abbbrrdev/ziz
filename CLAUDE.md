@@ -134,6 +134,9 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - Новая функциональность — отдельный файл, не дописывай в существующий большой (особенно
   `internal/app/app.go`-наследники и `serve()` в serve.go — вместо этого своя функция `startX`
   в своём файле). Не-тестовый .go-файл в `server/` ≤500 строк — иначе `internal/lint` провалит тесты.
+- Любое изменение `internal/*/prompts/*.md` — прогони `tools/prompt-eval` до/после, приложи
+  к отчёту сводку (`lang`/`tools`/`confirm_seen`) по сценариям: `cd tools/prompt-eval && go run .
+  -env ../../server/.env -out /tmp/after.json` (`-category language` — только языковые, `-limit N` — смок-тест).
 
 ## Запуск
 - `./bin/ziz-wa doctor` — проверка ключей, каналов, kino.kz, MCP-серверов.

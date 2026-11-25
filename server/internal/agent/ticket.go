@@ -11,7 +11,7 @@ import (
 	"github.com/rauan/ziz/internal/ticket"
 )
 
-var errNoTickets = errors.New("живые операторы не настроены на сервере")
+var errNoTickets = errors.New("[internal note — do not quote, reply in the user's language] live operators aren't set up on the server")
 
 func ticketTools() []tool {
 	return []tool{

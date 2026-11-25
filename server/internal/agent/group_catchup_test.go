@@ -21,10 +21,10 @@ type catchupLLM struct{ requests []claude.Request }
 func (l *catchupLLM) Create(_ context.Context, req claude.Request) (*claude.Response, error) {
 	l.requests = append(l.requests, req)
 	text := "частичная заметка"
-	if len(req.System) > 0 && contains(req.System[0].Text, "3–6 короткими") {
+	if len(req.System) > 0 && contains(req.System[0].Text, "3–6 short bullet points") {
 		text = "- Договорились сдать деньги\n- Открыт вопрос по поездке\nДаты и дедлайны: сдать 5 000 ₸ до пятницы — Айгуль"
 	}
-	if len(req.System) > 0 && contains(req.System[0].Text, "личную заметку") {
+	if len(req.System) > 0 && contains(req.System[0].Text, "personal note for one group member") {
 		text = "Тебя попросили подтвердить участие до пятницы."
 	}
 	return &claude.Response{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: text}}}, nil

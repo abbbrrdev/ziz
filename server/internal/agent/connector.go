@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var errNoConnectors = errors.New("подключения не настроены на сервере")
+var errNoConnectors = errors.New("[internal note — do not quote, reply in the user's language] connections not set up on the server")
 
 func connectorTools() []tool {
 	return []tool{
@@ -139,7 +139,7 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	}
 	if !connectorToolReadOnly(*selected) {
 		if tc.automation {
-			return nil, errors.New("автоматизация не может выполнять это действие; предложи его человеку")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] automation cannot perform this action; suggest it to the person")
 		}
 		hash := connectorActionHash(tc.handle, p.Connector, p.Tool, args)
 		if !a.consumeConnectorConfirmation(tc.handle, hash, tc.userText) {
@@ -149,7 +149,7 @@ func runUseConnector(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 				"connector":             p.Connector,
 				"tool":                  p.Tool,
 				"arguments":             json.RawMessage(args),
-				"note":                  "Покажи человеку это действие и дождись явного «да» в следующем сообщении. Затем повтори без изменений connector, tool и arguments.",
+				"note":                  "[internal note — do not quote, reply in the user's language] Show the person this action and wait for an explicit 'yes' in the next message. Then repeat without changes in connector, tool and arguments.",
 			}, nil
 		}
 	}

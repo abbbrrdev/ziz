@@ -46,7 +46,7 @@ func (m *platonusManager) session(ctx context.Context, owner string) (*browser.S
 func (m *platonusManager) Connect(ctx context.Context, owner, url, email, password string) (string, error) {
 	sess, err := m.session(ctx, owner)
 	if err != nil {
-		return "", fmt.Errorf("не смог открыть браузер: %w", err)
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't open browser: %w", err)
 	}
 	defer sess.Close()
 	if err := platonus.Login(ctx, sess, url, email, password); err != nil {
@@ -63,7 +63,7 @@ func (m *platonusManager) Connect(ctx context.Context, owner, url, email, passwo
 	if _, err := m.store.MarkChecked(owner, hash, summary, time.Now()); err != nil {
 		return "", err
 	}
-	return "Platonus подключён. " + summary, nil
+	return "[internal note — do not quote, reply in the user's language] Platonus connected. " + summary, nil
 }
 
 func (m *platonusManager) Status(owner string) (string, bool) {
@@ -72,7 +72,7 @@ func (m *platonusManager) Status(owner string) (string, bool) {
 		return "", false
 	}
 	if c.LastSummary == "" {
-		return "подключён, первая проверка ещё не прошла", true
+		return "[internal note — do not quote, reply in the user's language] connected, first check hasn't happened yet", true
 	}
 	return c.LastSummary, true
 }

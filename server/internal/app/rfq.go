@@ -37,10 +37,10 @@ func newRFQManager(a *app, d *dispatcher, r router, rich *richManager, groups *g
 
 func (m *rfqManager) RequestQuotes(ctx context.Context, owner string, brief rfq.Brief, venues []rfq.Venue) (rfq.RFQ, error) {
 	if m.a.rfqs == nil || m.a.tasks == nil {
-		return rfq.RFQ{}, errors.New("сравнение предложений не настроено")
+		return rfq.RFQ{}, errors.New("[internal note — do not quote, reply in the user's language] quote comparison not configured")
 	}
 	if m.a.outreach == nil && m.a.calls == nil {
-		return rfq.RFQ{}, errors.New("нужен WhatsApp или телефония для запроса предложений")
+		return rfq.RFQ{}, errors.New("[internal note — do not quote, reply in the user's language] need WhatsApp or phone for requesting quotes")
 	}
 	goal := fmt.Sprintf("выбрать место на %d человек %s в %s", brief.People, brief.Date, brief.Time)
 	tk, err := m.a.tasks.CreateRFQ(owner, goal, []task.Step{{Text: "Разослать запросы"}, {Text: "Собрать ответы"}, {Text: "Сравнить варианты"}, {Text: "Забронировать выбранное"}})
@@ -141,14 +141,14 @@ func (m *rfqManager) startWhatsApp(ctx context.Context, r rfq.RFQ, v rfq.Venue) 
 
 func (m *rfqManager) startCall(r rfq.RFQ, v rfq.Venue, booking bool) error {
 	if m.a.calls == nil {
-		return errors.New("звонки не настроены")
+		return errors.New("[internal note — do not quote, reply in the user's language] phone calls not configured")
 	}
 	if !booking && !venueOpenNow(v.Hours, m.a.now().In(m.a.cfg.Location)) {
 		_, err := m.a.rfqs.MarkVenue(r.ID, v.ID, rfq.VenueDeferred)
 		return err
 	}
 	if !m.a.allowCall(r.Owner) {
-		return errors.New("дневной лимит звонков исчерпан")
+		return errors.New("[internal note — do not quote, reply in the user's language] daily call limit reached")
 	}
 	kind := "quote"
 	if booking {

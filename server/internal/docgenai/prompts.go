@@ -4,17 +4,36 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/rauan/ziz/internal/docgenai/prompts"
 )
 
-const noInventSuffix = "Не выдумывай точные даты, цифры, имена и названия, если их нет в контексте ниже — " +
-	"в таком случае пиши общими словами. Пиши по-"
+// mustLoadPrompt reads one of prompts/*.md at package init — a read error
+// here means a broken build, not a runtime condition.
+func mustLoadPrompt(file string) string {
+	b, err := prompts.Files.ReadFile(file)
+	if err != nil {
+		panic("docgenai/prompts: " + file + ": " + err.Error())
+	}
+	return strings.TrimRight(string(b), "\n")
+}
+
+var (
+	noInventSuffix = mustLoadPrompt("noinvent_suffix.md")
+	pptxPlanBase   = mustLoadPrompt("pptx_plan.md")
+	docxPlanBase   = mustLoadPrompt("docx_plan.md")
+	xlsxPlanBase   = mustLoadPrompt("xlsx_plan.md")
+	pptxFillBase   = mustLoadPrompt("pptx_fill.md")
+	docxFillBase   = mustLoadPrompt("docx_fill.md")
+	xlsxFillBase   = mustLoadPrompt("xlsx_fill.md")
+)
 
 func factsBlock(facts string) string {
 	if strings.TrimSpace(facts) == "" {
 		return ""
 	}
-	return "\n\nФакты из поиска (используй при наличии, не выдумывай сверх них, источник не самый надёжный — " +
-		"перепроверяй правдоподобность сама):\n" + facts
+	return "\n\nFacts from search (use them if present, never invent beyond them, the source isn't the most reliable — " +
+		"double-check plausibility yourself):\n" + facts
 }
 
 // pptxPlanPrompt asks for a title + per-slide layout from the closed pptx
@@ -23,18 +42,13 @@ func factsBlock(facts string) string {
 // photo is decided later in Generate, per ZIZ_DOCS_IMAGES and availability.
 func pptxPlanPrompt(req Request, facts string) (system, user string) {
 	lang := languageName(req.Language)
-	system = fmt.Sprintf(`Ты составляешь план презентации PowerPoint из %d слайдов. Вызови ровно один инструмент doc_plan.
-title — короткое название презентации. slides — массив ровно из %d объектов {"layout":..., "topic":...}.
-layout — ТОЛЬКО одно из: title, bullets, two_columns, big_number, image, quote, closing. Первый слайд обычно
-title, последний — closing. "image" выбирай редко (не больше, чем на каждый второй слайд) и только когда для
-темы слайда реально существует фотографируемый предмет/место/человек — иначе bullets. topic — одна фраза о
-содержании слайда (не сам текст, просто бриф для следующего шага). %s%s`, req.defaultSize(), req.defaultSize(), noInventSuffix, lang)
-	user = fmt.Sprintf("Тема презентации: %q.", req.Topic)
+	system = fmt.Sprintf(pptxPlanBase, req.defaultSize(), req.defaultSize(), noInventSuffix, lang)
+	user = fmt.Sprintf("Presentation topic: %q.", req.Topic)
 	if req.Details != "" {
-		user += fmt.Sprintf(" Подробности: %q.", req.Details)
+		user += fmt.Sprintf(" Details: %q.", req.Details)
 	}
 	if req.Audience != "" {
-		user += fmt.Sprintf(" Аудитория: %s.", req.Audience)
+		user += fmt.Sprintf(" Audience: %s.", req.Audience)
 	}
 	return system, user + factsBlock(facts)
 }
@@ -49,17 +63,13 @@ func pptxPlanSchema() json.RawMessage {
 
 func docxPlanPrompt(req Request, facts string) (system, user string) {
 	lang := languageName(req.Language)
-	system = fmt.Sprintf(`Ты составляешь план документа Word из %d разделов. Вызови ровно один инструмент doc_plan.
-title — короткое название документа. sections — массив ровно из %d объектов {"type":..., "topic":...}.
-type — ТОЛЬКО одно из: heading, paragraph, bullet_list, numbered_list, checklist, table. Обычно каждый раздел
-начинается с heading, за которым следует другой тип в следующем разделе — но можно и один heading с несколькими
-paragraph/list разделами подряд. topic — одна фраза о содержании раздела. %s%s`, req.defaultSize(), req.defaultSize(), noInventSuffix, lang)
-	user = fmt.Sprintf("Тема документа: %q.", req.Topic)
+	system = fmt.Sprintf(docxPlanBase, req.defaultSize(), req.defaultSize(), noInventSuffix, lang)
+	user = fmt.Sprintf("Document topic: %q.", req.Topic)
 	if req.Details != "" {
-		user += fmt.Sprintf(" Подробности: %q.", req.Details)
+		user += fmt.Sprintf(" Details: %q.", req.Details)
 	}
 	if req.Audience != "" {
-		user += fmt.Sprintf(" Аудитория: %s.", req.Audience)
+		user += fmt.Sprintf(" Audience: %s.", req.Audience)
 	}
 	return system, user + factsBlock(facts)
 }
@@ -74,15 +84,12 @@ func docxPlanSchema() json.RawMessage {
 
 func xlsxPlanPrompt(req Request, facts string) (system, user string) {
 	lang := languageName(req.Language)
-	system = fmt.Sprintf(`Ты составляешь схему таблицы Excel. Вызови ровно один инструмент doc_plan.
-title — короткое название. sheets — 1-2 листа, каждый {"name":..., "topic":..., "columns":[{"name":...,"type":...}]}.
-column type — ТОЛЬКО одно из: text, number, money_kzt, date, percent. Около %d колонок на лист, подходящих теме.
-topic — одна фраза о содержании листа (для следующего шага — какие строки придумать). %s%s`, 4, noInventSuffix, lang)
-	user = fmt.Sprintf("Тема таблицы: %q.", req.Topic)
+	system = fmt.Sprintf(xlsxPlanBase, 4, noInventSuffix, lang)
+	user = fmt.Sprintf("Table topic: %q.", req.Topic)
 	if req.Details != "" {
-		user += fmt.Sprintf(" Подробности: %q.", req.Details)
+		user += fmt.Sprintf(" Details: %q.", req.Details)
 	}
-	user += fmt.Sprintf(" Примерно %d строк примера на лист.", req.defaultSize())
+	user += fmt.Sprintf(" About %d example rows per sheet.", req.defaultSize())
 	return system, user + factsBlock(facts)
 }
 
@@ -98,13 +105,8 @@ func xlsxPlanSchema() json.RawMessage {
 // ---- fill prompts ----
 
 func pptxFillPrompt(docTitle, layout, topic string, lang, facts string) (system, user string) {
-	system = fmt.Sprintf(`Наполни один слайд презентации «%s» (раскладка %s). Вызови ровно один инструмент doc_fill
-с полями, подходящими этой раскладке (как у docgen.Slide): title (title,bullets,two_columns,big_number,closing),
-subtitle (title,closing), bullets (до 6 пунктов, каждый до 12 слов, только для bullets), left_title/left и
-right_title/right (two_columns, до 6 пунктов в каждой колонке), number+caption (big_number), quote+author (quote),
-caption (image — короткое описание того, что должно быть на фото, для подбора). Лишние поля не присылай. %s%s`,
-		docTitle, layout, noInventSuffix, languageName(lang))
-	user = fmt.Sprintf("Тема слайда: %q.", topic)
+	system = fmt.Sprintf(pptxFillBase, docTitle, layout, noInventSuffix, languageName(lang))
+	user = fmt.Sprintf("Slide topic: %q.", topic)
 	return system, user + factsBlock(facts)
 }
 
@@ -119,12 +121,8 @@ func pptxFillSchema() json.RawMessage {
 }
 
 func docxFillPrompt(docTitle, blockType, topic string, lang, facts string) (system, user string) {
-	system = fmt.Sprintf(`Наполни один раздел документа «%s» (тип %s). Вызови ровно один инструмент doc_fill с полями,
-подходящими этому типу (как у docgen.Block): level+text (heading, level 1-3), text (paragraph), items (bullet_list/
-numbered_list), items+checked (checklist, checked — булевы той же длины, необязательно), table {header,rows}
-(table, rows — [][]string, все строки той же длины, что header). Лишние поля не присылай. %s%s`,
-		docTitle, blockType, noInventSuffix, languageName(lang))
-	user = fmt.Sprintf("Тема раздела: %q.", topic)
+	system = fmt.Sprintf(docxFillBase, docTitle, blockType, noInventSuffix, languageName(lang))
+	user = fmt.Sprintf("Section topic: %q.", topic)
 	return system, user + factsBlock(facts)
 }
 
@@ -138,15 +136,9 @@ func docxFillSchema() json.RawMessage {
 }
 
 func xlsxFillPrompt(docTitle, sheetName, topic string, columns []string, rows int, lang, facts string) (system, user string) {
-	system = fmt.Sprintf(`Придумай строки для листа %q таблицы «%s». Колонки по порядку: %s. Вызови ровно один
-инструмент doc_fill: rows — массив из %d массивов (по одному значению на колонку, в том же порядке); money_kzt/
-number — числа без форматирования, date — строка ГГГГ-ММ-ДД, text — строка. totals — необязательная итоговая
-строка той же длины, что колонок; для числовых колонок можно формулу Excel строкой, начинающейся с "=", например
-"=SUM(B2:B%d)" (адрес диапазона считай по числу строк: данные занимают строки 2..%d, т.к. строка 1 — шапка).
-chart — необязательный {"type":"bar"|"pie","title":...,"category_column":N,"value_column":M} (N/M — номер колонки
-с 1), если среди колонок есть и категория (текст), и число. %s%s`,
+	system = fmt.Sprintf(xlsxFillBase,
 		sheetName, docTitle, strings.Join(columns, ", "), rows, rows+1, rows+1, noInventSuffix, languageName(lang))
-	user = fmt.Sprintf("Тема листа: %q.", topic)
+	user = fmt.Sprintf("Sheet topic: %q.", topic)
 	return system, user + factsBlock(facts)
 }
 

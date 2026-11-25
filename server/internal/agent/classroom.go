@@ -19,7 +19,7 @@ import (
 
 var classroomScopes = []string{google.ScopeClassroomCourses, google.ScopeClassroomCourseWorkMe}
 
-var errNoClassroom = errors.New("Classroom выключен (нужен ZIZ_CLASSROOM=on)")
+var errNoClassroom = errors.New("[internal note — do not quote, reply in the user's language] Classroom is off (need ZIZ_CLASSROOM=on)")
 
 const maxAssignmentsListed = 30
 
@@ -102,7 +102,7 @@ func runClassroomAssignments(ctx context.Context, a *Agent, tc toolCtx, in json.
 		courses = filtered
 	}
 	if len(courses) == 0 {
-		return map[string]any{"assignments": []classroom.Assignment{}, "note": "подходящих курсов не нашлось"}, nil
+		return map[string]any{"assignments": []classroom.Assignment{}, "note": "[internal note — do not quote, reply in the user's language] no matching courses found"}, nil
 	}
 
 	var horizon time.Time
@@ -151,7 +151,7 @@ func (a *Agent) classroomToken(ctx context.Context, handle string) (string, erro
 		return "", errNoClassroom
 	}
 	if !a.google.HasScopes(handle, classroomScopes) {
-		return "", errors.New("Classroom не подключён — предложи connect_classroom")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] Classroom is not connected — suggest connect_classroom")
 	}
 	return a.google.Token(ctx, handle)
 }

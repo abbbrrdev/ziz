@@ -18,7 +18,7 @@ func myDataTools() []tool {
 
 func runMyData(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if a.myData == nil {
-		return nil, errors.New("управление личными данными пока не настроено")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] personal data management isn't set up yet")
 	}
 	var p struct {
 		Action    string `json:"action"`
@@ -39,7 +39,7 @@ func runMyData(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (a
 		if err := a.myData.Export(ctx, owner); err != nil {
 			return nil, err
 		}
-		return map[string]string{"status": "архив отправлен отдельным файлом и ссылкой на 24 часа; не повторяй ссылку сам"}, nil
+		return map[string]string{"status": "[internal note — do not quote, reply in the user's language] archive sent as a separate file and link (valid for 24 hours); don't repeat the link yourself"}, nil
 	case "delete_documents":
 		n, err := a.myData.DeleteDocuments(ctx, owner)
 		return map[string]any{"deleted": n, "what": "документы"}, err
@@ -52,15 +52,15 @@ func runMyData(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (a
 			if err != nil {
 				return nil, err
 			}
-			return map[string]string{"status": "показано подтверждение удаления; жди нажатия", "plan": plan}, nil
+			return map[string]string{"status": "[internal note — do not quote, reply in the user's language] deletion confirmation shown; wait for the button click", "plan": plan}, nil
 		}
 		if !myDataButtonYes(tc.userText) || !a.myData.ConfirmDelete(owner) {
-			return nil, errors.New("не вижу подтверждения кнопкой на удаление данных")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] no button confirmation for data deletion found")
 		}
 		result, err := a.myData.Delete(ctx, owner, tc.userText)
 		return map[string]string{"result": result}, err
 	default:
-		return nil, errors.New("неизвестное действие с личными данными")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] unknown personal data action")
 	}
 }
 

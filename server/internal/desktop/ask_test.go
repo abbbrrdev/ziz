@@ -51,10 +51,10 @@ func fakeVision(t *testing.T, sawTools *[]string, mu *sync.Mutex) *httptest.Serv
 		// the current request — recentContext (задача "desktop ux round 2"
 		// п.2) prepends older turns, which can carry the same keywords this
 		// stub matches on (e.g. a remembered "где…"), so only look at the
-		// text after the last "Просьба: " marker, same as the real model
+		// text after the last "Request: " marker, same as the real model
 		// would treat it as the thing to act on right now.
-		if i := strings.LastIndex(text, "Просьба: "); i >= 0 {
-			text = text[i+len("Просьба: "):]
+		if i := strings.LastIndex(text, "Request: "); i >= 0 {
+			text = text[i+len("Request: "):]
 		}
 		call := func(name, args string) {
 			w.Write([]byte(`{"id":"r","output":[{"type":"function_call","call_id":"f","name":"` + name + `","arguments":` + strconvQuote(args) + `}]}`))

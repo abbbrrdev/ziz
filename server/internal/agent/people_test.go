@@ -64,7 +64,7 @@ func TestGroupCannotRememberAnotherPersonsBirthday(t *testing.T) {
 	p := newTestPeople(t, a)
 	tc := toolCtx{handle: "tgg:1", group: &group.Message{GroupID: "tgg:1"}, author: group.Author{ID: "tg:anna", Name: "Анна"}, now: a.now()}
 	res := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "x", Name: "remember_birthday", Input: json.RawMessage(`{"name":"Дана","birthday":"14.03"}`)})
-	if !res.IsError || !strings.Contains(res.Content, "чужую") {
+	if !res.IsError || !strings.Contains(res.Content, "message author") {
 		t.Fatalf("foreign birthday must be rejected, got %+v", res)
 	}
 	if got := p.List("tg:anna"); len(got) != 0 {
@@ -95,7 +95,7 @@ func TestOrderFlowersRequiresSeparateConfirmationAndUsesTestOutreach(t *testing.
 
 	tc := toolCtx{handle: "tg:1", now: a.now(), userText: "закажи Дане цветы"}
 	search := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "search", Name: "order_flowers", Input: json.RawMessage(`{"person":"Дана","time":"10:00"}`)})
-	if search.IsError || !strings.Contains(search.Content, "флористы") || len(wa.to) != 0 {
+	if search.IsError || !strings.Contains(search.Content, "florists") || len(wa.to) != 0 {
 		t.Fatalf("first flower step = %+v, sends=%v", search, wa.to)
 	}
 

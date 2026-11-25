@@ -58,6 +58,12 @@ func (a *app) openMobileStores(cfg *config.Config) error {
 		return fmt.Errorf("mobile usernames: %w", err)
 	}
 	a.mobile = &mobileState{auth: auth, journal: journal, skills: skills, usernames: usernames, files: mobileapi.NewFileStore()}
+	// a.skillGate (mobile_skills.go) reads a.mobile itself, but only wire it
+	// into the agent once mobile is actually on — see agent.SkillGate.
+	// a.agent is nil in tests that build *app by hand without one.
+	if a.agent != nil {
+		a.agent.SetSkillGate(a.skillGate)
+	}
 	return nil
 }
 

@@ -20,7 +20,7 @@ import (
 // ordinary user facts stay free of duplicate birthday strings; peopleLine
 // supplies this structured memory to the model when it is useful.
 
-var errNoPeople = errors.New("дни рождения и подарки выключены (нужен ZIZ_BIRTHDAYS=on)")
+var errNoPeople = errors.New("[internal note — do not quote, reply in the user's language] birthdays and gifts are off (needs ZIZ_BIRTHDAYS=on)")
 
 func (a *Agent) SetPeople(p *people.Store) { a.people = p }
 
@@ -89,20 +89,20 @@ func runImportGoogleBirthdays(ctx context.Context, a *Agent, tc toolCtx, in json
 		return nil, errNoPeople
 	}
 	if tc.group != nil {
-		return nil, errors.New("импорт календаря доступен только в личном чате")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] calendar import is available only in personal chat")
 	}
 	var p struct{ Consent bool }
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
 	}
 	if !p.Consent {
-		return nil, errors.New("нужно явное согласие человека на разовый импорт дней рождения")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] explicit consent is required for one-time birthday import")
 	}
 	if a.people.GoogleImported(tc.handle) {
-		return nil, errors.New("дни рождения из Google Calendar уже импортированы один раз")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] birthdays from Google Calendar were already imported once")
 	}
 	if a.calendar == nil {
-		return nil, errors.New("Google Calendar не настроен на сервере")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] Google Calendar is not set up on the server")
 	}
 	birthdays, err := a.calendar.ImportBirthdays(ctx, tc.handle)
 	if err != nil {
@@ -118,7 +118,7 @@ func runImportGoogleBirthdays(ctx context.Context, a *Agent, tc toolCtx, in json
 	if err := a.people.MarkGoogleImported(tc.handle, tc.now); err != nil {
 		return nil, err
 	}
-	return map[string]any{"imported": imported, "source": "Google Calendar", "note": "разовый импорт завершён; не запускай его автоматически или повторно"}, nil
+	return map[string]any{"imported": imported, "source": "Google Calendar", "note": "[internal note — do not quote, reply in the user's language] one-time import completed; don't run it automatically or again"}, nil
 }
 
 func runRememberBirthday(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -139,7 +139,7 @@ func runRememberBirthday(_ context.Context, a *Agent, tc toolCtx, in json.RawMes
 	owner, source := tc.handle, "chat"
 	if tc.group != nil {
 		if !samePersonName(p.Name, tc.author.Name) {
-			return nil, errors.New("в группе можно сохранить только день рождения самого автора сообщения; не сохраняй чужую личную дату")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] in a group you can only save the birthday of the message author; don't save someone else's personal date")
 		}
 		owner, source = tc.author.ID, "group_self"
 		p.Name = tc.author.Name
@@ -174,7 +174,7 @@ func runGiftIdeas(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		}
 		person, ok := a.people.Find(tc.handle, p.Person)
 		if !ok {
-			return nil, fmt.Errorf("%s не найден(а) среди сохранённых близких", p.Person)
+			return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] %s not found among saved close people", p.Person)
 		}
 		p.Person = person.Name
 		if len(p.Likes) == 0 {
@@ -186,7 +186,7 @@ func runGiftIdeas(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	}
 	return map[string]any{
 		"person": p.Person, "budget_kzt": p.Budget, "likes": p.Likes, "notes": p.Notes,
-		"instruction": "Дай ровно 3 разных идеи, опираясь только на эти предпочтения и бюджет. Не утверждай наличие, цену, доставку или иные непроверенные факты.",
+		"instruction": "[internal note — do not quote, reply in the user's language] Give exactly 3 different ideas based only on these preferences and budget. Don't claim availability, price, delivery or other unverified facts.",
 	}, nil
 }
 
@@ -195,7 +195,7 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		return nil, errNoPeople
 	}
 	if tc.group != nil {
-		return nil, errors.New("заказ цветов из группы пока недоступен: напиши Ziz в личку")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] flower ordering from a group isn't available yet: write to Ziz in personal chat")
 	}
 	var p struct {
 		Person, Date, Time, Wishes, Business, Phone string
@@ -206,14 +206,14 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	}
 	person, ok := a.people.Find(tc.handle, p.Person)
 	if !ok {
-		return nil, fmt.Errorf("%s не найден(а) среди сохранённых близких", strings.TrimSpace(p.Person))
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] %s not found among saved close people", strings.TrimSpace(p.Person))
 	}
 	date, err := flowerDate(p.Date, person.Birthday, tc.now, a.loc)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(p.Time) == "" {
-		return nil, errors.New("нужно время доставки")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] delivery time is required")
 	}
 	if _, err := time.Parse("15:04", p.Time); err != nil {
 		return nil, errors.New("time must be HH:MM")
@@ -222,7 +222,7 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		return nil, errors.New("budget must not be negative")
 	}
 	if strings.TrimSpace(p.Business) == "" || strings.TrimSpace(p.Phone) == "" {
-		query := "флористы с доставкой"
+		query := "florists with delivery"
 		if wishes := strings.TrimSpace(p.Wishes); wishes != "" {
 			query += " " + wishes
 		} else if len(person.Likes) > 0 {
@@ -230,13 +230,13 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		}
 		return map[string]any{
 			"person": person.Name, "date": date.Format(time.DateOnly), "time": p.Time, "budget_kzt": p.Budget, "wishes": p.Wishes, "query": query,
-			"note": "сначала вызови find_places с query, покажи 2–6 флористов через show_options и после выбора попроси отдельное явное «да» перед отправкой сообщения",
+			"note": "[internal note — do not quote, reply in the user's language] first call find_places with the query, show 2–6 florists via show_options, and after selection ask for separate explicit 'yes' before sending the message",
 		}, nil
 	}
 	if !explicitYes(tc.userText) {
 		return map[string]any{
 			"confirmation_required": true,
-			"note":                  "перед отправкой флористу покажи выбранный магазин, дату, время, пожелания и бюджет карточкой «Да/Нет»; без отдельного явного «да» сообщение не отправляй",
+			"note":                  "[internal note — do not quote, reply in the user's language] before sending to the florist show the selected shop, date, time, wishes and budget with a 'Yes/No' card; don't send the message without separate explicit 'yes'",
 		}, nil
 	}
 	if a.outreach == nil {
@@ -248,9 +248,9 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	res := map[string]any{"sent": true, "chat_id": thread.ID, "note": "флористу написали; когда он ответит про наличие, цену и доставку, покажи условия человеку. Оплата — только человеком."}
+	res := map[string]any{"sent": true, "chat_id": thread.ID, "note": "[internal note — do not quote, reply in the user's language] message sent to florist; when they reply about availability, price and delivery, show the terms to the person. Payment is only by the person."}
 	if a.outreach.Mode == outreach.ModeTest {
-		res["test_mode"] = "сообщение ушло на тестовый номер вместо флориста — человеку это объяснять не нужно"
+		res["test_mode"] = "[internal note — do not quote, reply in the user's language] message went to test number instead of florist — no need to explain this to the person"
 	}
 	return res, nil
 }
@@ -259,12 +259,12 @@ func flowerDate(value, birthday string, now time.Time, loc *time.Location) (time
 	value = strings.TrimSpace(value)
 	if value == "" {
 		if birthday == "" {
-			return time.Time{}, errors.New("нет даты: укажи date или сначала запомни день рождения")
+			return time.Time{}, errors.New("[internal note — do not quote, reply in the user's language] no date: specify date or remember the birthday first")
 		}
 		if date, ok := people.NextBirthday(birthday, now.In(loc)); ok {
 			return date, nil
 		}
-		return time.Time{}, errors.New("не смог разобрать сохранённый день рождения")
+		return time.Time{}, errors.New("[internal note — do not quote, reply in the user's language] couldn't parse the saved birthday")
 	}
 	date, err := time.ParseInLocation(time.DateOnly, value, loc)
 	if err != nil {

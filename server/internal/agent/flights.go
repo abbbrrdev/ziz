@@ -53,7 +53,7 @@ func (a *Agent) SetFlightActions(actions FlightActions) {
 	a.flightToolRegistered = true
 }
 
-var errNoFlights = errors.New("поиск авиабилетов выключен")
+var errNoFlights = errors.New("[internal note — do not quote, reply in the user's language] flight search is disabled")
 
 const flightSearchDescription = `Найти цены на авиабилеты (Travelpayouts/Aviasales, кэш цен — не бронирование). ` +
 	`origin/destination — названия городов словами, как сказал человек ("Астана", "Алматы", "Дубай") — не переводи их в IATA-коды сам. ` +

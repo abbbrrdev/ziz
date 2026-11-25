@@ -108,8 +108,8 @@ func TestBookingThroughWhatsApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the open chat with its messages is part of the system prompt
-	sys := llm.reqs[2].System[0].Text
-	if !strings.Contains(sys, th.ID) || !strings.Contains(sys, "Есть только на 19:30") || !strings.Contains(sys, "заведение:") {
+	sys := sysText(llm.reqs[2].System)
+	if !strings.Contains(sys, th.ID) || !strings.Contains(sys, "Есть только на 19:30") || !strings.Contains(sys, "business:") {
 		t.Fatalf("system prompt lacks the open chat:\n%s", sys)
 	}
 }
@@ -200,7 +200,7 @@ func TestBookingToolsWithoutOutreach(t *testing.T) {
 	}
 	res = a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 		claude.Block{Type: "tool_use", ID: "y", Name: "find_places", Input: json.RawMessage(`{"query":"кафе"}`)})
-	if !res.IsError || !strings.Contains(res.Content, "не настроен") {
+	if !res.IsError || !strings.Contains(res.Content, "not configured") {
 		t.Fatalf("find_places without a key = %+v", res)
 	}
 }

@@ -193,7 +193,7 @@ func TestElderConsentCallerErrorsDuringQuietHours(t *testing.T) {
 	a, _, _, _, e := newElderTestApp(t)
 	a.calls = newCalls(testCallsConfig(), a.log)
 	a.clock = func() time.Time { return time.Date(2026, 1, 1, 23, 0, 0, 0, a.cfg.Location) }
-	if err := a.elderConsentCaller(nil)(context.Background(), e); err == nil || !strings.Contains(err.Error(), "тихие часы") {
+	if err := a.elderConsentCaller(nil)(context.Background(), e); err == nil || !strings.Contains(err.Error(), "quiet hours") {
 		t.Fatalf("expected a quiet-hours error, got %v", err)
 	}
 }

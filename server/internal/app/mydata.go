@@ -58,9 +58,9 @@ func (m *myDataManager) Summary(_ context.Context, owner string) (string, error)
 	}
 	services := m.connectedServices(owner)
 	if len(services) == 0 {
-		services = []string{"нет"}
+		services = []string{"none"}
 	}
-	since := "пока нет сохранённой даты"
+	since := "no saved date yet"
 	if known {
 		first := user.FirstSeen
 		if first.IsZero() && len(user.History) > 0 {
@@ -72,10 +72,10 @@ func (m *myDataManager) Summary(_ context.Context, owner string) (string, error)
 			}
 		}
 		if !first.IsZero() {
-			since = "с " + first.In(m.a.cfg.Location).Format("02.01.2006")
+			since = "since " + first.In(m.a.cfg.Location).Format("02.01.2006")
 		}
 	}
-	return fmt.Sprintf("Знаю: %d фактов, %d документов, %d сайтов, %d напоминаний. Подключённые сервисы: %s. Общаемся %s.", facts, docs, sites, len(reminders), strings.Join(services, ", "), since), nil
+	return fmt.Sprintf("[internal note — do not quote, reply in the user's language] I know: %d facts, %d documents, %d sites, %d reminders. Connected services: %s. We've been talking %s.", facts, docs, sites, len(reminders), strings.Join(services, ", "), since), nil
 }
 
 func (m *myDataManager) connectedServices(owner string) []string {
@@ -84,18 +84,18 @@ func (m *myDataManager) connectedServices(owner string) []string {
 		scopes := m.a.google.Scopes(owner)
 		labels := []string{}
 		if hasGoogleMail(scopes) {
-			labels = append(labels, "почта")
+			labels = append(labels, "mail")
 		}
 		if containsScope(scopes, google.ScopeCalendarEvents) {
-			labels = append(labels, "календарь")
+			labels = append(labels, "calendar")
 		}
 		if len(labels) == 0 {
-			labels = append(labels, "доступ")
+			labels = append(labels, "access")
 		}
-		services = append(services, "Google подключён ("+strings.Join(labels, ", ")+")")
+		services = append(services, "Google connected ("+strings.Join(labels, ", ")+")")
 	}
 	if m.a.connectors != nil && len(m.a.connectors.List(owner)) > 0 {
-		services = append(services, "внешние MCP")
+		services = append(services, "external MCP")
 	}
 	if m.a.devices != nil && len(m.a.devices.For(owner)) > 0 {
 		services = append(services, "Ziz Desktop")
@@ -109,7 +109,7 @@ func hasGoogleMail(scopes []string) bool {
 
 func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string, error) {
 	if m.rich == nil {
-		return "", errors.New("подтверждение удаления сейчас недоступно")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] deletion confirmation is not available right now")
 	}
 	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage, вход и история в мобильном приложении. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
 	if err := m.r.Send(ctx, owner, plan); err != nil {
@@ -283,7 +283,7 @@ func eraseOwnerData(s ownerDataEraser, owner string) (int, error) {
 func (m *myDataManager) Delete(ctx context.Context, owner, confirmation string) (string, error) {
 	token, approved, ok := myDataConfirmation(confirmation)
 	if !ok || !approved || !m.takeConfirmation(owner, token) {
-		return "", errors.New("подтверждение удаления истекло")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] deletion confirmation has expired")
 	}
 	return m.erase(ctx, owner)
 }
@@ -322,20 +322,20 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 		if err := m.a.memory.ForgetAll(owner); err != nil {
 			failed = true
 		} else {
-			removed = append(removed, "память")
+			removed = append(removed, "memory")
 		}
 	}
-	remove("история и напоминания", func() (int, error) { return m.a.store.DeletePersonal(owner) })
-	remove("документы", func() (int, error) { return m.DeleteDocuments(ctx, owner) })
-	remove("сайты", func() (int, error) { return m.DeleteSites(ctx, owner) })
+	remove("history and reminders", func() (int, error) { return m.a.store.DeletePersonal(owner) })
+	remove("documents", func() (int, error) { return m.DeleteDocuments(ctx, owner) })
+	remove("sites", func() (int, error) { return m.DeleteSites(ctx, owner) })
 	if m.a.calendar != nil && m.a.calendar.Local != nil {
-		remove("календарь", func() (int, error) { return m.a.calendar.Local.DeleteAll(owner) })
+		remove("calendar", func() (int, error) { return m.a.calendar.Local.DeleteAll(owner) })
 	}
 	if m.a.google != nil {
 		if err := m.a.google.Disconnect(ctx, owner); err != nil {
 			failed = true
 		} else {
-			removed = append(removed, "Google-подключение")
+			removed = append(removed, "Google connection")
 		}
 	}
 	if m.a.mailWatch != nil && m.a.mailWatch.Forget(owner) != nil {
@@ -349,36 +349,36 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 		return "", errors.New("one or more stores could not be erased")
 	}
 	if len(removed) == 0 {
-		removed = []string{"сохранённые данные"}
+		removed = []string{"saved data"}
 	}
 	m.a.log.Info("user data deleted", "stores", len(removed))
-	return "Удалено: " + strings.Join(removed, ", ") + ". При следующем обращении начнём с чистого листа.", nil
+	return "[internal note — do not quote, reply in the user's language] Deleted: " + strings.Join(removed, ", ") + ". Next time we'll start with a clean slate.", nil
 }
 
 func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func() (int, error)), failed *bool) {
 	if m.a.helpers != nil {
-		remove("помощники", func() (int, error) { return m.a.helpers.DeleteAll(owner) })
+		remove("helpers", func() (int, error) { return m.a.helpers.DeleteAll(owner) })
 	}
 	if m.a.watches != nil {
-		remove("наблюдатели", func() (int, error) { return m.a.watches.DeleteAll(owner) })
+		remove("watchers", func() (int, error) { return m.a.watches.DeleteAll(owner) })
 	}
 	if m.a.tasks != nil {
-		remove("задачи", func() (int, error) { return m.a.tasks.DeleteAll(owner) })
+		remove("tasks", func() (int, error) { return m.a.tasks.DeleteAll(owner) })
 	}
 	if m.a.recipes != nil {
-		remove("рецепты", func() (int, error) { return m.a.recipes.DeleteAll(owner) })
+		remove("recipes", func() (int, error) { return m.a.recipes.DeleteAll(owner) })
 	}
 	if m.a.rfqs != nil {
-		remove("запросы предложений", func() (int, error) { return m.a.rfqs.DeleteAll(owner) })
+		remove("requests for quotes", func() (int, error) { return m.a.rfqs.DeleteAll(owner) })
 	}
 	if m.a.tickets != nil {
-		remove("обращения", func() (int, error) { return m.a.tickets.DeleteAll(owner) })
+		remove("support tickets", func() (int, error) { return m.a.tickets.DeleteAll(owner) })
 	}
 	if m.a.people != nil {
-		remove("контакты", func() (int, error) { return m.a.people.DeleteAll(owner) })
+		remove("contacts", func() (int, error) { return m.a.people.DeleteAll(owner) })
 	}
 	if m.a.govDocs != nil {
-		remove("госдокументы", func() (int, error) { return m.a.govDocs.RemoveAll(owner) })
+		remove("government documents", func() (int, error) { return m.a.govDocs.RemoveAll(owner) })
 	}
 	if m.a.platonus != nil {
 		remove("Platonus", func() (int, error) {
@@ -390,40 +390,40 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 		})
 	}
 	if m.a.elders != nil {
-		remove("связи с близкими", func() (int, error) { return m.a.elders.ForgetHelper(owner) })
+		remove("connections with relatives", func() (int, error) { return m.a.elders.ForgetHelper(owner) })
 	}
 	if m.a.connectors != nil {
-		remove("внешние подключения", func() (int, error) { return m.a.connectors.DeleteAll(owner) })
+		remove("external connections", func() (int, error) { return m.a.connectors.DeleteAll(owner) })
 	}
 	if m.a.codeTasks != nil {
-		remove("задачи разработки", func() (int, error) { return m.a.codeTasks.DeleteAll(owner) })
+		remove("development tasks", func() (int, error) { return m.a.codeTasks.DeleteAll(owner) })
 	}
 	if m.a.devices != nil {
 		remove("Ziz Desktop", func() (int, error) { return m.a.devices.ForgetHandle(owner) })
 	}
 	if m.a.outreach != nil {
-		remove("логи обращений", func() (int, error) { return m.a.outreach.DeleteAll(owner) })
+		remove("outreach logs", func() (int, error) { return m.a.outreach.DeleteAll(owner) })
 	}
 	if m.a.mobile != nil {
-		remove("токены приложения", func() (int, error) { return m.a.mobile.auth.DeleteOwner(owner) })
-		remove("журнал приложения", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })
-		remove("настройки навыков приложения", func() (int, error) { return m.a.mobile.skills.DeleteOwner(owner) })
-		remove("telegram username для приложения", func() (int, error) { return m.a.mobile.usernames.DeleteOwner(owner) })
+		remove("app tokens", func() (int, error) { return m.a.mobile.auth.DeleteOwner(owner) })
+		remove("app journal", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })
+		remove("app skill settings", func() (int, error) { return m.a.mobile.skills.DeleteOwner(owner) })
+		remove("telegram username for app", func() (int, error) { return m.a.mobile.usernames.DeleteOwner(owner) })
 	}
 	if m.a.groupHistory != nil {
-		remove("история групп", func() (int, error) { return m.a.groupHistory.RemoveAuthor(owner) })
+		remove("group history", func() (int, error) { return m.a.groupHistory.RemoveAuthor(owner) })
 	}
 	if m.a.usage != nil {
-		remove("учёт использования", func() (int, error) { return m.a.usage.DeleteUser(owner) })
+		remove("usage accounting", func() (int, error) { return m.a.usage.DeleteUser(owner) })
 	}
 	if m.a.onboarding != nil {
-		remove("онбординг и лист ожидания", func() (int, error) { return 1, m.a.onboarding.DeleteUser(owner) })
+		remove("onboarding and waitlist", func() (int, error) { return 1, m.a.onboarding.DeleteUser(owner) })
 	}
 	if m.a.actions != nil {
-		remove("ожидающие карточки", func() (int, error) { return m.a.actions.DeleteOwner(owner) })
+		remove("pending cards", func() (int, error) { return m.a.actions.DeleteOwner(owner) })
 	}
 	if m.a.exports != nil {
-		remove("архивы", func() (int, error) { return m.a.exports.DeleteOwner(owner) })
+		remove("archives", func() (int, error) { return m.a.exports.DeleteOwner(owner) })
 	}
 	m.deleteBusiness(owner, remove, failed)
 	if m.a.statements != nil {

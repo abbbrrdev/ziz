@@ -221,6 +221,27 @@ func TestMobileLinkCardTranslation(t *testing.T) {
 	}
 }
 
+// TestMobileSeatmapSurvivesJournalRoundTrip is the regression test for a bug
+// where a seatmap message rendered fine on the turn it was sent but came
+// back with no seats (Rows undefined on the mobile side) after the chat
+// screen reloaded from history — richFromMessage/journalMessages are the
+// round trip a reply actually takes through the journal, and RichPayload
+// had no Rows field to carry it through.
+func TestMobileSeatmapSurvivesJournalRoundTrip(t *testing.T) {
+	sent := mobileapi.Message{Type: "seatmap", Title: "Arsenal, зал 3", Rows: []mobileapi.SeatmapRow{
+		{Label: "5", Seats: []mobileapi.SeatmapSeat{{Place: "8", X: 8, Status: "free"}, {Place: "9", X: 9, Status: "taken"}}},
+	}}
+	rich := richFromMessage(sent)
+	if rich == nil || len(rich.Rows) == 0 {
+		t.Fatalf("richFromMessage dropped Rows: %+v", rich)
+	}
+	entry := mobileapi.JournalEntry{Role: "assistant", Channel: "app", Text: "", At: time.Now(), Rich: rich}
+	got := journalMessages([]mobileapi.JournalEntry{entry})
+	if len(got) != 1 || got[0].Type != "seatmap" || len(got[0].Rows) != 1 || len(got[0].Rows[0].Seats) != 2 {
+		t.Fatalf("seatmap did not survive the journal round trip: %+v", got)
+	}
+}
+
 func TestMobileSkillsPersonalToggleAnd409(t *testing.T) {
 	a, _ := newMobileChatTestApp(t, &scriptedMobileLLM{})
 	mux := mobileMux(a)

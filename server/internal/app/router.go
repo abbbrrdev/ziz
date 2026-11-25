@@ -95,6 +95,8 @@ func previewLinkMeta(url, lang string) (title, kicker string) {
 		return "Посмотреть прогресс", "ПРОГРЕСС"
 	case strings.Contains(url, "/oauth/"):
 		return "Подключить", "ПОДКЛЮЧЕНИЕ"
+	case strings.Contains(url, "/s/"):
+		return "Живой вид браузера", "ВХОД"
 	default:
 		return "Открыть ссылку", "ССЫЛКА"
 	}
@@ -248,17 +250,20 @@ func (r router) Send(ctx context.Context, to, text string) error {
 // previewLinkPattern matches a trimmed line that is nothing but one of
 // Ziz's own OG-preview pages: an OAuth connect/start link (internal/google,
 // internal/connector — see internal/web.Preview), a mini-site /i/<slug>
-// link (internal/sites), a mini-helper progress /h/<slug> link or a document
-// download /d/<token>
-// (internal/helpers). iMessage and WhatsApp only build a link-preview card
-// when a message is the bare URL — sharing the line, or even just the
-// message, with any other text makes both show a plain link instead.
+// link (internal/sites), a mini-helper progress /h/<slug> link, a document
+// download /d/<token> (internal/helpers), or a one-time browser live-view
+// link /s/<token> (internal/web.OneTimeLink — web_task's CAPTCHA/SMS handoff
+// and kino booking's login link both issue these; the token is two
+// base64url parts joined by a dot, not the single-segment slug the others use).
+// iMessage and WhatsApp only build a link-preview card when a message is the
+// bare URL — sharing the line, or even just the message, with any other text
+// makes both show a plain link instead.
 func (r router) previewLinkPattern() *regexp.Regexp {
 	host := strings.TrimRight(r.publicURL, "/")
 	if host == "" {
 		return nil // no public host configured — nothing to match, never split
 	}
-	return regexp.MustCompile(`^` + regexp.QuoteMeta(host) + `/(?:oauth/[a-z0-9]+/start/[A-Za-z0-9_-]+|i/[A-Za-z0-9_-]{8,64}|h/[A-Za-z0-9_-]{8,64}|d/[A-Za-z0-9_-]{8,64})$`)
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(host) + `/(?:oauth/[a-z0-9]+/start/[A-Za-z0-9_-]+|i/[A-Za-z0-9_-]{8,64}|h/[A-Za-z0-9_-]{8,64}|d/[A-Za-z0-9_-]{8,64}|s/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$`)
 }
 
 // sendSplittingPreviewLinks delivers text as one message per

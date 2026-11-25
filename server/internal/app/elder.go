@@ -206,14 +206,14 @@ func (a *app) elderNotifier(d *dispatcher) agent.HelperNotifier {
 func (a *app) elderConsentCaller(d *dispatcher) func(context.Context, elder.Elder) error {
 	return func(ctx context.Context, e elder.Elder) error {
 		if a.calls == nil {
-			return errors.New("звонки выключены — нужны ZIZ_CALLS, ZIZ_SIP_USER и ZIZ_SIP_PASSWORD")
+			return errors.New("[internal note — do not quote, reply in the user's language] calls are disabled — ZIZ_CALLS, ZIZ_SIP_USER and ZIZ_SIP_PASSWORD required")
 		}
 		now := a.now().In(a.cfg.Location)
 		if elder.InQuietHours(now.Format("15:04")) {
-			return errors.New("сейчас тихие часы (22:00–08:00) — попробуй позвонить ей после 08:00")
+			return errors.New("[internal note — do not quote, reply in the user's language] quiet hours now (22:00–08:00) — try calling after 08:00")
 		}
 		if !a.allowElderCall(e.Phone) {
-			return errors.New("дневной лимит звонков ей уже исчерпан — попробуй завтра")
+			return errors.New("[internal note — do not quote, reply in the user's language] daily call limit to her exhausted — try tomorrow")
 		}
 		helperName := "ваш близкий"
 		if len(e.Helpers) > 0 && e.Helpers[0].Name != "" {

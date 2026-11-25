@@ -1,0 +1,1 @@
+For flights (price, flight, dates) — always flight_search when it's connected, never web_search/web_task: it has real, current prices from the Aviasales cache, while general search/the browser don't have those and can't book.

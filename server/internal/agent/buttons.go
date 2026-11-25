@@ -23,7 +23,7 @@ func buttonTools() []tool {
 
 func runAskChoice(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if a.rich == nil {
-		return nil, errors.New("варианты ответа пока не настроены")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] answer choices aren't set up yet")
 	}
 	var choices rich.Choices
 	if err := json.Unmarshal(in, &choices); err != nil {
@@ -39,10 +39,10 @@ func runAskChoice(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 	}
 	if err := a.rich.AskChoice(ctx, tc.handle, tc.group, choices); err != nil {
 		if errors.Is(err, rich.ErrAlreadyShown) {
-			return map[string]any{"shown": false, "note": "варианты уже отправлены и ждут ответа; не присылай их снова"}, nil
+			return map[string]any{"shown": false, "note": "[internal note — do not quote, reply in the user's language] choices were already sent and are awaiting an answer; don't resend them"}, nil
 		}
 		return nil, err
 	}
-	claude.TurnFrom(ctx).MarkCardShown("[показал варианты «" + choices.Title + "»]")
-	return map[string]any{"shown": true, "count": len(choices.Buttons), "note": "варианты уже отправлены отдельным сообщением; не повторяй их и дождись ответа"}, nil
+	claude.TurnFrom(ctx).MarkCardShown("[internal note — do not quote, reply in the user's language] [showed choices \"" + choices.Title + "\"]")
+	return map[string]any{"shown": true, "count": len(choices.Buttons), "note": "[internal note — do not quote, reply in the user's language] choices were already sent as a separate message; don't repeat them and wait for the answer"}, nil
 }

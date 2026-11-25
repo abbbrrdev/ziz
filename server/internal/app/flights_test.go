@@ -64,7 +64,7 @@ func TestFlightSearchRanksOffersAndSendsReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(note, "3 вариантов") {
+	if !strings.Contains(note, "3 options") {
 		t.Fatalf("note = %q", note)
 	}
 	if provider.gotQ.Origin != "NQZ" || provider.gotQ.Destination != "ALA" || provider.gotQ.DepartureAt != "2026-12-05" {
@@ -89,7 +89,7 @@ func TestFlightSearchUnknownCityAsksAgain(t *testing.T) {
 	_, err := fm.Search(context.Background(), "+77011234567", agent.FlightSearchRequest{
 		Origin: "Неизвестноград", Destination: "Алматы", DateMode: "exact", Day: 5, Month: "декабря",
 	})
-	if err == nil || !strings.Contains(err.Error(), "не понял город") {
+	if err == nil || !strings.Contains(err.Error(), "couldn't understand city") {
 		t.Fatalf("err = %v", err)
 	}
 	if provider.calls != 0 {
@@ -124,7 +124,7 @@ func TestFlightSearchNothingUnderLimitShowsCheapest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(note, "0 вариантов") {
+	if !strings.Contains(note, "0 options") {
 		t.Fatalf("note = %q", note)
 	}
 	reply := im.sent[len(im.sent)-1]
@@ -143,7 +143,7 @@ func TestFlightSearchDirectOnlyFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(note, "1 вариантов") {
+	if !strings.Contains(note, "1 options") {
 		t.Fatalf("note = %q, want exactly the one direct offer", note)
 	}
 	reply := im.sent[len(im.sent)-1]

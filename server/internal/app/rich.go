@@ -180,7 +180,7 @@ func telegramChatIDFromHandle(handle string) (int64, error) {
 // (too many items, oversized chat_data, sendWidget error, …).
 func (rm *richManager) showTelegram(ctx context.Context, handle string, options rich.Options, batch action.Batch, acts []action.Action, imageURL string) error {
 	if rm.r.tg == nil {
-		return errors.New("telegram не подключён")
+		return errors.New("[internal note — do not quote, reply in the user's language] Telegram is not connected")
 	}
 	chatID, err := telegramChatIDFromHandle(handle)
 	if err != nil {
@@ -317,11 +317,11 @@ func (rm *richManager) showWhatsAppPersonal(ctx context.Context, handle string, 
 
 func (rm *richManager) showWhatsAppGroup(ctx context.Context, msg group.Message, options rich.Options) error {
 	if rm.groups == nil {
-		return errors.New("группы выключены")
+		return errors.New("[internal note — do not quote, reply in the user's language] groups are disabled")
 	}
 	ch := rm.groups.channel("whatsapp")
 	if ch == nil {
-		return errors.New("канал группы whatsapp не подключён")
+		return errors.New("[internal note — do not quote, reply in the user's language] WhatsApp group channel is not connected")
 	}
 	return rm.groups.reply(ctx, ch, msg, optionsWithLinks(options), msg.ReplyTo)
 }

@@ -13,28 +13,25 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/memory"
-	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/usage"
 )
 
-// langReminder is a short, high-salience nudge in the SAME language as the
-// person's own message, added as its own system block right before the
-// model answers. persona.go already says to match the last message's
-// language, but that one line competes with a large, mostly-Russian prompt
-// for attention — a block that's itself written in the target language is a
-// much stronger, more consistent signal than hoping the model notices a
-// buried instruction. sites.DetectLang only distinguishes the three
-// languages Ziz actually answers in (see persona.go).
-func langReminder(text string) claude.Block {
-	switch sites.DetectLang(text) {
-	case "en":
-		return claude.Block{Type: "text", Text: "Reply in English: that is the language of the person's last message, regardless of what language the rest of these instructions are written in."}
-	case "kk":
-		return claude.Block{Type: "text", Text: "Жауапты қазақ тілінде жаз: соңғы хабарлама осы тілде, қалған нұсқаулардың тілі маңызды емес."}
-	default:
-		return claude.Block{Type: "text", Text: "Отвечай на русском: это язык последнего сообщения человека, независимо от языка остальных инструкций."}
-	}
+// langReminder is a short, high-salience nudge added as its own system
+// block right before the model answers. persona.go already says to match
+// the last message's language, but that one line competes with a large,
+// mostly-English prompt for attention — a dedicated block right before the
+// reply is a much stronger, more consistent signal than hoping the model
+// notices a buried instruction. It deliberately names no specific
+// language and no closed list of languages: Ziz answers in whatever
+// language the person's last message used, Russian/Kazakh/English or
+// anything else. It also calls out tool error text by name: many tool
+// errors and hints are hardcoded in Russian (see errNo* vars and the
+// show_options success/failure "note" across internal/agent), and without
+// this the model sometimes drifted into Russian while paraphrasing one of
+// those even when the person wrote in English or Chinese.
+func langReminder() claude.Block {
+	return claude.Block{Type: "text", Text: "Reply in the exact same language as the person's very last message — whatever language that is, even one not mentioned anywhere else in these instructions — regardless of what language the rest of this prompt, the earlier conversation, or any tool result/error text is written in. This covers every message to the person without exception: a refusal, an error you're explaining in your own words, a clarifying question, and a yes/no confirmation. A tool's error text is Russian only because that's this codebase's internal language — never let it pull your reply's language with it; translate the meaning, not the words."}
 }
 
 func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]string, error) {
@@ -56,7 +53,7 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 	msgs = append(msgs, claude.UserText(message.Author.Name+": "+message.Text))
 	system := []claude.Block{
 		{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}},
-		langReminder(message.Text),
+		langReminder(),
 	}
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {
@@ -151,11 +148,8 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(text))
 
-	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(handle)) + a.peopleLine(handle) + a.computerLine(handle) + a.tasksLine(handle),
-		CacheControl: &claude.CacheControl{Type: "ephemeral"},
-	}}
-	system = append(system, langReminder(text))
+	system := a.buildSystemBlocks(handle, u, now, known.Name, def.Name, a.outreach.Active(handle), a.peopleLine(handle)+a.computerLine(handle)+a.tasksLine(handle))
+	system = append(system, langReminder())
 	if context := a.memoryContext(ctx, handle, text); context != "" {
 		system = append(system, claude.Block{Type: "text", Text: context})
 	}
@@ -210,14 +204,14 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		if step == maxSteps {
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
 		}
-		defs := a.toolDefs
+		defs := a.toolsFor(tc.handle)
 		switch {
 		case tc.toolsOverride != nil:
 			defs = tc.toolsOverride
 		case tc.group != nil:
-			defs = groupToolDefs(a.toolDefs)
+			defs = groupToolDefs(defs)
 		case tc.elder != nil:
-			defs = elderToolDefs(a.toolDefs)
+			defs = elderToolDefs(defs)
 		}
 		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: defs})
 		if err != nil {
@@ -239,6 +233,24 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		}
 		msgs = append(msgs, claude.Message{Role: "user", Content: results})
 	}
+}
+
+// toolsFor is a.toolDefs with any tool belonging to a module handle doesn't
+// currently have (see promptModule and disabledTools in persona.go) removed
+// — a personally disabled skill's tool is never even offered to the model,
+// not just left out of the prompt text.
+func (a *Agent) toolsFor(handle string) []claude.Tool {
+	disabled := a.disabledTools(handle)
+	if len(disabled) == 0 {
+		return a.toolDefs
+	}
+	out := make([]claude.Tool, 0, len(a.toolDefs))
+	for _, t := range a.toolDefs {
+		if !disabled[t.Name] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {
@@ -343,17 +355,17 @@ func (a *Agent) computerLine(handle string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\nКомпьютеры, которыми ты можешь управлять для этого человека (computer_task):")
+	b.WriteString("\n\nComputers you can operate for this person (computer_task):")
 	for _, c := range list {
-		state := "не в сети"
+		state := "offline"
 		switch {
 		case c.Busy:
-			state = "в сети, сейчас выполняет задачу"
+			state = "online, currently running a task"
 		case c.Online:
-			state = "в сети"
+			state = "online"
 		}
 		osName := map[string]string{"mac": "Mac", "windows": "Windows"}[c.OS]
-		fmt.Fprintf(&b, "\n- «%s» %s — %s", c.Name, osName, state)
+		fmt.Fprintf(&b, "\n- \"%s\" %s — %s", c.Name, osName, state)
 	}
 	return b.String()
 }

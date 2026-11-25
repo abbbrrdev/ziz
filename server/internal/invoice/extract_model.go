@@ -4,9 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/invoice/prompts"
 )
+
+// mustLoadPrompt reads one of prompts/*.md at package init — a read error
+// here means a broken build, not a runtime condition.
+func mustLoadPrompt(file string) string {
+	b, err := prompts.Files.ReadFile(file)
+	if err != nil {
+		panic("invoice/prompts: " + file + ": " + err.Error())
+	}
+	return strings.TrimRight(string(b), "\n")
+}
 
 // LLM is the ordinary tool-calling model interface — redeclared here (same
 // shape as internal/desktop.LLM) so this package doesn't import
@@ -28,7 +40,7 @@ func ExtractWithModel(ctx context.Context, llm LLM, model, pdfText string) (Invo
 	resp, err := llm.Create(ctx, claude.Request{
 		Model: model, MaxTokens: 1500,
 		System:   []claude.Block{{Type: "text", Text: extractSystem}},
-		Messages: []claude.Message{claude.UserText("Текст счёта (строки могли переставиться при извлечении из PDF):\n\n" + pdfText)},
+		Messages: []claude.Message{claude.UserText("Invoice text (lines may have been reordered when extracted from the PDF):\n\n" + pdfText)},
 		Tools:    []claude.Tool{{Name: "extract_invoice", Description: "Структурные данные, реально присутствующие в тексте счёта.", InputSchema: json.RawMessage(extractSchema)}},
 	})
 	if err != nil {
@@ -47,9 +59,7 @@ func ExtractWithModel(ctx context.Context, llm LLM, model, pdfText string) (Invo
 	return Invoice{}, errors.New("модель не вызвала extract_invoice")
 }
 
-const extractSystem = `Тебе дан текст счёта на оплату, извлечённый из PDF — разбиение на строки может не совпадать с визуальным расположением (таблица позиций часто идёт по одной ячейке на строку: номер, наименование, количество, единица, цена, сумма — именно в таком порядке, по одному значению на строку).
-Извлеки СТРОГО то, что реально написано в тексте — никогда не выдумывай, не угадывай и не округляй числа, названия, даты. Поля, которых нет в тексте — оставь пустыми/нулевыми. ставка_ндс — число в процентах (например 16), не доля (не 0.16).
-Отвечай только одним вызовом инструмента extract_invoice, без пояснений.`
+var extractSystem = mustLoadPrompt("extract.md")
 
 const extractSchema = `{"type":"object","required":["supplier","buyer","items","total"],"properties":{
 	"supplier":{"type":"string"},

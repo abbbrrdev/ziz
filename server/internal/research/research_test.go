@@ -94,7 +94,7 @@ func TestRunHappyPathPlanSearchReadAnswerSummary(t *testing.T) {
 	model := &fakeModel{handlers: map[string]func(string) (map[string]any, error){
 		"research_plan": func(string) (map[string]any, error) { return fourSubquestionsPlan("q"), nil },
 		"research_answer": func(userText string) (map[string]any, error) {
-			if !strings.Contains(userText, "Источники:") {
+			if !strings.Contains(userText, "Sources:") {
 				t.Errorf("answer prompt missing sources section: %q", userText)
 			}
 			return map[string]any{"answer": "В Астане около 300 кофеен [1]."}, nil

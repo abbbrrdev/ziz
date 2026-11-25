@@ -64,7 +64,7 @@ func (s *flightWatchSource) Fetch(ctx context.Context, w watch.Watch) ([]watch.I
 // which is exactly today's default.
 func (wm *watchManager) CreateFlightWatch(_ context.Context, owner, origin, destination, departureAt, returnAt string, directOnly bool, threshold float64) (watch.Watch, error) {
 	if n, limit := wm.store.CountActive(owner), wm.a.cfg.WatchersPerUser; n >= limit {
-		return watch.Watch{}, fmt.Errorf("уже %d активных наблюдений (максимум %d) — останови одно (watch_cancel), чтобы добавить новое", n, limit)
+		return watch.Watch{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] already %d active watches (max %d) — stop one (watch_cancel) to add a new one", n, limit)
 	}
 	params, err := json.Marshal(flightWatchParams{Origin: origin, Destination: destination, DepartureAt: departureAt, ReturnAt: returnAt, DirectOnly: directOnly})
 	if err != nil {

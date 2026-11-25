@@ -84,7 +84,7 @@ func TestWatchManagerCreateRefusesResearchedBlockedSite(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	_, wm, _ := newWatchTestApp(t, "{}", now)
 	_, err := wm.Create(context.Background(), "tg:1", "аренда", "https://krisha.kz/a/show/1", 0, 0)
-	if err == nil || !strings.Contains(err.Error(), "не могу следить") {
+	if err == nil || !strings.Contains(err.Error(), "can't watch this site") {
 		t.Fatalf("err = %v, want a refusal naming the site", err)
 	}
 }

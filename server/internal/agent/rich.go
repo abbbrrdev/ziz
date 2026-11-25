@@ -60,7 +60,7 @@ func richTools() []tool {
 
 func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if a.rich == nil {
-		return nil, errors.New("карточки пока не настроены")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] cards aren't set up yet")
 	}
 	var options rich.Options
 	if err := json.Unmarshal(in, &options); err != nil {
@@ -79,7 +79,7 @@ func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 	}
 	if err := a.rich.ShowOptions(ctx, tc.handle, tc.group, options); err != nil {
 		if errors.Is(err, rich.ErrAlreadyShown) {
-			return map[string]any{"shown": false, "note": "варианты уже отправлены и ещё не выбраны — не присылай их заново и не упоминай карточку/кнопки (на некоторых каналах их вообще нет); жди ответа, максимум один раз мимоходом напомни одной строкой"}, nil
+			return map[string]any{"shown": false, "note": "[internal note — do not quote, reply in the user's language] options were already sent and not yet chosen — don't resend them and don't mention a card/buttons (some channels have none); wait for the answer, at most one brief passing reminder in a single line"}, nil
 		}
 		return nil, err
 	}
@@ -90,5 +90,5 @@ func runShowOptions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 	// "карточка" or "кнопки" here, and never ask the model to add anything
 	// else about it, or a text-only channel ends up with the list AND a
 	// separate "показал карточку" message that doesn't match what was sent.
-	return map[string]any{"shown": true, "count": len(options.Items), "note": "варианты уже отправлены человеку отдельным сообщением — не повторяй их и не пиши ничего ещё про это (не говори «карточка», «кнопки», «выбери выше» — на некоторых каналах это просто список с подсказкой, как ответить); просто жди ответа"}, nil
+	return map[string]any{"shown": true, "count": len(options.Items), "note": "[internal note — do not quote, reply in the user's language] options were already sent to the person as a separate message — don't repeat them and don't write anything else about it (don't say \"card\", \"buttons\", \"pick above\" — on some channels it's just a numbered list with a reply hint); just wait for their answer"}, nil
 }

@@ -151,14 +151,14 @@ func (c computers) pick(ctx context.Context, handle, name string) (desktop.Devic
 		if len(ds) == 1 {
 			return ds[0], nil
 		}
-		return desktop.Device{}, errors.New("какой компьютер? укажи computer")
+		return desktop.Device{}, errors.New("[internal note — do not quote, reply in the user's language] which computer? specify computer")
 	}
 	for _, d := range ds {
 		if strings.EqualFold(d.Name, name) || strings.Contains(strings.ToLower(d.Name), strings.ToLower(name)) {
 			return d, nil
 		}
 	}
-	return desktop.Device{}, fmt.Errorf("компьютера «%s» нет в твоём списке", name)
+	return desktop.Device{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] computer %q is not in your list", name)
 }
 
 func (c computers) Start(ctx context.Context, handle, name, instruction, taskID string) error {

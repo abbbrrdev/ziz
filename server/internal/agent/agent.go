@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,6 +163,14 @@ type Agent struct {
 	// login and is always registered, same as kino_movies/kino_sessions were.
 	ticketonBooking                TicketonBooking
 	ticketonBookingToolsRegistered bool
+
+	// hasWebSearch gates the web_search prompt module (persona.go) — true
+	// when an MCP server named "search" connected (see New below).
+	hasWebSearch bool
+
+	// skillGate is the mobile app's personal per-skill toggle (see
+	// SkillGate, SetSkillGate) — nil until *app wires it (ZIZ_MOBILE=on).
+	skillGate SkillGate
 }
 
 // Caller places a phone call in the background; the result comes back to
@@ -405,6 +414,12 @@ func (a *Agent) SetMemory(m *memory.Store) {
 
 func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store.Store, loc *time.Location, defaultCity int, log *slog.Logger, mcpServers []MCPServer) *Agent {
 	a := &Agent{llm: llm, kino: k, ticketon: ticketon.New(), weather: w, rates: rt, store: st, loc: loc, defaultCity: defaultCity, log: log, now: time.Now, connectorPending: map[string]pendingConnectorAction{}, connectorCache: map[string]cachedConnectorSession{}, codeTaskPending: map[string]pendingCodeTask{}}
+	for _, s := range mcpServers {
+		if strings.EqualFold(s.Name, "search") {
+			a.hasWebSearch = true
+			break
+		}
+	}
 	a.toolIndex = map[string]tool{}
 	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
 		a.toolIndex[t.def.Name] = t

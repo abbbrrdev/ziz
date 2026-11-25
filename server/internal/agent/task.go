@@ -21,7 +21,7 @@ import (
 // check again. Agent.Advance (below) is the engine that moves one forward
 // when something happens — an outreach reply, a call ending, a scheduler tick.
 
-var errNoTasks = errors.New("долгие дела не настроены на сервере")
+var errNoTasks = errors.New("[internal note — do not quote, reply in the user's language] long-running tasks aren't set up on the server")
 
 const maxActiveTasksInPrompt = 5
 
@@ -185,9 +185,9 @@ func taskTools() []tool {
 					return nil, err
 				}
 				if p.On {
-					return "теперь могу писать первым", nil
+					return "[internal note — do not quote, reply in the user's language] now I can write first", nil
 				}
-				return "больше не буду писать первым", nil
+				return "[internal note — do not quote, reply in the user's language] I won't write first anymore", nil
 			},
 		},
 	}
@@ -202,7 +202,7 @@ func ownedTask(a *Agent, handle, id string) (task.Task, error) {
 	}
 	t, err := a.tasks.Get(id)
 	if err != nil || t.Owner != handle {
-		return task.Task{}, fmt.Errorf("дело %s не найдено", id)
+		return task.Task{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] task %s not found", id)
 	}
 	return t, nil
 }
@@ -239,7 +239,7 @@ func runTaskCreate(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) 
 		return nil, err
 	}
 	return map[string]any{"id": t.ID, "task": t,
-		"note": "продолжай делать первые шаги в этом же сообщении, передавай им task_id=" + t.ID + ", чтобы они привязались к делу"}, nil
+		"note": "[internal note — do not quote, reply in the user's language] continue with the first steps in this same message, pass task_id=" + t.ID + " to them so they link to the task"}, nil
 }
 
 const defaultFollowupMaxAttempts = 2
@@ -369,7 +369,7 @@ func (a *Agent) tasksLine(handle string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\nАктивные дела:")
+	b.WriteString("\n\nActive tasks:")
 	for _, t := range active {
 		step := "—"
 		for _, s := range t.Plan {
@@ -380,11 +380,11 @@ func (a *Agent) tasksLine(handle string) string {
 		}
 		waiting := t.Waiting
 		if waiting == "" {
-			waiting = "ничего"
+			waiting = "nothing"
 		}
-		fmt.Fprintf(&b, "\n- #%s %s — статус: %s; ждём: %s; след. шаг: %s", t.ID, t.Goal, t.Status, waiting, step)
+		fmt.Fprintf(&b, "\n- #%s %s — status: %s; waiting on: %s; next step: %s", t.ID, t.Goal, t.Status, waiting, step)
 	}
-	b.WriteString("\nПолные данные дела — task_get.")
+	b.WriteString("\nFull task detail — task_get.")
 	return b.String()
 }
 
@@ -439,10 +439,7 @@ func (a *Agent) Advance(ctx context.Context, taskID, event string) (string, erro
 	note := advanceNote(t, event)
 	msgs := historyMessages(u.History)
 	msgs = append(msgs, claude.UserText(note))
-	system := []claude.Block{{
-		Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(t.Owner)) + a.peopleLine(t.Owner) + a.computerLine(t.Owner) + a.tasksLine(t.Owner),
-		CacheControl: &claude.CacheControl{Type: "ephemeral"},
-	}}
+	system := a.buildSystemBlocks(t.Owner, u, now, known.Name, def.Name, a.outreach.Active(t.Owner), a.peopleLine(t.Owner)+a.computerLine(t.Owner)+a.tasksLine(t.Owner))
 
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {

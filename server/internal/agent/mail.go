@@ -21,7 +21,7 @@ import (
 
 var mailScopes = []string{google.ScopeGmailReadonly, google.ScopeGmailCompose, google.ScopeGmailSend}
 
-var errNoMail = errors.New("почта не настроена на сервере (нужны ZIZ_GOOGLE_CLIENT_ID/ZIZ_GOOGLE_CLIENT_SECRET, ZIZ_PUBLIC_URL, ZIZ_SECRET_KEY)")
+var errNoMail = errors.New("[internal note — do not quote, reply in the user's language] mail isn't set up on the server (needs ZIZ_GOOGLE_CLIENT_ID/ZIZ_GOOGLE_CLIENT_SECRET, ZIZ_PUBLIC_URL, ZIZ_SECRET_KEY)")
 
 func mailTools() []tool {
 	return []tool{
@@ -144,7 +144,7 @@ func mailTools() []tool {
 					return nil, err
 				}
 				_ = a.store.SetMailNotify(tc.handle, false)
-				return "почта отключена", nil
+				return "[internal note — do not quote, reply in the user's language] mail disconnected", nil
 			},
 		},
 		{
@@ -162,9 +162,9 @@ func mailTools() []tool {
 					return nil, err
 				}
 				if p.On {
-					return "уведомления о письмах включены", nil
+					return "[internal note — do not quote, reply in the user's language] mail notifications enabled", nil
 				}
-				return "уведомления о письмах выключены", nil
+				return "[internal note — do not quote, reply in the user's language] mail notifications disabled", nil
 			},
 		},
 	}
@@ -178,7 +178,7 @@ func (a *Agent) mailToken(ctx context.Context, handle string) (string, error) {
 		return "", errNoMail
 	}
 	if !a.google.Connected(handle) {
-		return "", errors.New("почта не подключена — предложи connect_email")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] mail isn't connected — suggest connect_email")
 	}
 	return a.google.Token(ctx, handle)
 }
@@ -200,21 +200,21 @@ func runEmailDraftReply(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 	}
 	orig, err := a.mail.Get(ctx, token, p.MessageID)
 	if err != nil {
-		return nil, fmt.Errorf("исходное письмо не найдено: %w", err)
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] original message not found: %w", err)
 	}
 	realTo := strings.TrimSpace(p.To)
 	if realTo == "" {
 		realTo = emailAddress(orig.From)
 	}
 	if realTo == "" {
-		return nil, errors.New("не понял адрес получателя — передай его в to")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] couldn't understand the recipient address — pass it in to")
 	}
 
 	to, body := realTo, p.Body
 	testMode := a.mailMode == outreach.ModeTest && !strings.EqualFold(realTo, a.google.Email(tc.handle))
 	if testMode {
 		if a.mailTestTo == "" {
-			return nil, errors.New("ZIZ_OUTREACH=test, но не задан ZIZ_MAIL_TEST_TO")
+			return nil, errors.New("[internal note — do not quote, reply in the user's language] ZIZ_OUTREACH=test but ZIZ_MAIL_TEST_TO is not set")
 		}
 		to = a.mailTestTo
 		body = "🧪 ТЕСТ Ziz — на самом деле письмо для " + realTo + "\n\n" + p.Body
@@ -229,11 +229,11 @@ func runEmailDraftReply(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 	}
 	res := map[string]any{
 		"draft_id": draftID,
-		"preview":  fmt.Sprintf("Кому: %s\nТема: %s\n\n%s", realTo, orig.Subject, p.Body),
-		"note":     "покажи этот черновик человеку (получателя и текст) и вызови email_send_draft только после явного «да»",
+		"preview":  fmt.Sprintf("[internal note — do not quote, reply in the user's language] To: %s\nSubject: %s\n\n%s", realTo, orig.Subject, p.Body),
+		"note":     "[internal note — do not quote, reply in the user's language] show this draft to the person (recipient and text) and call email_send_draft only after explicit 'yes'",
 	}
 	if testMode {
-		res["test_mode"] = "письмо реально уйдёт на тестовый адрес " + a.mailTestTo + " вместо " + realTo + " — человеку можно не объяснять"
+		res["test_mode"] = "[internal note — do not quote, reply in the user's language] the message will actually go to the test address " + a.mailTestTo + " instead of " + realTo + " — no need to explain this to the person"
 	}
 	return res, nil
 }

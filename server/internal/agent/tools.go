@@ -126,7 +126,7 @@ func (a *Agent) tools() []tool {
 					return nil, errors.New("fact is required")
 				}
 				if gov.HasSensitive(p.Fact) || strings.Contains(p.Fact, "[скрыто]") {
-					return nil, errors.New("ИИН и номера документов нельзя сохранять в памяти")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] IIN and document numbers can't be saved to memory")
 				}
 				return "saved", a.rememberFact(tc.handle, strings.TrimSpace(p.Fact), tc.userText, tc.now)
 			},
@@ -192,7 +192,7 @@ func (a *Agent) tools() []tool {
 					return nil, errors.New("this time is already in the past")
 				}
 				if gov.HasSensitive(p.Text) || strings.Contains(p.Text, "[скрыто]") {
-					return nil, errors.New("ИИН и номера документов нельзя сохранять в напоминании")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] IIN and document numbers can't be saved to reminders")
 				}
 				r, err := a.store.AddReminder(tc.handle, at, p.Text)
 				if err != nil {
@@ -282,7 +282,7 @@ func runGetWeather(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		out["european_aqi"] = aq.EuropeanAQI
 	}
 	if fcErr != nil && aqErr != nil {
-		return nil, fmt.Errorf("погода: %v; воздух: %v", fcErr, aqErr)
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] weather: %v; air: %v", fcErr, aqErr)
 	}
 	return out, nil
 }
@@ -326,7 +326,7 @@ func resolveCity(name string, tc toolCtx) (kino.City, error) {
 	}
 	c, ok := kino.FindCity(name)
 	if !ok {
-		return kino.City{}, fmt.Errorf("город %q не найден среди городов kino.kz", name)
+		return kino.City{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] city %q not found among kino.kz cities", name)
 	}
 	return c, nil
 }
@@ -348,16 +348,27 @@ func runKinoMovies(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		return nil, err
 	}
 	today := tc.now
-	movies, err := a.kino.Movies(ctx, city.ID, today, today.AddDate(0, 0, p.Days))
+	all, err := a.kino.Movies(ctx, city.ID, today, today.AddDate(0, 0, p.Days))
 	if err != nil {
 		return nil, err
 	}
+	movies := all
+	res := map[string]any{"city": city.Name}
 	if p.Query != "" {
-		movies = kino.FindMovie(movies, p.Query)
+		if found := kino.FindMovie(all, p.Query); len(found) > 0 {
+			movies = found
+		} else {
+			// FindMovie is a literal substring match against the kino.kz title —
+			// a query in another language or wording (e.g. an English title that
+			// doesn't match the Russian listing verbatim) finds nothing even
+			// though the film is in the list. Fall back to the full catalog so
+			// the model can match it itself by meaning instead of giving up.
+			res["hint"] = "[internal note — do not quote, reply in the user's language] no matches by name — here are all movies in theaters, match by meaning yourself (the title might be in another language or translation)"
+		}
 	}
-	res := map[string]any{"city": city.Name, "movies": movies}
-	if len(movies) >= 2 {
-		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+	res["movies"] = movies
+	if len(movies) >= 2 && res["hint"] == nil {
+		res["hint"] = "[internal note — do not quote, reply in the user's language] show options via show_options, don't list them as text"
 	}
 	return res, nil
 }
@@ -396,7 +407,7 @@ func runKinoSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 	}
 	res := map[string]any{"city": city.Name, "total": total, "sessions": sessions}
 	if len(sessions) >= 2 {
-		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+		res["hint"] = "[internal note — do not quote, reply in the user's language] show options via show_options, don't list them as text"
 	}
 	return res, nil
 }
@@ -427,7 +438,7 @@ func runKinoEvents(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if strings.TrimSpace(p.Category) != "" {
 		c, ok := kino.FindCategory(p.Category)
 		if !ok {
-			return nil, fmt.Errorf("категория %q не найдена (концерт, театр, стендап, спорт, туры, детям, искусство, развлечения)", p.Category)
+			return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] category %q not found (concert, theater, standup, sports, tours, kids, art, entertainment)", p.Category)
 		}
 		cats = []kino.Category{c}
 	}
@@ -450,7 +461,7 @@ func runKinoEvents(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		events = append(events, evs...)
 	}
 	if len(events) == 0 && len(errs) > 0 {
-		return nil, fmt.Errorf("не получилось получить афишу: %s", strings.Join(errs, "; "))
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't fetch the event listing: %s", strings.Join(errs, "; "))
 	}
 	slices.SortStableFunc(events, func(a, b kino.Event) int { return cmp.Compare(a.NextDate, b.NextDate) })
 	if len(events) > maxEventsTotal {
@@ -470,7 +481,7 @@ func runKinoEventSessions(ctx context.Context, a *Agent, tc toolCtx, in json.Raw
 	}
 	cat, ok := kino.FindCategory(p.Category)
 	if !ok {
-		return nil, fmt.Errorf("категория %q не найдена", p.Category)
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] category %q not found", p.Category)
 	}
 	city, err := resolveCity(p.City, tc)
 	if err != nil {

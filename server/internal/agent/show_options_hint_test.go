@@ -69,21 +69,23 @@ func TestKinoSessionsHintsShowOptions(t *testing.T) {
 
 // TestPersonaPutsShowOptionsRuleAheadOfLengthRule is the second regression
 // check from the same bug: the show_options rule must be read by the model
-// before the "1–3 предложения" length rule, or the model tends to prioritize
+// before the "1–3 sentences" length rule, or the model tends to prioritize
 // brevity and answer with a short text question instead of calling the tool.
+// Both rules live in core.md (persona.go's "core" — always the first thing
+// in the static prompt, before any skill module).
 func TestPersonaPutsShowOptionsRuleAheadOfLengthRule(t *testing.T) {
-	ruleAt := strings.Index(persona, "show_options")
-	lengthRuleAt := strings.Index(persona, "1–3 предложения")
+	ruleAt := strings.Index(core, "show_options")
+	lengthRuleAt := strings.Index(core, "1–3 sentences")
 	if ruleAt < 0 {
-		t.Fatal("persona must mention show_options")
+		t.Fatal("core must mention show_options")
 	}
 	if lengthRuleAt < 0 {
-		t.Fatal("persona must still state the 1–3 sentence length rule")
+		t.Fatal("core must still state the 1–3 sentence length rule")
 	}
 	if ruleAt >= lengthRuleAt {
 		t.Fatalf("show_options rule (at %d) must come before the length rule (at %d)", ruleAt, lengthRuleAt)
 	}
-	if !strings.Contains(persona, "ВСЕГДА") {
-		t.Fatal("the show_options rule should read as a hard requirement, not a soft suggestion")
+	if !strings.Contains(core, "never list them as plain text") {
+		t.Fatal("the show_options rule should read as a hard requirement (never ...), not a soft suggestion")
 	}
 }

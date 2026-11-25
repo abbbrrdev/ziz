@@ -222,7 +222,7 @@ func (m *groupManager) worker(q <-chan group.Message) {
 func (m *groupManager) CreatePoll(ctx context.Context, msg group.Message, question string, options []string, multiple bool) (group.Poll, error) {
 	ch := m.channel(msg.Channel)
 	if ch == nil {
-		return group.Poll{}, fmt.Errorf("канал группы %q не подключён", msg.Channel)
+		return group.Poll{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] group channel %q not connected", msg.Channel)
 	}
 	nativeID := ""
 	if ch.Capabilities().NativePolls {
@@ -252,11 +252,11 @@ func (m *groupManager) CreatePoll(ctx context.Context, msg group.Message, questi
 func (m *groupManager) ClosePoll(ctx context.Context, msg group.Message, id string) (group.Result, error) {
 	poll, ok := m.store.Get(id)
 	if !ok || poll.GroupID != msg.GroupID {
-		return group.Result{}, fmt.Errorf("опрос не найден")
+		return group.Result{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] poll not found")
 	}
 	ch := m.channel(msg.Channel)
 	if ch == nil {
-		return group.Result{}, fmt.Errorf("канал группы не подключён")
+		return group.Result{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] group channel not connected")
 	}
 	if poll.NativeID != "" {
 		if err := ch.ClosePoll(ctx, msg, poll.NativeID); err != nil {

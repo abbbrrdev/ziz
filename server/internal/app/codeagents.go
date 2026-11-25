@@ -156,13 +156,13 @@ func (c codeAgentsAdapter) Start(ctx context.Context, handle string, req agent.C
 	t := codeagent.Task{Owner: handle, Agent: ag, Text: req.Task, Repo: req.Repo, Device: req.Device, Dir: req.Dir}
 	if req.Repo != "" {
 		if c.a.codeGitHub == nil {
-			return agent.CodeTaskInfo{}, errors.New("GitHub-режим не настроен (нужен ZIZ_SECRET_KEY и ZIZ_PUBLIC_URL)")
+			return agent.CodeTaskInfo{}, errors.New("[internal note — do not quote, reply in the user's language] GitHub mode not configured (requires ZIZ_SECRET_KEY and ZIZ_PUBLIC_URL)")
 		}
 		res, err := c.a.codeGitHub.Start(ctx, t)
 		return codeTaskInfo(res), err
 	}
 	if c.a.codeDesktop == nil {
-		return agent.CodeTaskInfo{}, errors.New("запуск на компьютере не настроен (нужен Ziz Desktop)")
+		return agent.CodeTaskInfo{}, errors.New("[internal note — do not quote, reply in the user's language] running on computer not configured (requires Ziz Desktop)")
 	}
 	res, err := c.a.codeDesktop.Start(ctx, t)
 	return codeTaskInfo(res), err
@@ -170,7 +170,7 @@ func (c codeAgentsAdapter) Start(ctx context.Context, handle string, req agent.C
 
 func (c codeAgentsAdapter) runnerFor(handle, id string) (codeagent.Runner, codeagent.Row, error) {
 	if c.a.codeTasks == nil {
-		return nil, codeagent.Row{}, errors.New("ИИ-программисты выключены")
+		return nil, codeagent.Row{}, errors.New("[internal note — do not quote, reply in the user's language] AI programmers are off")
 	}
 	row, err := c.a.codeTasks.Get(handle, id)
 	if err != nil {
@@ -188,7 +188,7 @@ func (c codeAgentsAdapter) Task(ctx context.Context, handle, id string) (agent.C
 		return agent.CodeTaskInfo{}, err
 	}
 	if r == nil {
-		return agent.CodeTaskInfo{}, fmt.Errorf("режим %q сейчас не настроен", row.Mode)
+		return agent.CodeTaskInfo{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] mode %q is not configured right now", row.Mode)
 	}
 	res, err := r.Status(ctx, handle, id)
 	return codeTaskInfo(res), err
@@ -200,14 +200,14 @@ func (c codeAgentsAdapter) Cancel(ctx context.Context, handle, id string) error 
 		return err
 	}
 	if r == nil {
-		return fmt.Errorf("режим %q сейчас не настроен", row.Mode)
+		return fmt.Errorf("[internal note — do not quote, reply in the user's language] mode %q is not configured right now", row.Mode)
 	}
 	return r.Cancel(ctx, handle, id)
 }
 
 func (c codeAgentsAdapter) Push(ctx context.Context, handle, id string) (agent.CodeTaskInfo, error) {
 	if c.a.codeDesktop == nil {
-		return agent.CodeTaskInfo{}, errors.New("запуск на компьютере не настроен")
+		return agent.CodeTaskInfo{}, errors.New("[internal note — do not quote, reply in the user's language] running on computer not configured")
 	}
 	res, err := c.a.codeDesktop.ConfirmPush(ctx, handle, id)
 	return codeTaskInfo(res), err
@@ -215,7 +215,7 @@ func (c codeAgentsAdapter) Push(ctx context.Context, handle, id string) (agent.C
 
 func (c codeAgentsAdapter) AllowFolder(handle, device, dir string) (string, error) {
 	if c.a.devices == nil {
-		return "", errors.New("Ziz Desktop не настроен")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] Ziz Desktop not configured")
 	}
 	dv, err := c.a.devices.AllowRepo(handle, device, dir)
 	return dv.Name, err
@@ -230,14 +230,14 @@ func (c codeAgentsAdapter) DeviceAgentWarned(handle, device, agentName string) b
 
 func (c codeAgentsAdapter) MarkDeviceAgentWarned(handle, device, agentName string) error {
 	if c.a.codeTasks == nil {
-		return errors.New("ИИ-программисты выключены")
+		return errors.New("[internal note — do not quote, reply in the user's language] AI programmers are off")
 	}
 	return c.a.codeTasks.MarkWarned(handle, device, codeagent.Agent(strings.ToLower(agentName)))
 }
 
 func (c codeAgentsAdapter) RepoPublic(ctx context.Context, handle, repo string) (bool, error) {
 	if c.a.codeGitHub == nil {
-		return false, errors.New("GitHub-режим не настроен")
+		return false, errors.New("[internal note — do not quote, reply in the user's language] GitHub mode not configured")
 	}
 	return c.a.codeGitHub.RepoPublic(ctx, handle, repo)
 }

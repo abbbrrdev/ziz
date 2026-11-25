@@ -70,7 +70,7 @@ func (m *stickerManager) Create(ctx context.Context, owner, topic string, count 
 	}
 	date := m.a.now().In(m.a.cfg.Location).Format(time.DateOnly)
 	if !m.store.Allow(owner, date, m.perDay) {
-		return agent.StickerResult{}, fmt.Errorf("на сегодня лимит стикерпаков закончился (%d в день)", m.perDay)
+		return agent.StickerResult{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] sticker pack daily limit reached (%d per day)", m.perDay)
 	}
 
 	emotions := sticker.PickEmotions(count)

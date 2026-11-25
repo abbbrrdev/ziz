@@ -51,7 +51,7 @@ func newMCPPhotoShopper(servers []agent.MCPServer) photoShopper {
 
 func (s *mcpPhotoShopper) Search(ctx context.Context, product photo.ProductDescription) ([]shopResult, error) {
 	if s == nil || s.client == nil {
-		return nil, errors.New("поиск вещей не настроен")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] product search is not configured")
 	}
 	args, err := s.input.arguments(product)
 	if err != nil {

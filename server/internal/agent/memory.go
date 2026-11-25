@@ -26,7 +26,7 @@ func memoryTools() []tool {
 
 func runMemorySearch(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	if a.memory == nil {
-		return nil, errors.New("долгая память выключена")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] long-term memory is off")
 	}
 	var p struct {
 		Query string `json:"query"`
@@ -67,7 +67,7 @@ func parseMemorySince(raw string, loc *time.Location) (time.Time, error) {
 	}
 	t, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return time.Time{}, errors.New("since должен быть YYYY-MM-DD или RFC3339")
+		return time.Time{}, errors.New("[internal note — do not quote, reply in the user's language] since must be YYYY-MM-DD or RFC3339")
 	}
 	return t, nil
 }

@@ -44,7 +44,7 @@ func (a *Agent) SetWatchActions(actions WatchActions) {
 	a.watchToolsRegistered = true
 }
 
-var errNoWatches = errors.New("наблюдатели выключены (нужен ZIZ_WATCHERS=on)")
+var errNoWatches = errors.New("[internal note — do not quote, reply in the user's language] watchers are off (requires ZIZ_WATCHERS=on)")
 
 // blockedSitesNote lists, for the model's own judgment, the named sites
 // this task researched that do not allow automated monitoring at all (see
@@ -137,7 +137,7 @@ func runWatchCreate(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessag
 		"query":           w.Query,
 		"check_every_min": int(w.Interval / time.Minute),
 		"expires_in_days": int(time.Until(w.ExpiresAt).Hours() / 24),
-		"note":            "наблюдение создано; когда наступит подходящее условие, Ziz пришлёт сам, не нужно спрашивать снова",
+		"note":            "[internal note — do not quote, reply in the user's language] watch created; when a matching condition happens, I'll send it myself, no need to ask again",
 	}, nil
 }
 
@@ -147,7 +147,7 @@ func runWatchList(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (a
 	}
 	watches := a.watches.List(tc.handle)
 	if len(watches) == 0 {
-		return map[string]any{"watches": []any{}, "note": "наблюдений нет"}, nil
+		return map[string]any{"watches": []any{}, "note": "[internal note — do not quote, reply in the user's language] no watches"}, nil
 	}
 	out := make([]map[string]any, len(watches))
 	for i, w := range watches {
@@ -174,7 +174,7 @@ func runWatchCancel(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage)
 		return nil, err
 	}
 	if len(matched) > 1 {
-		return map[string]any{"cancelled": false, "matches": matched, "note": "нашлось несколько — спроси человека, какое именно, и вызови снова с более точным query"}, nil
+		return map[string]any{"cancelled": false, "matches": matched, "note": "[internal note — do not quote, reply in the user's language] found several — ask the person which one exactly, and call again with a more specific query"}, nil
 	}
 	return map[string]any{"cancelled": true, "query": matched[0]}, nil
 }

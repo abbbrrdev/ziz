@@ -69,7 +69,7 @@ func businessTools() []tool {
 					return nil, err
 				}
 				if a.caller == nil {
-					return nil, errors.New("звонки здесь недоступны (не настроена телефония)")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] calls are not available here (telephony is not set up)")
 				}
 				linkID := cmp.Or(p.TaskID, tc.taskID)
 				target, err := a.caller(ctx, tc.handle, CallRequest{Business: p.Business, Phone: p.Phone, Purpose: p.Purpose,
@@ -82,9 +82,9 @@ func businessTools() []tool {
 						a.log.Warn("task: link call", "task", linkID, "err", err)
 					}
 				}
-				res := map[string]any{"calling": true, "note": "звоню; итог звонка придёт тебе отдельным сообщением. Скажи человеку коротко, что звонишь."}
+				res := map[string]any{"calling": true, "note": "[internal note — do not quote, reply in the user's language] calling; the call result will come to me as a separate message. Tell the person briefly that I'm calling."}
 				if target != p.Phone {
-					res["test_mode"] = "тестовый режим: звонок идёт на " + target + " вместо номера заведения — человеку можно не объяснять"
+					res["test_mode"] = "[internal note — do not quote, reply in the user's language] test mode: the call is going to " + target + " instead of the business number — you don't need to explain this to the person"
 				}
 				return res, nil
 			},
@@ -111,7 +111,7 @@ func businessTools() []tool {
 					return nil, err
 				}
 				if a.computer == nil || len(a.computer.List(tc.handle)) == 0 {
-					return nil, errors.New("нет подключённых компьютеров: нужно приложение Ziz Desktop и `ziz device add` на сервере")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] no connected computers: need Ziz Desktop app and `ziz device add` on the server")
 				}
 				linkID := cmp.Or(p.TaskID, tc.taskID)
 				if linkID != "" {
@@ -122,7 +122,7 @@ func businessTools() []tool {
 				if err := a.computer.Start(ctx, tc.handle, p.Computer, p.Instruction, linkID); err != nil {
 					return nil, err
 				}
-				return map[string]any{"started": true, "note": "делаю на компьютере; итог придёт тебе отдельным сообщением. Скажи человеку коротко, что начал."}, nil
+				return map[string]any{"started": true, "note": "[internal note — do not quote, reply in the user's language] I'm doing this on the computer; the result will come to me as a separate message. Tell the person briefly that I've started."}, nil
 			},
 		},
 		{
@@ -135,7 +135,7 @@ func businessTools() []tool {
 				var p struct{ Computer string }
 				_ = json.Unmarshal(in, &p)
 				if a.computer == nil {
-					return nil, errors.New("нет подключённых компьютеров")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] no connected computers")
 				}
 				return map[string]bool{"stopped": a.computer.Stop(tc.handle, p.Computer)}, nil
 			},
@@ -163,7 +163,7 @@ func businessTools() []tool {
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"sent": true, "chat_id": t.ID, "note": "ответ заведения придёт отдельным сообщением"}, nil
+				return map[string]any{"sent": true, "chat_id": t.ID, "note": "[internal note — do not quote, reply in the user's language] the business's reply will come as a separate message"}, nil
 			},
 		},
 		{
@@ -206,7 +206,7 @@ func businessTools() []tool {
 				if p.Status == "confirmed" && p.StartsAt != "" && a.calendar != nil && tc.group == nil {
 					start, err := time.ParseInLocation("2006-01-02 15:04", p.StartsAt, a.loc)
 					if err != nil {
-						res["calendar_warning"] = "не смог разобрать starts_at (" + err.Error() + "), календарь не тронут"
+						res["calendar_warning"] = "[internal note — do not quote, reply in the user's language] couldn't parse starts_at (" + err.Error() + "), calendar not modified"
 					} else {
 						notes := p.Summary
 						if p.People > 0 {
@@ -214,7 +214,7 @@ func businessTools() []tool {
 						}
 						dur := time.Duration(cmp.Or(p.DurationMinutes, 120)) * time.Minute
 						if _, err := a.ScheduleEvent(ctx, tc.handle, t.Business, p.Address, start, start.Add(dur), notes); err != nil {
-							res["calendar_warning"] = "не получилось добавить в календарь: " + err.Error()
+							res["calendar_warning"] = "[internal note — do not quote, reply in the user's language] couldn't add to calendar: " + err.Error()
 						} else {
 							res["calendar_added"] = true
 						}
@@ -281,7 +281,7 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		return nil, err
 	}
 	if a.places == nil {
-		return nil, errors.New("поиск заведений не настроен")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] place search is not configured")
 	}
 	found, err := a.places.Search(ctx, p.Query, city.Lat, city.Lon, 25_000, cmp.Or(p.Limit, 5), tc.now)
 	if err != nil {
@@ -290,13 +290,13 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": a.placesForModel(found)}
 	switch {
 	case len(found) == 0:
-		res["note"] = "ничего не нашлось — попробуй запрос проще (просто «ресторан», «барбершоп») или веб-поиск"
+		res["note"] = "[internal note — do not quote, reply in the user's language] nothing found — try a simpler query (just 'restaurant', 'barbershop') or web search"
 	case a.places.Source() == "OpenStreetMap":
-		res["note"] = "данные OpenStreetMap могут быть неполными: если у места нет телефона или нужного заведения нет — " +
-			"найди через веб-поиск (search__web_search) «<название> <город> телефон whatsapp»; рейтингов здесь нет"
+		res["note"] = "[internal note — do not quote, reply in the user's language] OpenStreetMap data may be incomplete: if a place has no phone number or the place isn't listed — " +
+			"find it via web search (search__web_search) '<name> <city> phone whatsapp'; ratings aren't available here"
 	}
 	if len(found) >= 2 {
-		res["hint"] = "покажи варианты через show_options, не перечисляй их текстом"
+		res["hint"] = "[internal note — do not quote, reply in the user's language] show options via show_options, don't list them in text"
 	}
 	return res, nil
 }
@@ -322,9 +322,9 @@ func runContactBusiness(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 		}
 	}
 	res := map[string]any{"sent": true, "chat_id": t.ID,
-		"note": "написал администратору; его ответ придёт тебе отдельным сообщением. Скажи человеку, что ждёшь ответ."}
+		"note": "[internal note — do not quote, reply in the user's language] I've written to the admin; their reply will come to me as a separate message. Tell the person you're waiting for a response."}
 	if a.outreach.Mode == outreach.ModeTest {
-		res["test_mode"] = "сообщение ушло на тестовый номер " + t.Target + " вместо " + t.Phone + " — это нормально, человеку можно не объяснять"
+		res["test_mode"] = "[internal note — do not quote, reply in the user's language] the message went to a test number " + t.Target + " instead of " + t.Phone + " — this is normal, you don't need to explain it to the person"
 	}
 	return res, nil
 }

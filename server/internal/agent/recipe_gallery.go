@@ -11,7 +11,7 @@ import (
 	"github.com/rauan/ziz/internal/recipe"
 )
 
-var errRecipeGalleryDisabled = errors.New("каталог рецептов выключен")
+var errRecipeGalleryDisabled = errors.New("[internal note — do not quote, reply in the user's language] recipe catalog is off")
 
 func galleryRecipeTools() []tool {
 	return []tool{
@@ -65,21 +65,21 @@ func runRecipePublish(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	}
 	publicationText := src.Title + "\n" + src.Instruction + "\n" + p.AuthorDisplay
 	if issues := recipe.SafetyIssues(publicationText); len(issues) > 0 {
-		return nil, errors.New("рецепт нельзя публиковать: найдены " + strings.Join(issues, ", "))
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] recipe can't be published: found " + strings.Join(issues, ", "))
 	}
 	if !explicitYes(tc.userText) {
 		return map[string]any{
 			"confirmation_required": true,
 			"recipe":                src,
-			"note":                  "покажи рецепт и спроси отдельное явное «да» на публикацию",
+			"note":                  "[internal note — do not quote, reply in the user's language] show the recipe and ask for separate explicit 'yes' to publish",
 		}, nil
 	}
 	safe, err := a.reviewRecipe(ctx, publicationText)
 	if err != nil {
-		return nil, errors.New("не получилось безопасно проверить рецепт; попробуй позже")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] couldn't safely check the recipe; try again later")
 	}
 	if !safe {
-		return nil, errors.New("рецепт нельзя публиковать: проверка нашла личные данные или небезопасное действие")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] recipe can't be published: check found personal data or unsafe action")
 	}
 	published, err := a.recipes.Submit(tc.handle, p.ID, p.Category, p.AuthorDisplay)
 	if err != nil {
@@ -102,6 +102,8 @@ func runRecipeUnpublish(_ context.Context, a *Agent, tc toolCtx, in json.RawMess
 	return a.recipes.Unpublish(tc.handle, p.ID)
 }
 
+var recipeSafetyPrompt = mustLoadPrompt("recipe_safety.md")
+
 // reviewRecipe uses a small, isolated model call in addition to the local
 // regular expressions. A model outage rejects publication rather than risking
 // a public disclosure.
@@ -113,7 +115,7 @@ func (a *Agent) reviewRecipe(ctx context.Context, text string) (bool, error) {
 	defer cancel()
 	resp, err := a.llm.Create(ctx, claude.Request{
 		MaxTokens: 40,
-		System:    []claude.Block{{Type: "text", Text: "Ты проверяешь текст публичного шаблона автоматизации. Ответь только SAFE, если в нём нет личных данных (имён, телефонов, адресов, почт) и он только читает/напоминает/предлагает. Иначе ответь только UNSAFE."}},
+		System:    []claude.Block{{Type: "text", Text: recipeSafetyPrompt}},
 		Messages:  []claude.Message{claude.UserText(text)},
 	})
 	if err != nil {

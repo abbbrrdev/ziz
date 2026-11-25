@@ -45,7 +45,7 @@ func (a *Agent) IsolatedAnswer(ctx context.Context, handle, text string) (string
 	return strings.TrimSpace(gov.RedactSensitive(reply)), nil
 }
 
-const isolatedSystemPrompt = `Это разовый служебный запрос, не сообщение в чате: истории этого обмена не существует, ни ты, ни человек её не увидите снова. Используй инструменты, чтобы получить реальные факты (погода, курс, поиск и т.п.), и ответь готовым текстом без приветствий, вступления, вопросов и пояснений — только само содержание, которое попросили подготовить. Не хватает данных и инструменты их не дают — коротко скажи об этом, не выдумывай и не угадывай.`
+var isolatedSystemPrompt = mustLoadPrompt("isolated.md")
 
 // isolatedToolDefs narrows the tool list IsolatedAnswer offers: computer_task
 // is always excluded (a content-prep turn must never recurse into another

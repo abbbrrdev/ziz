@@ -17,15 +17,7 @@ type TemplatePlan struct {
 	Output         string   `json:"output"` // google_docs | docx
 }
 
-const templatePlanSystem = `Определи, является ли просьба задачей «документ по образцу»: человек явно называет по имени файл-образец на своём компьютере (например «служебка пример», «шаблон отпуска») и просит составить новый документ в похожем стиле и структуре, используя данные из другого явно названного файла (например «счёт на оплату», «выписка»).
-Это задача «документ по образцу» (is_template_task=true) ТОЛЬКО когда человек называет оба файла по имени. Обычное управление компьютером («открой», «найди», «почини», «напечатай то, что я сказал») — это не она, даже если упоминается какой-то файл мимоходом.
-Просьба приходит как есть, после распознавания речи — оно часто искажает слова («служебка-пример» вместо «Служебка пример», «Счет» без «ё», «сюжетную записку» вместо «служебную записку», слитно/раздельно, дефисы вместо пробелов). Ориентируйся на смысл просьбы и опирайся на контекст (упоминание счёта/шаблона/образца рядом с названием файла), а не на точное звучание слов.
-Если is_template_task=true:
-- template_file — имя файла-образца ровно как его назвал человек;
-- source_files — имена файлов с данными (может быть несколько), ровно как их назвал человек;
-- output — "google_docs", если просил сделать документ в Google Docs/Google Документах, иначе "docx".
-Если is_template_task=false — остальные поля пустые.
-Отвечай только одним вызовом инструмента template_plan, без пояснений.`
+var templatePlanSystem = mustLoadPrompt("template_plan.md")
 
 const templatePlanSchema = `{"type":"object","required":["is_template_task","template_file","source_files","output"],"properties":{
 	"is_template_task":{"type":"boolean"},
@@ -46,7 +38,7 @@ func (t *TemplateDocRunner) classify(ctx context.Context, text string) (plan Tem
 	resp, err := t.LLM.Create(ctx, claude.Request{
 		Model: t.Model, MaxTokens: 400,
 		System:   []claude.Block{{Type: "text", Text: templatePlanSystem}},
-		Messages: []claude.Message{claude.UserText("Просьба: " + text)},
+		Messages: []claude.Message{claude.UserText("Request: " + text)},
 		Tools:    []claude.Tool{{Name: "template_plan", Description: "Решение о том, нужен ли документ по образцу, и какие файлы для этого использовать.", InputSchema: json.RawMessage(templatePlanSchema)}},
 	})
 	if err != nil {

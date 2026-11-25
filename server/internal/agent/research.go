@@ -28,7 +28,7 @@ func (a *Agent) SetResearchActions(actions ResearchActions) {
 	}
 }
 
-var errNoResearch = errors.New("глубокое исследование выключено (нужен ZIZ_RESEARCH=on)")
+var errNoResearch = errors.New("[internal note — do not quote, reply in the user's language] deep research is off (needs ZIZ_RESEARCH=on)")
 
 const researchStartDescription = `Запустить глубокое исследование темы в фоне: план из нескольких подвопросов,
 по каждому — несколько веб-поисков и чтение нескольких страниц, затем отчёт со ссылками на источники. Используй,

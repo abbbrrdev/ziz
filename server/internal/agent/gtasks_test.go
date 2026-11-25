@@ -76,7 +76,7 @@ func TestConnectTasksWithoutGoogleConfigured(t *testing.T) {
 	a.SetGTasks(nil)
 	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 		claude.Block{Type: "tool_use", ID: "x", Name: "connect_tasks", Input: json.RawMessage(`{}`)})
-	if !res.IsError || !strings.Contains(res.Content, "выключен") {
+	if !res.IsError || !strings.Contains(res.Content, "disabled") {
 		t.Fatalf("%+v", res)
 	}
 }

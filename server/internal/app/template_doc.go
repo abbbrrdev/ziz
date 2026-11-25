@@ -6,12 +6,23 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/rauan/ziz/internal/app/prompts"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/desktop"
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/googledocs"
 )
+
+// mustLoadPrompt reads one of prompts/*.md at package init — a read
+// error here means a broken build, not a runtime condition.
+func mustLoadPrompt(file string) string {
+	b, err := prompts.Files.ReadFile(file)
+	if err != nil {
+		panic("app/prompts: " + file + ": " + err.Error())
+	}
+	return strings.TrimRight(string(b), "\n")
+}
 
 // docxContentBlocks (задача 46 п.5) decides the generated document's
 // paragraph order — header, heading, body, signature — shared by both the
@@ -38,12 +49,7 @@ type templateDocGenerator struct {
 	model string
 }
 
-const templateGenSystem = `Тебе дали текст документа-образца и проверенные факты из другого документа (например счёта на оплату). Напиши НОВЫЙ документ в той же структуре и стиле, что образец — та же шапка-адресат, заголовок, тело, подписи — подставив факты и формулировки по смыслу, а не механически копируя слова образца, если они не подходят (например «регенерация», если в фактах другая услуга, а не слово из образца).
-Используй только переданные факты — никогда не выдумывай и не угадывай цифры, даты, названия. Если в теле текста упоминаешь итоговую сумму — она должна быть РОВНО той, что в фактах (total), без изменений; total_amount в ответе — то же число.
-Пиши суммы в формате «22 500 (двадцать две тысячи пятьсот) тенге» — цифрами с пробелом между тысячами, затем сумма прописью в скобках, затем «тенге»; используй total_in_words из фактов для текста в скобках, не переводи число в слова сам. Если в фактах есть НДС — упомяни его отдельной фразой вида «в том числе НДС — 3 103,45 тенге». Итоговую строку пиши отдельным абзацем «Итого: 22 500 (двадцать две тысячи пятьсот) тенге» (с реальными числами из фактов, не этот пример).
-header_right/signature_left/signature_right — скопируй адресата и подписи ИЗ ОБРАЗЦА БЕЗ ИЗМЕНЕНИЙ (имена, должности, инициалы — не твои факты, их не нужно подставлять).
-template_organization — для какой организации составлен образец (её адресат/шапка) — только для внутренней проверки, не для текста документа.
-Отвечай только одним вызовом инструмента generate_doc, без пояснений.`
+var templateGenSystem = mustLoadPrompt("template_doc.md")
 
 const templateGenSchema = `{"type":"object","required":["title","heading","body"],"properties":{
 	"title":{"type":"string","description":"короткое название документа для файла"},
@@ -94,7 +100,7 @@ func (g *templateDocGenerator) Generate(ctx context.Context, templateText string
 			TemplateOrganization: out.TemplateOrganization, TotalAmount: out.TotalAmount,
 		}, nil
 	}
-	return desktop.GeneratedDoc{}, errors.New("модель не вызвала generate_doc")
+	return desktop.GeneratedDoc{}, errors.New("[internal note — do not quote, reply in the user's language] model didn't call generate_doc")
 }
 
 // templateDocCreator (задача 46 п.5) creates the generated document —
@@ -108,10 +114,10 @@ type templateDocCreator struct {
 
 func (c *templateDocCreator) CreateGoogleDoc(ctx context.Context, owner string, doc desktop.GeneratedDoc) (string, error) {
 	if c.google == nil {
-		return "", errors.New("Google не настроен на сервере")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] Google is not configured on the server")
 	}
 	if owner == "" {
-		return "", errors.New("компьютер не привязан ни к одному человеку — нет доступа к его Google")
+		return "", errors.New("[internal note — do not quote, reply in the user's language] computer is not linked to anyone — no access to their Google")
 	}
 	token, err := c.google.Token(ctx, owner)
 	if err != nil {
@@ -142,7 +148,7 @@ func (c *templateDocCreator) CreateDocxBytes(doc desktop.GeneratedDoc, templateD
 		texts = append(texts, sig)
 	}
 	if len(texts) == 0 {
-		return nil, errors.New("пустой документ")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] empty document")
 	}
 
 	if strings.HasSuffix(strings.ToLower(templateName), ".docx") {

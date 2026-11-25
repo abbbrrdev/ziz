@@ -35,7 +35,7 @@ func (a *Agent) SetSitesActions(actions SitesActions) {
 	}
 }
 
-var errNoSites = errors.New("мини-сайты выключены (нужен ZIZ_SITES=on)")
+var errNoSites = errors.New("[internal note — do not quote, reply in the user's language] mini-sites are off (requires ZIZ_SITES=on)")
 
 func siteTools() []tool {
 	return []tool{
@@ -126,7 +126,7 @@ func runSitePreviewStyles(ctx context.Context, a *Agent, tc toolCtx, in json.Raw
 		options = sites.StyleOptions(strings.TrimSpace(p.Kind), p.Style)
 	}
 	if len(options) == 0 {
-		return nil, fmt.Errorf("для этого вида нет такого стиля")
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] no such style for this site type")
 	}
 	if a.rich == nil || len(options) == 1 {
 		return options, nil
@@ -145,11 +145,11 @@ func runSitePreviewStyles(ctx context.Context, a *Agent, tc toolCtx, in json.Raw
 	}
 	if err := a.rich.ShowOptions(ctx, tc.handle, tc.group, rich.Options{Title: title, Items: items}); err != nil {
 		if errors.Is(err, rich.ErrAlreadyShown) {
-			return map[string]any{"shown": false, "note": "карточка уже показана; жди выбора"}, nil
+			return map[string]any{"shown": false, "note": "[internal note — do not quote, reply in the user's language] card already shown; wait for their choice"}, nil
 		}
 		return nil, err
 	}
-	return map[string]any{"shown": true, "next": "получи выбор человека и вызови site_update с его slug и change"}, nil
+	return map[string]any{"shown": true, "next": "[internal note — do not quote, reply in the user's language] get the person's choice and call site_update with their slug and change"}, nil
 }
 
 func rsvpSummary(in []sites.RSVP) map[string]any {

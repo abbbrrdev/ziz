@@ -41,7 +41,7 @@ func (a *Agent) SetHelperActions(actions HelperActions) {
 	a.helperToolsRegistered = true
 }
 
-var errNoHelpers = errors.New("мини-помощники выключены (нужен ZIZ_HELPERS=on)")
+var errNoHelpers = errors.New("[internal note — do not quote, reply in the user's language] mini-helpers are disabled (requires ZIZ_HELPERS=on)")
 
 func helperTools() []tool {
 	return []tool{
@@ -181,7 +181,7 @@ func runHelperLog(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	}
 	if helpers.ConcernSignal(p.Text) {
 		return map[string]any{"logged": false, "concern": true,
-			"note": "не записывай цифры и не предлагай норм — ответь человеку мягко и предложи поддержку своими словами, без цифр"}, nil
+			"note": "[internal note — do not quote, reply in the user's language] don't record numbers or suggest norms — respond to the person gently and offer support in your own words, without numbers"}, nil
 	}
 	e, err := a.helperActions.Log(tc.handle, p.ID, p.Text, p.Done)
 	if err != nil {

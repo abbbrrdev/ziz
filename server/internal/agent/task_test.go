@@ -27,7 +27,7 @@ func TestTaskToolsWithoutTasksConfigured(t *testing.T) {
 		res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 			claude.Block{Type: "tool_use", ID: "x", Name: name,
 				Input: json.RawMessage(`{"goal":"x","id":"x","summary":"x"}`)})
-		if !res.IsError || !strings.Contains(res.Content, "не настроены") {
+		if !res.IsError || !strings.Contains(res.Content, "set up") {
 			t.Fatalf("%s without tasks configured = %+v", name, res)
 		}
 	}
@@ -312,7 +312,7 @@ func TestTrackFollowupToolsWithoutTasksConfigured(t *testing.T) {
 		if name == "set_proactive" {
 			continue // doesn't need a.tasks at all, just the store
 		}
-		if !res.IsError || !strings.Contains(res.Content, "не настроены") {
+		if !res.IsError || !strings.Contains(res.Content, "set up") {
 			t.Fatalf("%s without tasks configured = %+v", name, res)
 		}
 	}
@@ -364,7 +364,7 @@ func TestTrackFollowupDoesNotAppearInActiveTasksBlock(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "tg:1", "привет"); err != nil {
 		t.Fatal(err)
 	}
-	sys := llm.reqs[0].System[0].Text
+	sys := sysText(llm.reqs[0].System)
 	if strings.Contains(sys, "напомнить про кино") {
 		t.Fatalf("a followup must stay invisible in the active-tasks block:\n%s", sys)
 	}
@@ -409,8 +409,8 @@ func TestSystemPromptIncludesActiveTasks(t *testing.T) {
 	if _, err := a.Handle(context.Background(), "tg:1", "привет"); err != nil {
 		t.Fatal(err)
 	}
-	sys := llm.reqs[0].System[0].Text
-	if !strings.Contains(sys, "Активные дела") || !strings.Contains(sys, "Найти барбера") || !strings.Contains(sys, "написать заведению") {
+	sys := sysText(llm.reqs[0].System)
+	if !strings.Contains(sys, "Active tasks") || !strings.Contains(sys, "Найти барбера") || !strings.Contains(sys, "написать заведению") {
 		t.Fatalf("system prompt missing the active tasks block:\n%s", sys)
 	}
 }

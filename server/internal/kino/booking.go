@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rauan/ziz/internal/browser"
@@ -26,6 +27,19 @@ import (
 // token on the page — the caller should offer the person a live-view link to
 // log in (see internal/app/browser_web.go) and retry afterward.
 var ErrNotLoggedIn = errors.New("kino.kz: not logged in (no access token found on the page)")
+
+// salesClosedMarker is kino.kz's own ticket-page banner when the cinema has
+// closed sales for a showtime entirely — distinct from a seat merely being
+// taken, and shown regardless of login state. Catching it before the hall
+// plan request (which needs a token) avoids walking the person through a
+// live-view login that can never end in a seat map anyway.
+const salesClosedMarker = "Продажа на этот сеанс закрыта"
+
+// SalesClosed reports whether a ticket page's visible text is kino.kz's own
+// "cinema closed sales for this showtime" banner.
+func SalesClosed(visibleText string) bool {
+	return strings.Contains(visibleText, salesClosedMarker)
+}
 
 type Seat struct {
 	ID          string `json:"id"`

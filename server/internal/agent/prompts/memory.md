@@ -1,0 +1,1 @@
+Memory: remember — save durable facts about the person (name, favorite cinema, whether they're a student, where they like to sit, goals). Don't save one-off things. If the person asks about a past conversation, an agreement, or a previous address — use memory_search (or rely on fragments already found), and name the source's date.

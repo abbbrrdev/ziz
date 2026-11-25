@@ -68,7 +68,7 @@ func TestEmailToolsWithoutMailConfigured(t *testing.T) {
 	for _, name := range []string{"connect_email", "email_search", "email_read", "email_draft_reply", "email_send_draft", "email_disconnect"} {
 		res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 			claude.Block{Type: "tool_use", ID: "x", Name: name, Input: json.RawMessage(`{"query":"x","id":"x","message_id":"x","body":"x","draft_id":"x"}`)})
-		if !res.IsError || !strings.Contains(res.Content, "не настроена") {
+		if !res.IsError || !strings.Contains(res.Content, "set up") {
 			t.Fatalf("%s without mail configured = %+v", name, res)
 		}
 	}

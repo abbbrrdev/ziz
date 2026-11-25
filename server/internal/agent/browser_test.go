@@ -122,7 +122,7 @@ func TestWebTaskReturnsActiveSessionWithoutStartingAnother(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetBrowser(alreadyRunningBrowser{})
 	got := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"открой kino.kz"}`)})
-	if got.IsError || !strings.Contains(got.Content, `"session_id":"session-live"`) || !strings.Contains(got.Content, "уже выполняет") {
+	if got.IsError || !strings.Contains(got.Content, `"session_id":"session-live"`) || !strings.Contains(got.Content, "already running") {
 		t.Fatalf("duplicate web_task = %+v", got)
 	}
 }

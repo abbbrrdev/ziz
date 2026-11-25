@@ -31,7 +31,7 @@ func TestCalendarToolsWithoutCalendarConfigured(t *testing.T) {
 		res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 			claude.Block{Type: "tool_use", ID: "x", Name: name,
 				Input: json.RawMessage(`{"date":"2026-11-13","start":"2026-11-13 19:00","id":"x"}`)})
-		if !res.IsError || !strings.Contains(res.Content, "не настроен") {
+		if !res.IsError || !strings.Contains(res.Content, "not configured") {
 			t.Fatalf("%s without calendar configured = %+v", name, res)
 		}
 	}
@@ -105,11 +105,11 @@ func TestConnectCalendarAlreadyConnectedSkipsNewLink(t *testing.T) {
 // second bare link (the .ics subscription) into the same message as the
 // connect_url, and iMessage/WhatsApp show neither as a preview card.
 func TestPersonaDoesNotBundleCalendarIntoGenericGoogleConnect(t *testing.T) {
-	if !strings.Contains(persona, "зови только connect_email, не connect_calendar") {
-		t.Fatal("persona must tell the model a generic Google-connect request means email only")
+	if !strings.Contains(moduleTexts["google"], "call only connect_email, not connect_calendar") {
+		t.Fatal("the google module must tell the model a generic Google-connect request means email only")
 	}
-	if !strings.Contains(persona, "не в ответ на общее «подключи гугл»") {
-		t.Fatal("persona must say connect_calendar is for an explicit calendar request, not a generic Google-connect one")
+	if !strings.Contains(moduleTexts["platonus"], `not in reply to a generic "connect google"`) {
+		t.Fatal("the platonus module must say connect_calendar is for an explicit calendar request, not a generic Google-connect one")
 	}
 }
 

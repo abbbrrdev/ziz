@@ -12,7 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/recipe"
 )
 
-var errNoRecipes = errors.New("автоматизации не настроены на сервере")
+var errNoRecipes = errors.New("[internal note — do not quote, reply in the user's language] automations aren't set up on the server")
 
 func recipeTools() []tool {
 	return []tool{
@@ -119,7 +119,7 @@ func runRecipeImport(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		return map[string]any{
 			"confirmation_required": true,
 			"recipe":                src,
-			"note":                  "покажи человеку полный рецепт и спроси, подключить ли его; импортируй только после явного «да»",
+			"note":                  "[internal note — do not quote, reply in the user's language] show the person the full recipe and ask if they want to connect it; import only after explicit 'yes'",
 		}, nil
 	}
 	return a.recipes.Import(tc.handle, p.Code)
@@ -139,8 +139,8 @@ func (a *Agent) Wake(ctx context.Context, r recipe.Recipe) (string, error) {
 	}
 	def, _ := kino.CityByID(a.defaultCity)
 	tc := toolCtx{handle: r.Owner, city: known.ID, now: now, automation: true}
-	note := fmt.Sprintf("[Автоматизация «%s»: %s. Если писать человеку нечего — ответь пустой строкой. Нельзя без нового явного подтверждения отправлять письма, писать или звонить заведениям, покупать либо бронировать: только предложи это человеку.]", r.Title, r.Instruction)
-	system := []claude.Block{{Type: "text", Text: systemPrompt(u, now, known.Name, def.Name, a.outreach.Active(r.Owner)) + a.computerLine(r.Owner) + a.tasksLine(r.Owner), CacheControl: &claude.CacheControl{Type: "ephemeral"}}}
+	note := fmt.Sprintf("[internal note — do not quote, reply in the user's language] [Automation '%s': %s. If there's nothing to tell the person, answer with an empty string. You can't send emails, write or call establishments, make purchases or reservations without new explicit confirmation: only suggest this to the person.]", r.Title, r.Instruction)
+	system := a.buildSystemBlocks(r.Owner, u, now, known.Name, def.Name, a.outreach.Active(r.Owner), a.computerLine(r.Owner)+a.tasksLine(r.Owner))
 	reply, e := a.runConversation(ctx, tc, system, append(historyMessages(u.History), claude.UserText(note)))
 	if e != nil {
 		return "", e

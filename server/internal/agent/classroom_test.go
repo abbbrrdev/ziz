@@ -73,7 +73,7 @@ func TestConnectClassroomWithoutGoogleConfigured(t *testing.T) {
 	a.SetClassroom(nil)
 	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 		claude.Block{Type: "tool_use", ID: "x", Name: "connect_classroom", Input: json.RawMessage(`{}`)})
-	if !res.IsError || !strings.Contains(res.Content, "выключен") {
+	if !res.IsError || !strings.Contains(res.Content, "off") {
 		t.Fatalf("%+v", res)
 	}
 }

@@ -4,19 +4,32 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/rauan/ziz/internal/research/prompts"
 )
 
-const noInvent = "Не выдумывай цифры, даты и факты — только то, что есть в источниках ниже; если источников нет " +
-	"или они противоречат друг другу, прямо так и напиши. Пиши по-русски, коротко и по делу."
+// mustLoadPrompt reads one of prompts/*.md at package init — a read error
+// here means a broken build, not a runtime condition.
+func mustLoadPrompt(file string) string {
+	b, err := prompts.Files.ReadFile(file)
+	if err != nil {
+		panic("research/prompts: " + file + ": " + err.Error())
+	}
+	return strings.TrimRight(string(b), "\n")
+}
+
+var (
+	noInvent    = mustLoadPrompt("noinvent.md")
+	planSystem  = mustLoadPrompt("plan.md")
+	answerBase  = mustLoadPrompt("answer.md")
+	summaryBase = mustLoadPrompt("summary.md")
+)
 
 func planPrompt(req Request) (system, user string) {
-	system = fmt.Sprintf(`Ты составляешь план исследования по теме. Вызови ровно один инструмент research_plan.
-subquestions — от %d до %d подвопросов, каждый {"question":"...", "queries":["1-2 хороших поисковых запроса"]}.
-Подвопросы должны покрывать тему с разных сторон (не дублировать друг друга), запросы — короткие, конкретные,
-на том языке, на котором скорее всего есть источники (для казахстанских тем — часто русский).`, MinSubquestions, MaxSubquestions)
-	user = fmt.Sprintf("Тема исследования: %q.", req.Topic)
+	system = fmt.Sprintf(planSystem, MinSubquestions, MaxSubquestions)
+	user = fmt.Sprintf("Research topic: %q.", req.Topic)
 	if req.Details != "" {
-		user += fmt.Sprintf(" Подробности: %q.", req.Details)
+		user += fmt.Sprintf(" Details: %q.", req.Details)
 	}
 	return system, user
 }
@@ -32,19 +45,16 @@ func planSchema() json.RawMessage {
 // numbered [N] starting at the report-wide offset so citations stay unique
 // across the whole document, not just within one subquestion.
 func answerPrompt(topic, question string, sources []Source, texts map[int]string) (system, user string) {
-	system = `Ответь на подвопрос исследования, используя ТОЛЬКО пронумерованные источники ниже. Вызови ровно один
-инструмент research_answer: answer — связный ответ на русском, каждый факт со ссылкой на источник в квадратных
-скобках сразу после него, например «рынок вырос на 12% [2]»; contradictions — необязательно, если источники
-расходятся в фактах, опиши расхождение здесь явно (не выбирай тихо одну версию). ` + noInvent
+	system = answerBase + noInvent
 	var b strings.Builder
-	fmt.Fprintf(&b, "Тема исследования: %q. Подвопрос: %q.\n\nИсточники:\n", topic, question)
+	fmt.Fprintf(&b, "Research topic: %q. Subquestion: %q.\n\nSources:\n", topic, question)
 	for _, s := range sources {
 		if text, ok := texts[s.N]; ok {
 			fmt.Fprintf(&b, "[%d] %s (%s)\n%s\n\n", s.N, s.Title, s.URL, text)
 		}
 	}
 	if len(texts) == 0 {
-		b.WriteString("(источников не нашлось — ответь, что по этому подвопросу ничего найти не удалось)")
+		b.WriteString("(no sources found — answer that nothing could be found for this subquestion)")
 	}
 	return system, b.String()
 }
@@ -58,12 +68,9 @@ func answerSchema() json.RawMessage {
 // (used both at the top of the .docx and as the 5-7 line chat message) and
 // an optional comparison table when the topic is inherently comparative.
 func summaryPrompt(topic string, subs []SubReport) (system, user string) {
-	system = `Напиши краткий вывод исследования — 5-7 строк, без markdown, по-русски: главное, что узнали, самое
-важное для читателя. Вызови ровно один инструмент research_summary: summary — сам вывод; table — необязательно,
-только если тема сравнительная (например сравнение банков/тарифов/вариантов) — {"headers":[...],"rows":[[...]]},
-каждая строка той же длины, что headers; comparison_note — необязательная короткая пометка под таблицей. ` + noInvent
+	system = summaryBase + noInvent
 	var b strings.Builder
-	fmt.Fprintf(&b, "Тема: %q.\n\nОтветы по подвопросам:\n", topic)
+	fmt.Fprintf(&b, "Topic: %q.\n\nAnswers per subquestion:\n", topic)
 	for _, s := range subs {
 		fmt.Fprintf(&b, "- %s: %s\n", s.Question, s.Answer)
 	}

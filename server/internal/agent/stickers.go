@@ -36,7 +36,7 @@ func (a *Agent) SetStickerActions(actions StickerActions) {
 	}
 }
 
-var errNoStickers = errors.New("стикеры выключены (нужен ZIZ_STICKERS=on)")
+var errNoStickers = errors.New("[internal note — do not quote, reply in the user's language] stickers are off (requires ZIZ_STICKERS=on)")
 
 func stickerTools() []tool {
 	return []tool{
@@ -58,7 +58,7 @@ func stickerTools() []tool {
 					return nil, errNoStickers
 				}
 				if tc.group != nil {
-					return nil, errors.New("стикеры делаю только в личных сообщениях")
+					return nil, errors.New("[internal note — do not quote, reply in the user's language] I make stickers only in direct messages")
 				}
 				var p struct {
 					Topic string
