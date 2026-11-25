@@ -117,6 +117,14 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 }
 
 func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, identities ...string) {
+	// A channel with no native forward signal (iMessage) — the person typed
+	// the marker themselves, see explicitForwardText. Telegram and personal
+	// WhatsApp detect a forward in their own protocol and call
+	// incomingForwarded directly, before this shared text path.
+	if content, ok := explicitForwardText(text); ok {
+		a.incomingForwarded(d, r, handle, content, identities...)
+		return
+	}
 	if mode, ok := voiceReplyCommand(text); ok {
 		if err := a.store.SetVoiceReplies(handle, mode); err != nil {
 			a.log.Error("save voice reply preference", "from", handle, "err", err)

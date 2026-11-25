@@ -57,6 +57,11 @@ type tgIncomingMessage struct {
 	Caption string `json:"caption"`
 	Chat    tgChat `json:"chat"`
 	From    tgUser `json:"from"`
+	// ForwardOrigin is present (any non-null object) exactly when Telegram
+	// itself forwarded this message — the modern replacement for the old
+	// forward_from/forward_from_chat fields (Bot API 7.0+). Its own shape is
+	// unused; only presence matters.
+	ForwardOrigin *struct{} `json:"forward_origin"`
 }
 
 type tgUpdate struct {
@@ -220,7 +225,7 @@ func messageFromUpdate(m *tgIncomingMessage, since time.Time) (Message, bool) {
 	if date.Before(since) {
 		return Message{}, false
 	}
-	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, Text: m.Text, Date: date}
+	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
 	if m.ReplyToMessage != nil {
 		msg.ReplyText, msg.ReplyToID, msg.ReplyToBot = m.ReplyToMessage.Text, m.ReplyToMessage.MessageID, m.ReplyToMessage.From.IsBot
 	}

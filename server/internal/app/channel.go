@@ -71,6 +71,11 @@ type Host interface {
 	// IncomingPhoto hands over an image kept only in memory. caption is the
 	// messenger caption, never a durable filename or media URL.
 	IncomingPhoto(handle string, image []byte, mime, caption string, identities ...string)
+	// IncomingForwarded hands over a text message the channel's own protocol
+	// marked as forwarded (e.g. WhatsApp ContextInfo.IsForwarded). Ziz treats
+	// the text as someone else's words to understand, not a direct request —
+	// see internal/app/forward.go.
+	IncomingForwarded(handle, text string, identities ...string)
 	// IncomingGroup delivers a pre-filtered or potentially addressed group
 	// message. The app applies global group mode, limits and privacy rules.
 	IncomingGroup(group.Message)

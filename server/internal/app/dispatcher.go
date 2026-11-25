@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -45,9 +46,15 @@ func showTyping(ctx context.Context, out typer, to string) func() {
 // or a bracketed system note synthesized to drive the agent (a business's
 // WhatsApp reply, a finished call, a connected Google account, …) that must
 // never be mirrored into the mobile journal as if the owner wrote it.
+// forwarded marks text as a raw forwarded message body, not yet wrapped in
+// agent.ForwardedNote — see dispatchForwarded and buildUserText: several
+// forwards collected in the same batch (a Telegram "forward several
+// messages" action, a quick run of "Fwd:" pastes) get wrapped together into
+// ONE note instead of repeating the instruction once per message.
 type dispatchMsg struct {
 	text       string
 	fromPerson bool
+	forwarded  bool
 }
 
 type dispatcher struct {
@@ -61,7 +68,27 @@ type dispatcher struct {
 	// offerLocation marks contacts who get the "📍" button after Ziz's next reply.
 	offerLocation sync.Map
 	voiceNext     sync.Map // replies prompted by an incoming voice note default to voice
+
+	// settle/forwardSettle override the worker's collect windows below —
+	// zero (the production default, set only by dispatcher_test.go/forward_test.go)
+	// falls back to defaultSettle/defaultForwardSettle.
+	settle        time.Duration
+	forwardSettle time.Duration
 }
+
+const (
+	// defaultSettle is how long the worker waits after the last queued
+	// message before answering — long enough to catch someone's next bubble
+	// ("привет" / "хочу в кино" / "завтра вечером"), short enough not to
+	// stall an ordinary single message.
+	defaultSettle = 1500 * time.Millisecond
+	// defaultForwardSettle is the longer window used once a batch contains a
+	// forwarded message: forwarding several messages at once (Telegram's
+	// "forward" action on a multi-select, or several "Fwd:" pastes in a
+	// row) or forwarding one and immediately typing a comment ("вот, что
+	// скажешь?") both need more slack than ordinary typing does.
+	defaultForwardSettle = 3 * time.Second
+)
 
 // dispatch queues a message for its sender's worker. replyTo is the address the
 // channel expects; handle is the canonical id used for memory and history.
@@ -75,6 +102,50 @@ func (d *dispatcher) dispatch(replyTo, handle, text string) {
 // It is never journaled as the owner's own mobile message.
 func (d *dispatcher) dispatchSystem(replyTo, handle, text string) {
 	d.enqueue(replyTo, handle, dispatchMsg{text: text})
+}
+
+// dispatchForwarded queues a forwarded message's RAW text (not yet wrapped
+// in agent.ForwardedNote) — see dispatchMsg.forwarded and buildUserText.
+// Like dispatchSystem, it is never journaled as the owner's own message.
+func (d *dispatcher) dispatchForwarded(replyTo, handle, text string) {
+	d.enqueue(replyTo, handle, dispatchMsg{text: text, forwarded: true})
+}
+
+func (d *dispatcher) settleWindow(anyForwarded bool) time.Duration {
+	if anyForwarded {
+		if d.forwardSettle > 0 {
+			return d.forwardSettle
+		}
+		return defaultForwardSettle
+	}
+	if d.settle > 0 {
+		return d.settle
+	}
+	return defaultSettle
+}
+
+// buildUserText turns one worker batch into the text the agent sees. Plain
+// messages join with "\n", same as always; forwarded ones are collected
+// separately and collapsed into a single agent.ForwardedNote wrapping every
+// forwarded text in the batch (joined by "\n---\n"), so a run of forwards —
+// or a forward immediately followed by the person's own comment — reads as
+// one coherent note instead of the "don't act on this" instruction repeating
+// once per forwarded message.
+func buildUserText(msgs []dispatchMsg) (text string, fromPerson bool) {
+	fromPerson = true
+	var forwarded, parts []string
+	for _, m := range msgs {
+		fromPerson = fromPerson && m.fromPerson
+		if m.forwarded {
+			forwarded = append(forwarded, m.text)
+			continue
+		}
+		parts = append(parts, m.text)
+	}
+	if len(forwarded) > 0 {
+		parts = append([]string{agent.ForwardedNote(strings.Join(forwarded, "\n---\n"))}, parts...)
+	}
+	return strings.Join(parts, "\n"), fromPerson
 }
 
 func (d *dispatcher) enqueue(replyTo, handle string, msg dispatchMsg) {
@@ -98,24 +169,23 @@ func (d *dispatcher) enqueue(replyTo, handle string, msg dispatchMsg) {
 // row ("привет" / "хочу в кино" / "завтра вечером"), so it waits a moment and
 // answers them together.
 func (d *dispatcher) worker(replyTo, handle string, q <-chan dispatchMsg) {
-	const settle = 1500 * time.Millisecond
 	for {
-		var parts []string
-		fromPerson := true
+		var msgs []dispatchMsg
+		anyForwarded := false
 		select {
 		case <-d.ctx.Done():
 			return
 		case m := <-q:
-			parts = append(parts, m.text)
-			fromPerson = m.fromPerson
+			msgs = append(msgs, m)
+			anyForwarded = m.forwarded
 		}
 	collect:
 		for {
 			select {
 			case m := <-q:
-				parts = append(parts, m.text)
-				fromPerson = fromPerson && m.fromPerson
-			case <-time.After(settle):
+				msgs = append(msgs, m)
+				anyForwarded = anyForwarded || m.forwarded
+			case <-time.After(d.settleWindow(anyForwarded)):
 				break collect
 			case <-d.ctx.Done():
 				return
@@ -124,7 +194,7 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan dispatchMsg) {
 
 		stopTyping := showTyping(d.ctx, d.out, replyTo)
 		chatCtx := usage.With(d.ctx, handle, usage.FeatureChat)
-		userText := strings.Join(parts, "\n")
+		userText, fromPerson := buildUserText(msgs)
 		replies, err := d.a.agent.Handle(chatCtx, handle, userText)
 		stopTyping()
 		if d.a.mobile != nil && fromPerson {

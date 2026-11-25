@@ -48,6 +48,10 @@ type Message struct {
 	ReplyText    string // text of replied-to message, for operator ticket routing
 	ReplyToID    int64
 	ReplyToBot   bool
+	// Forwarded is true when Telegram itself marked this message as a
+	// forward (forward_origin present) — not a person typing "I'm forwarding
+	// this", a protocol fact. See internal/app/forward.go.
+	Forwarded    bool
 	CallbackID   string
 	CallbackData string
 	// WidgetQueryID/WidgetData/WidgetMessageID are set for a widget_query

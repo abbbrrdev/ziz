@@ -14,6 +14,12 @@
   `business_message`, `edited_business_message`, `deleted_business_messages`;
   они маршрутизируются отдельно в `app/telegram_business.go`, не в обычный
   dispatcher. `SendBusinessMessage` всегда передаёт `business_connection_id`.
+- Признак пересылки (задача 49) — `Message.Forwarded`, по полю `forward_origin` (Bot API 7.0+,
+  замена устаревших `forward_from`/`forward_from_chat`; значим только сам факт присутствия, не
+  содержимое). Обрабатывается в `internal/app` (`app.incomingForwarded`, см. `app.md`) только для
+  текстовых личных сообщений — пересланное фото/голос/документ идёт прежним путём: в
+  `internal/app/telegram.go` эта проверка стоит до текстового блока, поэтому вложение без подписи
+  до неё просто не доходит.
 - Короткие варианты `ask_choice` (задача 35) используют тот же `action.Store`, что
   `show_options`, с отдельным callback-префиксом `btn:`. Общий маршрутизатор обрабатывает
   `biz:` раньше `btn:`/`opt:`, поэтому Business «Отправить/Изменить/Пропустить» идёт

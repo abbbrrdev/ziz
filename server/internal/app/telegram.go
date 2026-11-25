@@ -174,6 +174,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.incomingStatement(ctx, d, r, handle, pdf, ids...)
 				continue
 			}
+			if m.Forwarded && strings.TrimSpace(m.Text) != "" {
+				a.incomingForwarded(d, r, handle, m.Text, ids...)
+				continue
+			}
 			text := m.Text
 			if a.business != nil && a.business.ownerText(ctx, m.ChatID, m.UserID, text) {
 				continue

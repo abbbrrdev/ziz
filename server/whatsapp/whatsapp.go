@@ -207,12 +207,18 @@ func (c *channel) onMessage(h app.Host, e *events.Message) {
 		return
 	}
 
-	text := e.Message.GetConversation()
-	if text == "" {
-		text = e.Message.GetExtendedTextMessage().GetText()
-	}
+	// whatsappText (incoming_group.go) already distinguishes a bare
+	// Conversation (never carries forward metadata) from an
+	// ExtendedTextMessage, whose ContextInfo carries IsForwarded — WhatsApp
+	// always sends a forward as the latter. A forwarded message is treated
+	// as information to react to, not a direct request — internal/app/forward.go.
+	text, ctxInfo := whatsappText(e.Message)
 	if strings.TrimSpace(text) == "" {
 		return // photos, stickers — later
+	}
+	if ctxInfo.GetIsForwarded() {
+		h.IncomingForwarded(handle, text, ids...)
+		return
 	}
 	h.Incoming(handle, text, ids...)
 }

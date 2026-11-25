@@ -402,6 +402,10 @@ func (h *host) IncomingPhoto(handle string, image []byte, mime, caption string, 
 	h.a.incomingPhoto(h.d, h.r, handle, image, mime, caption, identities...)
 }
 
+func (h *host) IncomingForwarded(handle, text string, identities ...string) {
+	h.a.incomingForwarded(h.d, h.r, handle, text, identities...)
+}
+
 func (h *host) IncomingGroup(message group.Message) {
 	if manager, ok := h.a.agentGroupActions(); ok {
 		manager.Incoming(message)

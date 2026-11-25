@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/usage"
@@ -231,13 +232,23 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 	}
 	_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{ID: sent.ID, Role: "user", Channel: "app", Text: journalUserText, At: now, Rich: richFromMessage(sent)})
 
+	// The mobile app has no "this was forwarded" signal of its own (unlike
+	// Telegram/WhatsApp's protocol flag) — a person types the same "Fwd:"
+	// marker they would anywhere else, see explicitForwardText. The
+	// original text (not the wrapped note) is what gets journaled above, so
+	// the app still shows what the person actually typed.
+	agentText := text
+	if content, ok := explicitForwardText(text); ok {
+		agentText = agent.ForwardedNote(content)
+	}
+
 	capture := mobileapi.NewCapture(handle)
 	ctx := mobileapi.WithCapture(r.Context(), capture)
 	if len(image) > 0 && a.photos != nil {
 		a.photos.Incoming(ctx, handle, image, mime, text)
 	} else {
 		chatCtx := usage.With(ctx, handle, usage.FeatureChat)
-		replies, herr := a.agent.Handle(chatCtx, handle, text)
+		replies, herr := a.agent.Handle(chatCtx, handle, agentText)
 		if herr != nil {
 			a.log.Error("mobile: agent", "from", handle, "err", herr)
 			writeMobileError(w, http.StatusBadGateway, "Не получилось получить ответ. Попробуйте ещё раз.")
