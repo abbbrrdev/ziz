@@ -91,14 +91,15 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `watch.md` — RSS/Atom-наблюдатели (`ZIZ_WATCHERS=on`)
 - `elder.md` — режим для старших (`ZIZ_ELDER=on`)
 - `helpers.md` — `internal/helpers`: мини-помощники, `/h/<slug>` (`ZIZ_HELPERS=on`)
-- `documents.md` — `internal/docgen`+`docstore`: Excel/Word/PowerPoint, превью `/d/<token>` (`ZIZ_DOCS=on`); `docgenai`: `doc_generate` сам пишет содержимое
+- `documents.md` — `internal/docgen`+`docstore`+`docgenai`: Excel/Word/PowerPoint (`ZIZ_DOCS=on`)
 - `business.md` — `internal/business`: Telegram Business, приватные черновики ответов (`ZIZ_TG_BUSINESS=on`)
 - `research.md` — `internal/research`: план, веб-поиски, отчёт в Word (`ZIZ_RESEARCH=on`)
-- `stickers.md` — `internal/imagegen`+`sticker`: `create_stickers` — пак из 6-12 картинок, стикерсет/PNG (`ZIZ_STICKERS=on`)
-- `photo-edit.md` — `internal/photoedit`: убрать фон/товар на белом/улучшить/деловой фон + надпись кодом (`ZIZ_PHOTO_EDIT=on`)
-- `flights.md` — `internal/flights`: поиск цен Travelpayouts/Aviasales, `flight_search`, слежение за ценой (`ZIZ_FLIGHTS=on`)
-- `mobile-api.md` — `internal/mobileapi`: API для мобильного приложения — вход по коду, общий чат с мессенджером, перевод rich-ответов, навыки (`ZIZ_MOBILE=on`)
-- `platonus.md` — `internal/platonus`: личный кабинет вуза (оценки, расписание) — Ziz хранит пароль зашифрованным и логинится сама (`ZIZ_PLATONUS=on`)
+- `stickers.md` — `internal/imagegen`+`sticker`: пак стикеров (`ZIZ_STICKERS=on`)
+- `photo-edit.md` — `internal/photoedit`: редактура товарных фото (`ZIZ_PHOTO_EDIT=on`)
+- `flights.md` — `internal/flights`: поиск и слежение за ценой авиабилетов (`ZIZ_FLIGHTS=on`)
+- `mobile-api.md` — `internal/mobileapi`: API мобильного приложения (`ZIZ_MOBILE=on`)
+- `code-context.md` — локальный MCP-сервер поиска по коду (`tools/code-context`)
+- `platonus.md` — `internal/platonus`: личный кабинет вуза (`ZIZ_PLATONUS=on`)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
@@ -143,12 +144,4 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `./bin/ziz-wa` — бот (Telegram + WhatsApp). `./bin/ziz-wa chat` — в терминале.
 
 ## Прод-сервер
-- Ziz работает на заводском сервере botest (Ubuntu 26.04, x86_64), systemd-сервис `ziz`
-  в /opt/ziz под пользователем ziz. Доступ: `ssh botest@100.95.143.21` (Tailscale),
-  в локальной сети 192.168.1.85.
-- Деплой только с Mac: `make test && make wa-server && deploy/deploy-server.sh botest@100.95.143.21`.
-  Скрипт сам берёт бинарник с WhatsApp, раскрывает ключи из Keychain, переносит
-  state.json и whatsapp.db только при первой установке.
-- Логи: `ssh -t botest@100.95.143.21 sudo journalctl -u ziz -f`.
-- Сессия WhatsApp живёт на сервере — не запускать `bin/ziz-wa` на Mac с той же
-  папкой data/ (и вообще одну копию бота на один токен/номер). Остальное — `docs/architecture/deploy.md`.
+- botest, доступ/деплой/логи — `docs/architecture/deploy.md`.
