@@ -146,6 +146,9 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 	if a.mobile != nil && isLogoutCommand(text) {
 		lang := a.userLang(handle)
 		n, err := a.mobile.auth.RevokeAllForHandle(handle)
+		if a.mobile.push != nil {
+			_, _ = a.mobile.push.DeleteOwner(handle)
+		}
 		if err != nil {
 			_ = r.Send(d.ctx, handle, i18n.T(lang, "mobile.logout_failed"))
 		} else if n == 0 {

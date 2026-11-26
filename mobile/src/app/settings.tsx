@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { Link, router, Stack } from 'expo-router';
-import { Platform, ScrollView, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Linking, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Group, Row, SectionLabel } from '@/components/ui/controls';
@@ -11,8 +12,11 @@ import { Tap } from '@/components/ui/pressable';
 import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
 import { useT } from '@/i18n';
+import { forgetPushToken, getPermissionStatus, supportsPush, syncPushToken } from '@/lib/push';
 import { useSettings, type Appearance, type LanguageSetting } from '@/store/settings';
 import { useColors } from '@/theme/use-theme';
+
+type NotifStatus = 'granted' | 'denied' | 'undetermined' | 'unsupported';
 
 export default function SettingsScreen() {
   const c = useColors();
@@ -20,9 +24,34 @@ export default function SettingsScreen() {
   const qc = useQueryClient();
   const s = useSettings();
   const t = useT();
+  const [notifStatus, setNotifStatus] = useState<NotifStatus>('unsupported');
 
   const connected = s.mode === 'server' && !!s.token;
   const sheet = Platform.OS === 'ios';
+
+  useEffect(() => {
+    if (!connected) return;
+    getPermissionStatus().then(setNotifStatus);
+  }, [connected]);
+
+  async function onNotificationsPress() {
+    if (!s.serverUrl || !s.token) return;
+    // Once the OS has a decision (granted or denied), the only thing left
+    // to do here is send the person to the system settings — an app can
+    // neither re-show that dialog nor flip the switch itself.
+    if (notifStatus === 'granted' || notifStatus === 'denied') {
+      Linking.openSettings();
+      return;
+    }
+    const token = await syncPushToken(s.serverUrl, s.token);
+    setNotifStatus(token ? 'granted' : 'denied');
+  }
+
+  async function onSignOut() {
+    if (s.serverUrl && s.token) await forgetPushToken(s.serverUrl, s.token);
+    s.signOut();
+    qc.clear();
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.groupedBackground }}>
@@ -91,7 +120,7 @@ export default function SettingsScreen() {
         {connected ? (
           <Group>
             <Row title={t('settings.connected')} detail={s.serverUrl.replace(/^https?:\/\//, '')} />
-            <Tap scaleTo={1} onPress={() => { s.signOut(); qc.clear(); }} accessibilityLabel={t('settings.signOut')}>
+            <Tap scaleTo={1} onPress={onSignOut} accessibilityLabel={t('settings.signOut')}>
               <View style={{ minHeight: 46, paddingHorizontal: 16, justifyContent: 'center' }}>
                 <Text tone="danger">{t('settings.signOut')}</Text>
               </View>
@@ -108,6 +137,22 @@ export default function SettingsScreen() {
             </Link.AppleZoom>
           </Link>
         )}
+
+        {connected && supportsPush() ? (
+          <>
+            <SectionLabel>{t('settings.sectionNotifications')}</SectionLabel>
+            <Tap scaleTo={1} onPress={onNotificationsPress} accessibilityLabel={t('settings.notificationsEnableA11y')}>
+              <Group>
+                <Row
+                  title={t('settings.notifications')}
+                  detail={notifStatus === 'granted' ? t('settings.notificationsOn') : t('settings.notificationsOff')}
+                  right={<Icon name="chevron" size={14} color={c.textMuted} strokeWidth={2.2} />}
+                  last
+                />
+              </Group>
+            </Tap>
+          </>
+        ) : null}
 
         <SectionLabel>{t('settings.sectionAbout')}</SectionLabel>
         <Group>

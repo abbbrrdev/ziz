@@ -17,12 +17,19 @@ type SettingsState = {
   token: string | null;
   appearance: Appearance;
   language: LanguageSetting;
+  // notificationsPromptShown: the person already saw the "Чтобы Ziz мог
+  // написать первым…" screen once (granted or "Не сейчас") — never show it
+  // again automatically. Re-enabling afterward goes through Settings
+  // instead, which can always ask again (the OS itself refuses to re-show
+  // its own dialog after a denial, so this never spams a real prompt).
+  notificationsPromptShown: boolean;
   hydrated: boolean;
   setServer: (serverUrl: string) => void;
   setToken: (token: string | null) => void;
   setMode: (mode: Mode) => void;
   setAppearance: (appearance: Appearance) => void;
   setLanguage: (language: LanguageSetting) => void;
+  setNotificationsPromptShown: () => void;
   signOut: () => void;
 };
 
@@ -34,18 +41,27 @@ export const useSettings = create<SettingsState>()(
       token: null,
       appearance: 'system',
       language: 'system',
+      notificationsPromptShown: false,
       hydrated: false,
       setServer: (serverUrl) => set({ serverUrl: serverUrl.trim().replace(/\/+$/, '') }),
       setToken: (token) => set({ token, mode: token ? 'server' : 'demo' }),
       setMode: (mode) => set({ mode }),
       setAppearance: (appearance) => set({ appearance }),
       setLanguage: (language) => set({ language }),
+      setNotificationsPromptShown: () => set({ notificationsPromptShown: true }),
       signOut: () => set({ token: null, mode: 'demo' }),
     }),
     {
       name: 'ziz-settings',
       storage: createJSONStorage(() => kvStorage),
-      partialize: ({ mode, serverUrl, token, appearance, language }) => ({ mode, serverUrl, token, appearance, language }),
+      partialize: ({ mode, serverUrl, token, appearance, language, notificationsPromptShown }) => ({
+        mode,
+        serverUrl,
+        token,
+        appearance,
+        language,
+        notificationsPromptShown,
+      }),
     },
   ),
 );

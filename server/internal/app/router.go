@@ -19,6 +19,7 @@ import (
 	"github.com/rauan/ziz/internal/telegram"
 )
 
+
 // documentMIME guesses a download's Content-Type from its extension — the
 // handful of formats internal/docgen actually produces, plus PDF.
 func documentMIME(filename string) string {
@@ -48,6 +49,7 @@ type router struct {
 	plugins     []Channel
 	groups      *groupManager
 	mobileFiles *mobileapi.FileStore // nil unless ZIZ_MOBILE=on
+	push        *pushHook            // nil unless ZIZ_PUSH=on
 }
 
 // captureFile uploads data to the mobile file store and returns its signed,
@@ -139,7 +141,11 @@ func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption 
 		if !ok {
 			return fmt.Errorf("%s cannot deliver photos", p.Name())
 		}
-		return photo.SendPhoto(ctx, to, image, caption)
+		err := photo.SendPhoto(ctx, to, image, caption)
+		if err == nil {
+			r.push.notify(ctx, to, "")
+		}
+		return err
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		if r.tg == nil {
@@ -149,12 +155,20 @@ func (r router) SendPhoto(ctx context.Context, to string, image []byte, caption 
 		if err != nil {
 			return fmt.Errorf("bad telegram handle %q", to)
 		}
-		return r.tg.SendPhoto(ctx, chatID, image, caption)
+		if err := r.tg.SendPhoto(ctx, chatID, image, caption); err != nil {
+			return err
+		}
+		r.push.notify(ctx, to, "")
+		return nil
 	}
 	if r.im == nil {
 		return fmt.Errorf("no channel can deliver a photo to %q", to)
 	}
-	return r.im.SendPhoto(ctx, to, image, caption)
+	if err := r.im.SendPhoto(ctx, to, image, caption); err != nil {
+		return err
+	}
+	r.push.notify(ctx, to, "")
+	return nil
 }
 
 // SendDocument delivers an arbitrary file (задача 30's generated
@@ -173,7 +187,11 @@ func (r router) SendDocument(ctx context.Context, to, filename string, data []by
 		if !ok {
 			return fmt.Errorf("%s cannot deliver documents", p.Name())
 		}
-		return doc.SendDocument(ctx, to, filename, data)
+		err := doc.SendDocument(ctx, to, filename, data)
+		if err == nil {
+			r.push.notify(ctx, to, "")
+		}
+		return err
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		if r.tg == nil {
@@ -183,12 +201,20 @@ func (r router) SendDocument(ctx context.Context, to, filename string, data []by
 		if err != nil {
 			return fmt.Errorf("bad telegram handle %q", to)
 		}
-		return r.tg.SendDocument(ctx, chatID, filename, data)
+		if err := r.tg.SendDocument(ctx, chatID, filename, data); err != nil {
+			return err
+		}
+		r.push.notify(ctx, to, "")
+		return nil
 	}
 	if r.im == nil {
 		return fmt.Errorf("no channel can deliver a document to %q", to)
 	}
-	return r.im.SendDocument(ctx, to, filename, data)
+	if err := r.im.SendDocument(ctx, to, filename, data); err != nil {
+		return err
+	}
+	r.push.notify(ctx, to, "")
+	return nil
 }
 
 // SendAudio routes Ogg/Opus voice notes to the selected direct-message channel.
@@ -202,7 +228,11 @@ func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
 		if !ok {
 			return fmt.Errorf("%s cannot deliver voice notes", p.Name())
 		}
-		return audio.SendAudio(ctx, to, data)
+		err := audio.SendAudio(ctx, to, data)
+		if err == nil {
+			r.push.notify(ctx, to, "")
+		}
+		return err
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		if r.tg == nil {
@@ -212,12 +242,20 @@ func (r router) SendAudio(ctx context.Context, to string, data []byte) error {
 		if err != nil {
 			return fmt.Errorf("bad telegram handle %q", to)
 		}
-		return r.tg.SendVoice(ctx, chatID, data)
+		if err := r.tg.SendVoice(ctx, chatID, data); err != nil {
+			return err
+		}
+		r.push.notify(ctx, to, "")
+		return nil
 	}
 	if r.im == nil {
 		return fmt.Errorf("no channel can deliver audio to %q", to)
 	}
-	return r.im.SendAudio(ctx, to, "voice.ogg", data)
+	if err := r.im.SendAudio(ctx, to, "voice.ogg", data); err != nil {
+		return err
+	}
+	r.push.notify(ctx, to, "")
+	return nil
 }
 
 func (r router) Send(ctx context.Context, to, text string) error {
@@ -230,7 +268,11 @@ func (r router) Send(ctx context.Context, to, text string) error {
 		return r.groups.Send(ctx, to, text)
 	}
 	if p := r.plugin(to); p != nil {
-		return r.sendSplittingPreviewLinks(ctx, to, text, p.Send)
+		if err := r.sendSplittingPreviewLinks(ctx, to, text, p.Send); err != nil {
+			return err
+		}
+		r.push.notify(ctx, to, text)
+		return nil
 	}
 	if id, ok := strings.CutPrefix(to, "tg:"); ok {
 		chatID, err := strconv.ParseInt(id, 10, 64)
@@ -240,12 +282,20 @@ func (r router) Send(ctx context.Context, to, text string) error {
 		if r.tg == nil {
 			return errors.New("telegram channel is not enabled")
 		}
-		return r.tg.Send(ctx, chatID, text)
+		if err := r.tg.Send(ctx, chatID, text); err != nil {
+			return err
+		}
+		r.push.notify(ctx, to, text)
+		return nil
 	}
 	if r.im == nil {
 		return fmt.Errorf("no channel can deliver to %q", to)
 	}
-	return r.sendSplittingPreviewLinks(ctx, to, text, r.im.Send)
+	if err := r.sendSplittingPreviewLinks(ctx, to, text, r.im.Send); err != nil {
+		return err
+	}
+	r.push.notify(ctx, to, text)
+	return nil
 }
 
 // previewLinkPattern matches a trimmed line that is nothing but one of

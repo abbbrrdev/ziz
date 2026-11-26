@@ -427,6 +427,9 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 		remove("app journal", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })
 		remove("app skill settings", func() (int, error) { return m.a.mobile.skills.DeleteOwner(owner) })
 		remove("telegram username for app", func() (int, error) { return m.a.mobile.usernames.DeleteOwner(owner) })
+		if m.a.mobile.push != nil {
+			remove("push tokens", func() (int, error) { return m.a.mobile.push.DeleteOwner(owner) })
+		}
 	}
 	if m.a.groupHistory != nil {
 		remove("group history", func() (int, error) { return m.a.groupHistory.RemoveAuthor(owner) })

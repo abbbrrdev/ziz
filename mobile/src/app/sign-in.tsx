@@ -11,6 +11,7 @@ import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { useT } from '@/i18n';
+import { supportsPush } from '@/lib/push';
 import { useSettings } from '@/store/settings';
 import { fonts } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
@@ -114,7 +115,14 @@ export default function SignInScreen() {
       const res = await auth.verify(base, normalizeHandleInput(handle), code.trim());
       s.setToken(res.token);
       qc.clear();
-      router.back();
+      // "запрос разрешения ... после входа на сервер" — show the
+      // notifications screen once, replacing this one, instead of just
+      // going back; it calls router.back() itself once the person answers.
+      if (supportsPush() && !s.notificationsPromptShown) {
+        router.replace('/enable-notifications');
+      } else {
+        router.back();
+      }
     });
 
   const stayInDemo = () => {
