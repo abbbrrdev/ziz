@@ -60,6 +60,8 @@ func mobileMux(a *app) *http.ServeMux {
 	mux.HandleFunc("GET /v1/mobile/skills", a.mobileAuthed(a.handleMobileSkillsList))
 	mux.HandleFunc("PATCH /v1/mobile/skills/{id}", a.mobileAuthed(a.handleMobileSkillPatch))
 	mux.HandleFunc("GET /v1/mobile/files/{token}", a.handleMobileFile)
+	mux.HandleFunc("POST /v1/mobile/push/register", a.mobileAuthed(a.handleMobilePushRegister))
+	mux.HandleFunc("DELETE /v1/mobile/push/register", a.mobileAuthed(a.handleMobilePushUnregister))
 	return mux
 }
 

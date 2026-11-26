@@ -1,0 +1,12 @@
+{
+  "Simulator Target Bundle": "kz.ziz.app",
+  "aps": {
+    "alert": {
+      "title": "Ziz",
+      "body": "Напоминание: завтра к зубному в 10:30"
+    },
+    "sound": "default",
+    "mutable-content": 1
+  },
+  "chatId": "ziz"
+}

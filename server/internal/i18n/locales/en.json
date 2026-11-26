@@ -352,6 +352,8 @@
   "mobile.logout_failed": "Couldn't log out of the app. Try again in a bit.",
   "mobile.logout_not_signed_in": "You weren't signed in to the app anyway.",
   "mobile.logout_done": "Done, signed out of the app on all devices.",
+  "mobile.push_unavailable": "Push notifications are off",
+  "push.fallback_body": "New message from Ziz",
   "recipe.disabled_after_failures": "Automation \"%s\" turned off after three failures in a row.",
   "hold.operator_answered": "An operator at \"%s\" answered — calling you now, pick up! 📞",
   "mobile.file_link_expired": "This link has expired",

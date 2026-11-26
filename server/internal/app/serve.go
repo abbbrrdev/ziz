@@ -36,6 +36,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 	r.publicURL = a.cfg.PublicURL
 	if a.mobile != nil {
 		r.mobileFiles = a.mobile.files
+		if a.mobile.pushMgr != nil {
+			r.push = &pushHook{mgr: a.mobile.pushMgr, lang: a.userLang, log: a.log}
+		}
 	}
 	if r.plugins, err = enabledPlugins(a.cfg, plugins); err != nil {
 		return err

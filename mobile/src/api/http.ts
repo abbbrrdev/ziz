@@ -103,3 +103,12 @@ export const auth = {
     request<{ token: string; name: string }>(base, '/v1/mobile/auth/verify', { method: 'POST', body: JSON.stringify({ handle, code }) }),
   health: (base: string) => request<{ ok: boolean }>(base, '/healthz'),
 };
+
+// Expo push token registration — see src/lib/push.ts for when these are
+// called and docs/architecture/mobile-api.md's push section on the server.
+export const push = {
+  register: (base: string, authToken: string, pushToken: string, platform: 'ios' | 'android') =>
+    request<null>(base, '/v1/mobile/push/register', { method: 'POST', token: authToken, body: JSON.stringify({ token: pushToken, platform }) }),
+  unregister: (base: string, authToken: string, pushToken: string) =>
+    request<null>(base, '/v1/mobile/push/register', { method: 'DELETE', token: authToken, body: JSON.stringify({ token: pushToken }) }),
+};

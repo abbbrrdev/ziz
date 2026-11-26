@@ -351,6 +351,8 @@
   "mobile.logout_failed": "Қолданбадан шыға алмадым. Сәлден соң қайта көр.",
   "mobile.logout_not_signed_in": "Сен қолданбаға кірмеген де едің.",
   "mobile.logout_done": "Дайын, барлық құрылғыдан қолданбадан шықтым.",
+  "mobile.push_unavailable": "Push-хабарландырулар өшірулі",
+  "push.fallback_body": "Ziz-тен жаңа хабарлама",
   "recipe.disabled_after_failures": "«%s» автоматизациясы қатарынан үш қатеден кейін өшірілді.",
   "hold.operator_answered": "«%s» операторы жауап берді — саған қоңырау шалып тұрмын, тұтқаны ал! 📞",
   "mobile.file_link_expired": "Сілтеме ескірді",

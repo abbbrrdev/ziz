@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { useNotificationsRouting } from '@/lib/use-notifications';
 import { useSettings } from '@/store/settings';
 import type { ThemeColors } from '@/theme/tokens';
 import { useColors, useIsDark } from '@/theme/use-theme';
@@ -50,6 +51,8 @@ export default function RootLayout() {
     if (ready) SplashScreen.hideAsync();
   }, [ready]);
 
+  useNotificationsRouting(queryClient);
+
   if (!ready) return null;
 
   const navTheme = dark ? DarkTheme : DefaultTheme;
@@ -75,6 +78,7 @@ export default function RootLayout() {
             <Stack.Screen name="call/[id]" />
             <Stack.Screen name="settings" options={modalSheetOptions(c)} />
             <Stack.Screen name="sign-in" options={modalSheetOptions(c)} />
+            <Stack.Screen name="enable-notifications" options={modalSheetOptions(c)} />
           </Stack>
         </ThemeProvider>
       </QueryClientProvider>

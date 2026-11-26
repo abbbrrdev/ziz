@@ -40,7 +40,9 @@ type mobileState struct {
 	skills    *mobileapi.SkillsStore
 	files     *mobileapi.FileStore
 	usernames *mobileapi.UsernameStore
-	router    router // set by registerMobileRoutes; needed to send auth codes and translate rich replies
+	push      *mobileapi.PushStore   // nil unless ZIZ_PUSH=on
+	pushMgr   *mobileapi.PushManager // nil unless ZIZ_PUSH=on; router's push hook calls into this
+	router    router                 // set by registerMobileRoutes; needed to send auth codes and translate rich replies
 }
 
 // openMobileStores opens internal/mobileapi's persistent state when
@@ -74,6 +76,14 @@ func (a *app) openMobileStores(cfg *config.Config) error {
 	if a.agent != nil {
 		a.agent.SetSkillGate(a.skillGate)
 	}
+	if cfg.Push {
+		push, err := mobileapi.OpenPushStore(cfg.DataDir, cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("mobile push: %w", err)
+		}
+		a.mobile.push = push
+		a.mobile.pushMgr = &mobileapi.PushManager{Store: push, Sender: &mobileapi.ExpoClient{}, PerHour: cfg.PushPerHour}
+	}
 	return nil
 }
 
@@ -101,6 +111,9 @@ func (a *app) registerMobileRoutes(r router) {
 
 	a.web.Handle("GET /v1/mobile/skills", a.mobileAuthed(a.handleMobileSkillsList))
 	a.web.Handle("PATCH /v1/mobile/skills/{id}", a.mobileAuthed(a.handleMobileSkillPatch))
+
+	a.web.Handle("POST /v1/mobile/push/register", a.mobileAuthed(a.handleMobilePushRegister))
+	a.web.Handle("DELETE /v1/mobile/push/register", a.mobileAuthed(a.handleMobilePushUnregister))
 
 	a.web.Handle("GET /v1/mobile/files/{token}", a.mobileCORS(a.handleMobileFile))
 

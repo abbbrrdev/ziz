@@ -88,5 +88,18 @@ func loadMediaAndMobile(c *Config) error {
 	if c.Mobile && c.PublicURL == "" {
 		return errors.New("ZIZ_MOBILE включён, но нет ZIZ_PUBLIC_URL (нужен HTTPS-адрес для приложения)")
 	}
+	switch strings.ToLower(get("ZIZ_PUSH", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.Push = true
+	default:
+		return errors.New("ZIZ_PUSH must be on or off")
+	}
+	if c.PushPerHour, err = strconv.Atoi(get("ZIZ_PUSH_PER_HOUR", "20")); err != nil || c.PushPerHour < 1 {
+		return errors.New("ZIZ_PUSH_PER_HOUR: укажи целое число не меньше 1")
+	}
+	if c.Push && !c.Mobile {
+		return errors.New("ZIZ_PUSH включён, но нет ZIZ_MOBILE (push нужен только приложению)")
+	}
 	return nil
 }

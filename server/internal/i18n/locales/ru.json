@@ -353,6 +353,8 @@
   "mobile.logout_failed": "Не получилось выйти из приложения. Попробуй ещё раз чуть позже.",
   "mobile.logout_not_signed_in": "Ты и не был(а) залогинен(а) в приложении.",
   "mobile.logout_done": "Готово, вышла из приложения на всех устройствах.",
+  "mobile.push_unavailable": "Push-уведомления выключены",
+  "push.fallback_body": "Новое сообщение от Ziz",
   "recipe.disabled_after_failures": "Автоматизация «%s» выключена после трёх ошибок подряд.",
   "hold.operator_answered": "Оператор «%s» ответил — звоню тебе, возьми трубку! 📞",
   "mobile.file_link_expired": "Ссылка устарела",

@@ -197,6 +197,13 @@ type Config struct {
 	// send an Origin header and are unaffected.
 	Mobile        bool     // ZIZ_MOBILE=on
 	MobileOrigins []string // ZIZ_MOBILE_ORIGINS, comma-separated
+	// Push sends an Expo push notification alongside every Ziz-initiated
+	// message to someone with the mobile app installed (reminders, briefing,
+	// venue replies, call summaries, price watches, deadlines, cross-device
+	// forwards) — see internal/mobileapi/push.go. PushPerHour caps how many
+	// pushes one person can receive per hour.
+	Push        bool // ZIZ_PUSH=on, requires Mobile
+	PushPerHour int  // ZIZ_PUSH_PER_HOUR, default 20
 	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
 	// default: another person's direct messages are sensitive even though the
 	// Bot API grants the bot access to them.
