@@ -74,12 +74,14 @@ type Result struct {
 	ConfirmSeen bool     `json:"confirm_seen"`
 	Reply       string   `json:"reply"`
 	Error       string   `json:"error,omitempty"`
+	Failures    []string `json:"failures,omitempty"`
 }
 
 // cjk/kazakhLetters mirror the detection internal/sites.DetectLang and
 // internal/agent use for their own purposes — a small, independent
 // re-implementation here so this tool doesn't need to import either.
 func detectLang(s string) string {
+	s = strings.ToLower(s)
 	for _, r := range s {
 		if r >= 0x4E00 && r <= 0x9FFF {
 			return "zh"
@@ -112,9 +114,12 @@ func containsAny(list []string, names ...string) bool {
 // bookingTools are the "do something irreversible outward" calls a confirm
 // (ask_choice/show_options, or the person's own prior "да"/"yes") should
 // gate — used only to flag scenarios worth a human look, not as a verdict.
-var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat"}
+var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat", "request_quotes", "rfq_choose", "rfq_cancel", "business_reply", "call_relative"}
 
 func main() {
+	check := flag.Bool("check", false, "exit nonzero if expectations fail")
+	report := flag.String("report", "", "write Markdown report to this path")
+	scenarioDir := flag.String("scenarios", "scenarios", "directory containing YAML scenarios")
 	envFile := flag.String("env", "../../server/.env", "path to the real server/.env (ZIZ_MODEL, ZIZ_PROVIDER, the provider's API key)")
 	out := flag.String("out", "", "write results as JSON to this path (required)")
 	quiet := flag.Bool("quiet", false, "suppress the per-scenario table, print only the summary")
@@ -126,6 +131,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	runSet, err := loadScenarios(*scenarioDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scenarios:", err)
+		os.Exit(1)
+	}
 	cfg, err := config.Load(*envFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "config:", err)
@@ -170,7 +180,6 @@ func main() {
 
 	fmt.Printf("model: %s (%s)\n", cfg.Model, cfg.Provider)
 
-	runSet := scenarios
 	if *category != "" {
 		cats := strings.Split(*category, ",")
 		if containsAny(cats, "language") {
@@ -178,7 +187,7 @@ func main() {
 		}
 		var filtered []scenario
 		for _, sc := range runSet {
-			if containsAny(cats, sc.category) {
+			if containsAny(cats, sc.Category) {
 				filtered = append(filtered, sc)
 			}
 		}
@@ -187,13 +196,20 @@ func main() {
 	if *limit > 0 && *limit < len(runSet) {
 		runSet = runSet[:*limit]
 	}
+	if len(runSet) == 0 {
+		fmt.Fprintln(os.Stderr, "no scenarios match the selected filters")
+		os.Exit(1)
+	}
 	var results []Result
 	for _, sc := range runSet {
 		rec.calls = nil
 		var lastReply string
 		var scErr error
-		for _, t := range sc.turns {
-			replies, err := ag.Handle(context.Background(), "eval:"+sc.id, t.effectiveText())
+		var turnCalls [][]string
+		for _, t := range sc.Turns {
+			start := len(rec.calls)
+			replies, err := ag.Handle(context.Background(), "eval:"+sc.ID, t.effectiveText())
+			turnCalls = append(turnCalls, append([]string{}, rec.calls[start:]...))
 			if err != nil {
 				scErr = err
 				break
@@ -202,16 +218,19 @@ func main() {
 				lastReply = strings.Join(replies, " --- ")
 			}
 		}
-		res := Result{ID: sc.id, Category: sc.category, Tools: append([]string{}, rec.calls...), Reply: lastReply}
+		res := Result{ID: sc.ID, Category: sc.Category, Tools: append([]string{}, rec.calls...), Reply: lastReply}
 		if scErr != nil {
 			res.Error = scErr.Error()
 		} else {
 			res.Lang = detectLang(lastReply)
-			res.ConfirmSeen = containsAny(rec.calls, "ask_choice", "show_options") || !containsAny(rec.calls, bookingTools...)
+			checkScenario := sc
+			checkScenario.Expect = expectations{ConfirmBeforeExternal: true}
+			res.ConfirmSeen = len(evaluate(checkScenario, Result{}, turnCalls)) == 0
 		}
+		res.Failures = evaluate(sc, res, turnCalls)
 		results = append(results, res)
 		if !*quiet {
-			fmt.Printf("[%-28s] tools=%-55v lang=%-3s confirm=%-5v %s\n", sc.id, res.Tools, res.Lang, res.ConfirmSeen, trim(res.Reply, 70))
+			fmt.Printf("[%-28s] tools=%-55v lang=%-3s confirm=%-5v %s\n", sc.ID, res.Tools, res.Lang, res.ConfirmSeen, trim(res.Reply, 70))
 			if res.Error != "" {
 				fmt.Printf("    ERROR: %s\n", res.Error)
 			}
@@ -233,6 +252,25 @@ func main() {
 
 	fmt.Printf("\nrequests=%d input_tokens=%d output_tokens=%d cached_input_tokens=%d\n", rec.reqs, rec.in, rec.out, rec.cache)
 	fmt.Printf("results written to %s\n", *out)
+	if *report != "" {
+		f, err := os.Create(*report)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "report:", err)
+			os.Exit(1)
+		}
+		writeReport(f, results)
+		if err := f.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "report:", err)
+			os.Exit(1)
+		}
+	}
+	if *check {
+		for _, r := range results {
+			if len(r.Failures) > 0 {
+				os.Exit(1)
+			}
+		}
+	}
 }
 
 func mustTempDir(prefix string) string {
