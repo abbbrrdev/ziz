@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PixelMark } from "./pixel-mark";
+import { useI18n } from "../lib/i18n";
+import { TELEGRAM_LINK } from "../lib/links";
 import { ArrowRightIcon } from "./icons";
-
-const telegramLink = "https://t.me/Act1on1Bot?start=landing";
+import { LangSwitcher } from "./lang-switcher";
+import { PixelMark } from "./pixel-mark";
 
 export function Nav() {
+  const { t } = useI18n();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -18,20 +21,22 @@ export function Nav() {
 
   return (
     <nav className={`site-nav${scrolled ? " is-scrolled" : ""}`}>
-      <a aria-label="Ziz — главная" className="logo-wrapper" href="#top">
+      <Link aria-label="Ziz — главная" className="logo-wrapper" href="/">
         <span className="logo-mark"><PixelMark size={28} /></span>
         <span className="logo-text">ziz</span>
-      </a>
+      </Link>
 
       <ul className="nav-links">
-        <li><a href="#how">Как работает</a></li>
-        <li><a href="#cases">Применение</a></li>
-        <li><a href="#features">Возможности</a></li>
+        <li><Link href="/#how">{t.nav.how}</Link></li>
+        <li><Link href="/#scenarios">{t.nav.scenarios}</Link></li>
+        <li><Link href="/#features">{t.nav.features}</Link></li>
+        <li><Link href="/#channels">{t.nav.channels}</Link></li>
       </ul>
 
       <div className="nav-right">
-        <a className="btn-nav-cta" href={telegramLink} rel="noreferrer" target="_blank">
-          Написать Ziz
+        <LangSwitcher />
+        <a className="btn-nav-cta" href={TELEGRAM_LINK} rel="noreferrer" target="_blank">
+          {t.nav.ctaButton}
           <ArrowRightIcon />
         </a>
       </div>

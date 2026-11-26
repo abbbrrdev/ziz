@@ -1,4 +1,6 @@
-const ITEMS = ["Рестораны", "Кино", "Концерты", "Стендап", "Барбершопы", "СПА и массаж", "Клиники", "Спорт"];
+"use client";
+
+import { useI18n } from "../lib/i18n";
 
 const ICON = { fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
@@ -11,10 +13,12 @@ function TickerDot() {
 }
 
 export function Ticker() {
+  const { t } = useI18n();
+
   // Rendered twice back-to-back so the 28s CSS loop (-50% translate) is seamless.
   const row = (keyPrefix: string) => (
     <>
-      {ITEMS.map((label) => (
+      {t.ticker.map((label) => (
         <div className="ticker-item" key={keyPrefix + label}>
           <TickerDot />
           <span>{label}</span>

@@ -1,42 +1,31 @@
+"use client";
+
+import { useI18n } from "../lib/i18n";
 import { CheckIcon, ChatIcon, PhoneRingIcon } from "./icons";
 import { Reveal } from "./reveal";
 
-const STEPS = [
-  {
-    icon: <ChatIcon />,
-    title: "Скажи, как есть",
-    text: "«Найди маме хорошего врача на завтра» — этого уже достаточно, никакой формы и настроек.",
-  },
-  {
-    icon: <PhoneRingIcon />,
-    title: "Ziz берёт рутину",
-    text: "Ищет, пишет и звонит, пока ты занят своими делами — и не теряет задачу через два дня.",
-  },
-  {
-    icon: <CheckIcon />,
-    title: "Ты говоришь «да»",
-    text: "Письма, брони, звонки и оплата — только после твоего явного подтверждения. Никаких сюрпризов.",
-  },
-];
+const STEP_ICONS = [<ChatIcon key="chat" />, <PhoneRingIcon key="phone" />, <CheckIcon key="check" />];
 
 export function How() {
+  const { t } = useI18n();
+
   return (
     <section className="section" id="how">
       <Reveal>
-        <div className="section-tag">Как работает</div>
+        <div className="section-tag">{t.how.tag}</div>
         <h2 className="section-h2">
-          Три шага
+          {t.how.heading[0]}
           <br />
-          до готового дела
+          {t.how.heading[1]}
         </h2>
-        <p className="section-p">Никаких долгих форм и настроек. Просто напиши, что нужно, — как обычное сообщение другу.</p>
+        <p className="section-p">{t.how.sub}</p>
       </Reveal>
 
       <div className="steps-grid">
-        {STEPS.map((step, i) => (
+        {t.how.steps.map((step, i) => (
           <Reveal as="article" className="step-card" delay={(i % 3) + 1} key={step.title}>
             <span className="step-num">{String(i + 1).padStart(2, "0")}</span>
-            <div className="step-icon">{step.icon}</div>
+            <div className="step-icon">{STEP_ICONS[i]}</div>
             <div className="step-title">{step.title}</div>
             <div className="step-desc">{step.text}</div>
           </Reveal>

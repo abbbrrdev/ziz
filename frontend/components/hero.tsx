@@ -1,79 +1,70 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../lib/i18n";
+import { TELEGRAM_LINK } from "../lib/links";
 import { ArrowRightIcon } from "./icons";
+import { PixelMark } from "./pixel-mark";
 
-const telegramLink = "https://t.me/Act1on1Bot?start=landing";
+function HeroPhone() {
+  const { t } = useI18n();
+  const c = t.hero.chat;
+
+  return (
+    <div className="hero-phone">
+      <div className="hero-phone-head">
+        <span className="hero-phone-avatar">
+          <PixelMark size={18} />
+        </span>
+        <span className="hero-phone-name">{c.contactName}</span>
+        <span className="hero-phone-online">{c.typingLabel}</span>
+      </div>
+      <div className="chat-mockup">
+        <div className="chat-msg-user">{c.userMsg}</div>
+        <div className="chat-msg-ai">{c.ziz1}</div>
+        <div className="chat-status">
+          <div className="chat-status-dot" />
+          {c.statusLabel}
+        </div>
+        <div className="chat-msg-ai">{c.ziz2}</div>
+      </div>
+    </div>
+  );
+}
 
 export function Hero() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  // readyState can already be past HAVE_FUTURE_DATA by the time this effect
-  // runs (the browser starts loading the SSR'd <video> before hydration
-  // attaches a canplay handler), so the event alone can be missed; check the
-  // state directly first and keep an 800ms fallback either way, same as the
-  // source's vanilla-JS version.
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    const onReady = () => setLoaded(true);
-    if (video.readyState >= 3) {
-      onReady();
-      return;
-    }
-    video.addEventListener("canplay", onReady, { once: true });
-    const fallback = setTimeout(onReady, 800);
-    return () => {
-      video.removeEventListener("canplay", onReady);
-      clearTimeout(fallback);
-    };
-  }, []);
+  const { t } = useI18n();
 
   return (
     <div className="hero" id="top">
-      <div className="hero-video-wrap">
-        <video
-          autoPlay
-          className={loaded ? "is-loaded" : ""}
-          loop
-          muted
-          playsInline
-          poster="/video/hero-poster.jpg"
-          preload="metadata"
-          ref={videoRef}
-        >
-          <source media="(max-width: 860px)" src="/video/hero-720.mp4" type="video/mp4" />
-          <source src="/video/hero-1280.mp4" type="video/mp4" />
-        </video>
-      </div>
-      <div className="hero-overlay" />
+      <div className="hero-bg" />
+      <div className="hero-content hero-content--split">
+        <div className="hero-text">
+          <div className="hero-badge">
+            <span className="badge-pill">{t.hero.badgePill}</span>
+            {t.hero.badgeText}
+          </div>
 
-      <div className="hero-content">
-        <div className="hero-badge">
-          <span className="badge-pill">Тест</span>
-          сейчас закрытый период · Казахстан
+          <h1>
+            {t.hero.heading[0]}
+            <br />
+            <span>{t.hero.heading[1]}</span>
+          </h1>
+
+          <p className="hero-sub">{t.hero.sub}</p>
+
+          <div className="hero-actions">
+            <a className="btn-primary" href={TELEGRAM_LINK} rel="noreferrer" target="_blank">
+              {t.hero.ctaPrimary}
+              <ArrowRightIcon />
+            </a>
+            <a className="btn-secondary" href="#how">
+              {t.hero.ctaSecondary}
+            </a>
+          </div>
         </div>
 
-        <h1>
-          Напиши что нужно.
-          <br />
-          <span>Ziz</span> сделает.
-        </h1>
-
-        <p className="hero-sub">
-          Забронирует столик, высидит на линии колл-центра, найдёт сеанс в кино — прямо в Telegram или WhatsApp. Ничего
-          не отправляет и не платит без твоего явного «да».
-        </p>
-
-        <div className="hero-actions">
-          <a className="btn-primary" href={telegramLink} rel="noreferrer" target="_blank">
-            Написать в Telegram
-            <ArrowRightIcon />
-          </a>
-          <a className="btn-secondary" href="#how">
-            Как это работает
-          </a>
+        <div className="hero-visual">
+          <HeroPhone />
         </div>
       </div>
     </div>

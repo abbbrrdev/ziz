@@ -1,22 +1,28 @@
+"use client";
+
+import Link from "next/link";
+import { useI18n } from "../lib/i18n";
+import { PRIVACY_PATH, TELEGRAM_LINK } from "../lib/links";
 import { ArrowRightIcon } from "./icons";
 import { Reveal } from "./reveal";
 
-const telegramLink = "https://t.me/Act1on1Bot?start=landing";
-
 export function Cta() {
+  const { t } = useI18n();
+
   return (
     <div className="cta-section">
       <Reveal className="cta-inner">
-        <div className="cta-tag">Начать</div>
-        <h2>
-          Готов начать?
-        </h2>
-        <p>Напиши «привет» — Ziz сам подскажет, с чего начать.</p>
-        <a className="btn-cta-dark" href={telegramLink} rel="noreferrer" target="_blank">
-          Написать в Telegram
+        <div className="cta-tag">{t.cta.tag}</div>
+        <h2>{t.cta.heading}</h2>
+        <p>{t.cta.sub}</p>
+        <a className="btn-cta-dark" href={TELEGRAM_LINK} rel="noreferrer" target="_blank">
+          {t.cta.button}
           <ArrowRightIcon />
         </a>
-        <div className="cta-note">сейчас закрытый бесплатный тест · Казахстан</div>
+        <div className="cta-note">{t.cta.note}</div>
+        <div className="cta-privacy-note">
+          {t.cta.privacyPrefix} <Link href={PRIVACY_PATH}>{t.cta.privacyLinkText}</Link>
+        </div>
       </Reveal>
     </div>
   );
