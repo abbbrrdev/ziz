@@ -167,11 +167,12 @@ func (o *OAuth) Callback(ctx context.Context, code, state, binding string) (Conn
 	o.mu.Lock()
 	o.purgePendingLocked(o.currentTime())
 	p, ok := o.pending[state]
-	delete(o.pending, state)
-	o.mu.Unlock()
 	if !ok || !sameBinding(p.Binding, binding) {
+		o.mu.Unlock()
 		return Connector{}, errors.New("oauth link expired")
 	}
+	delete(o.pending, state)
+	o.mu.Unlock()
 	v := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "client_id": {p.ClientID}, "code_verifier": {p.Verifier}}
 	if p.ClientSecret != "" {
 		if !githubTokenEndpoint(p.TokenEndpoint) {

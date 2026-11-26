@@ -142,3 +142,18 @@ func TestPendingOAuthPurgesExpiredStatesAndLimitsOwner(t *testing.T) {
 		t.Fatalf("limit should be per owner: %v", err)
 	}
 }
+
+func TestCallbackRejectsWrongBindingWithoutConsumingState(t *testing.T) {
+	o := NewOAuth(nil, func(path string) string { return "https://example.com" + path })
+	o.pending["state"] = pendingOAuth{Created: time.Now(), Binding: "right", TokenEndpoint: ":invalid"}
+	if _, err := o.Callback(context.Background(), "code", "state", "wrong"); err == nil {
+		t.Fatal("wrong binding accepted")
+	}
+	if _, ok := o.pending["state"]; !ok {
+		t.Fatal("wrong binding consumed state")
+	}
+	_, _ = o.Callback(context.Background(), "code", "state", "right")
+	if _, ok := o.pending["state"]; ok {
+		t.Fatal("valid binding did not consume state")
+	}
+}
