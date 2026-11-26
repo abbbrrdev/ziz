@@ -54,6 +54,18 @@ func (d *evalDocs) Create(_ context.Context, owner, title string, s docgen.Spec)
 	d.specs[owner+"/"+id] = s
 	return v, nil
 }
+// seed pre-creates a plausible xlsx table for owner, bypassing the model —
+// for scenarios whose premise ("add a column to my last table") only makes
+// sense once a previous document already exists.
+func (d *evalDocs) seed(owner, title string) agent.DocResult {
+	v, _ := d.Create(context.Background(), owner, title, docgen.Spec{Kind: docgen.Xlsx, Xlsx: &docgen.XlsxSpec{Sheets: []docgen.Sheet{{
+		Name:    "Лист1",
+		Columns: []docgen.Column{{Name: "Дата", Type: docgen.ColDate}, {Name: "Сумма", Type: docgen.ColMoneyKZT}},
+		Rows:    [][]any{{"2026-11-01", 5000}},
+	}}}})
+	return v
+}
+
 func (d *evalDocs) Update(_ context.Context, owner, id, title string, s docgen.Spec) (agent.DocResult, error) {
 	v, _, e := d.Get(owner, id)
 	if e != nil {
@@ -116,6 +128,9 @@ func (p *evalPlatonus) Disconnect(owner string) (bool, error) {
 type evalFlights struct{}
 
 func (evalFlights) Search(_ context.Context, _ string, r agent.FlightSearchRequest) (string, error) {
+	if r.Watch {
+		return fmt.Sprintf("Тестовый результат: %s — %s, от 45 000 ₸. Буду следить за ценой и сообщу, если упадёт.", r.Origin, r.Destination), nil
+	}
 	return fmt.Sprintf("Тестовый результат: %s — %s, от 45 000 ₸. Бронирование не выполнено.", r.Origin, r.Destination), nil
 }
 

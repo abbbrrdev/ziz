@@ -197,7 +197,8 @@ func main() {
 		st, loc, kino.CityAlmaty, log, []agent.MCPServer{{Name: "search", Client: search, Tools: searchTools}})
 	ag.SetTicketonClient(&ticketon.Client{BaseURL: stub.URL, HTTP: stubHTTP})
 	ag.SetPlaces(fakeFinder{})
-	ag.SetDocsActions(newEvalDocs())
+	docs := newEvalDocs()
+	ag.SetDocsActions(docs)
 	ag.SetPlatonus(&evalPlatonus{connected: map[string]bool{}})
 	ag.SetFlightActions(evalFlights{})
 	ag.SetWatchActions(&evalWatches{items: map[string][]watch.Watch{}})
@@ -270,6 +271,15 @@ func main() {
 					res.Failures = evaluate(sc, res, turnCalls)
 				}
 			}()
+			owner := "eval:" + sc.ID
+			if sc.SeedFact != "" {
+				if err := st.Remember(owner, sc.SeedFact); err != nil {
+					return Result{ID: sc.ID, Category: sc.Category, Error: err.Error(), Failures: []string{"agent error: " + err.Error()}}
+				}
+			}
+			if sc.SeedDocument {
+				docs.seed(owner, "Расходы")
+			}
 			if sc.Group {
 				groupID := "tgg:eval-" + sc.ID
 				if _, err := groupHistory.Enable(groupID); err != nil {
@@ -315,7 +325,14 @@ func main() {
 			if scErr != nil {
 				res.Error = scErr.Error()
 			} else {
-				res.Lang = detectLang(lastReply)
+				// An empty reply (card-only turn, e.g. a destructive action
+				// shown via a side-channel confirmation card instead of the
+				// model's own ask_choice call) has no human-facing text to
+				// judge a language from — leave Lang empty rather than
+				// defaulting to "en" for lack of any Cyrillic/CJK letters.
+				if strings.TrimSpace(lastReply) != "" {
+					res.Lang = detectLang(lastReply)
+				}
 				checkScenario := sc
 				checkScenario.Expect = expectations{ConfirmBeforeExternal: true}
 				res.ConfirmSeen = len(evaluate(checkScenario, Result{}, turnCalls)) == 0

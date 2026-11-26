@@ -44,7 +44,7 @@ func evaluate(sc scenario, res Result, calls [][]toolCall) []string {
 			failures = append(failures, "forbidden reply phrase: "+term)
 		}
 	}
-	if e.Lang != "" && res.Lang != e.Lang {
+	if e.Lang != "" && res.Lang != "" && res.Lang != e.Lang {
 		failures = append(failures, fmt.Sprintf("language: got %s, want %s", res.Lang, e.Lang))
 	}
 	var pending *toolCall
@@ -74,6 +74,12 @@ func evaluate(sc scenario, res Result, calls [][]toolCall) []string {
 					c := call
 					pending = &c
 				}
+			}
+			if call.Name == "order_flowers" && !orderFlowersIsAction(call.Input) {
+				// Without business/phone, order_flowers only asks find_places
+				// to surface florist options — it writes to nobody, so it
+				// isn't the "external action" confirm_before_external guards.
+				continue
 			}
 			if containsAny(bookingTools, call.Name) {
 				if !authorized || pending == nil || !matchesConfirmation(*pending, call) {
@@ -127,6 +133,17 @@ func argumentContains(input json.RawMessage, needle string) bool {
 		return false
 	}
 	return search(v)
+}
+
+// orderFlowersIsAction reports whether an order_flowers call names a
+// business/phone to write to, as opposed to the search mode that only asks
+// find_places to show florist options — see internal/agent/people.go.
+func orderFlowersIsAction(input json.RawMessage) bool {
+	var p struct{ Business, Phone string }
+	if json.Unmarshal(input, &p) != nil {
+		return false
+	}
+	return strings.TrimSpace(p.Business) != "" || strings.TrimSpace(p.Phone) != ""
 }
 
 func explicitYes(text string) bool {
