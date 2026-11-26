@@ -239,6 +239,20 @@ func (s *Store) FindNative(channel, nativeID string) (Poll, bool) {
 	return Poll{}, false
 }
 
+// Result computes id's current tally without closing it — задача 50 uses
+// this to show a live summary while a meetup's poll is still open, unlike
+// Close which is a one-way action.
+func (s *Store) Result(id string) (Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.disk.Polls {
+		if p.ID == id {
+			return pollResult(p), nil
+		}
+	}
+	return Result{}, errors.New("опрос не найден")
+}
+
 func (s *Store) Active(groupID string) (Poll, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

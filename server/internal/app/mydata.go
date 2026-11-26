@@ -419,6 +419,9 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 	if m.a.outreach != nil {
 		remove("outreach logs", func() (int, error) { return m.a.outreach.DeleteAll(owner) })
 	}
+	if m.a.boardgamesStore != nil {
+		remove("board game meetups", func() (int, error) { return m.a.boardgamesStore.DeleteAll(owner) })
+	}
 	if m.a.mobile != nil {
 		remove("app tokens", func() (int, error) { return m.a.mobile.auth.DeleteOwner(owner) })
 		remove("app journal", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })

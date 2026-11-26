@@ -25,11 +25,16 @@ const (
 	Event        Kind = "event"
 	BusinessCard Kind = "business-card"
 	Menu         Kind = "menu"
+	// Meetup (задача 50) is a utility page for coordinating one gathering: a
+	// guest checks off which of the organizer's evening options work and may
+	// offer to host. Unlike the other seven Kinds it is never filled by a
+	// model — internal/boardgames builds its SiteContent directly in Go.
+	Meetup Kind = "meetup"
 )
 
 // Kinds lists every template in a stable order, e.g. for a "какие бывают
 // сайты" menu in the agent tool.
-var Kinds = []Kind{Wedding, Toi, Birthday, Kids, Event, BusinessCard, Menu}
+var Kinds = []Kind{Wedding, Toi, Birthday, Kids, Event, BusinessCard, Menu, Meetup}
 
 // Valid reports whether k is one of the shipped templates.
 func (k Kind) Valid() bool {
@@ -74,6 +79,7 @@ var themes = map[Kind][]string{
 	Event:        {"studio", "neon", "paper"},
 	BusinessCard: {"graphite", "cream"},
 	Menu:         {"bistro", "chaihana", "mono"},
+	Meetup:       {"board"},
 }
 
 // Themes returns the palette names of k's classic style.
@@ -156,8 +162,12 @@ type Coordinates struct {
 	Lon float64
 }
 
-// ProgramItem is one line of an event's "программа вечера".
+// ProgramItem is one line of an event's "программа вечера" — or, for Kind
+// Meetup (задача 50), one evening option a guest can check off. ID is only
+// used by Meetup, to identify an option across edits independent of its
+// position; the other six Kinds leave it empty and never read it.
 type ProgramItem struct {
+	ID    string
 	Time  string
 	Title string
 }

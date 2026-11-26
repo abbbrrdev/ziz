@@ -88,6 +88,8 @@ var promptModules = []promptModule{
 		tools: []string{"catalog_recipes", "preview_recipe", "publish_recipe", "unpublish_recipe", "create_recipe", "list_recipes", "toggle_recipe", "delete_recipe", "update_recipe", "share_recipe", "import_recipe"}},
 	{id: "browser", file: "browser.md", enabled: func(a *Agent) bool { return a.browser != nil },
 		tools: []string{"web_task", "web_task_stop"}},
+	{id: "boardgames", file: "boardgames.md", enabled: func(a *Agent) bool { return a.boardgames != nil },
+		tools: []string{"boardgame_meetup_create", "boardgame_meetup_summary", "boardgame_meetup_choose"}},
 }
 
 // moduleText caches each module's (and core's) markdown content, trimmed of

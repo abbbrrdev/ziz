@@ -1,0 +1,19 @@
+/* palette (light + dark) + layout for Kind Meetup (задача 50) */
+:root[data-theme="board"]{--bg:#F4F1EC;--surface:#FFFFFF;--ink:#20201C;--muted:#6B6A62;--accent:#2F7D5A;--accent-ink:#FFFFFF;--line:#E1DCCF;color-scheme:light}
+@media (prefers-color-scheme:dark){:root[data-theme="board"]:not([data-mode="light"]){--bg:#181A17;--surface:#222520;--ink:#EDEBE4;--muted:#A3A092;--accent:#5FC090;--accent-ink:#121410;--line:#32352E;color-scheme:dark}}
+:root[data-theme="board"][data-mode="dark"]{--bg:#181A17;--surface:#222520;--ink:#EDEBE4;--muted:#A3A092;--accent:#5FC090;--accent-ink:#121410;--line:#32352E;color-scheme:dark}
+:root{--display:"Z Onest","Segoe UI",Arial,sans-serif;--body:"Z Onest","Segoe UI",Arial,sans-serif;--r-input:12px}
+.meetup{max-width:560px;margin:0 auto;padding:36px 20px 0}
+.meetup .hero{text-align:center;margin-bottom:4px}
+.meetup .hero h1{font-family:var(--display);font-weight:700;font-size:clamp(1.7rem,8vw,2.2rem);line-height:1.15}
+.meetup .occasion{margin-top:6px;color:var(--muted)}
+.meetup .note{padding:22px 0 0}
+.meetup .note h2{font-weight:600;font-size:.95em;color:var(--accent);margin-bottom:4px}
+.meetup .rsvp{padding:28px 0 0}
+.meetup .rsvp h2{font-weight:600;font-size:1.15em}
+.meetup fieldset.choice{grid-template-columns:1fr;gap:10px}
+.meetup fieldset.choice legend{font-size:.85em;color:var(--muted);margin-bottom:8px}
+.meetup .choice span{justify-content:flex-start;text-align:left;min-height:52px;padding:10px 16px}
+.meetup .check{flex-direction:row;align-items:center;gap:10px;cursor:pointer}
+.meetup .check input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.meetup .check span{color:var(--ink);font-size:1em}

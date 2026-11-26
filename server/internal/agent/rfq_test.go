@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,5 +52,31 @@ func TestExtractQuoteUsesStructuredTool(t *testing.T) {
 	}
 	if len(llm.reqs) != 1 || llm.reqs[0].Tools[0].Name != "extract_quote" {
 		t.Fatalf("request does not require structured output: %+v", llm.reqs)
+	}
+}
+
+// Задача 50 stage 2 reuses request_quotes/ExtractQuote as-is for board-game
+// venues with a separate/VIP room; this is the "venue proposes a different
+// time" scenario CLAUDE.md requires a test for — a counter-offer must land
+// in followup/conditions, not silently become a new agreed time or deposit.
+func TestExtractQuoteCapturesVenueCounterOfferForBoardgameVenue(t *testing.T) {
+	raw := `{"available":"yes","deposit":10000,"conditions":["отдельная комната есть","своих игр нет, но можно принести свои"],"followup":"готовы принять не в 19:00, а в 20:00","status":"replied"}`
+	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "x", Name: "extract_quote", Input: json.RawMessage(raw)}}}}}
+	a, _ := newTestAgent(t, llm)
+	a.now = func() time.Time { return time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC) }
+	q, err := a.ExtractQuote(context.Background(), rfq.Brief{Date: "2026-11-27", Time: "19:00", People: 8, Wishes: "нужна отдельная или VIP комната, можно со своими играми, уточните депозит и до какого часа можно сидеть"}, rfq.Venue{Name: "Антикафе"}, "whatsapp", "администратор ответил")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Available != "yes" || q.Deposit != 10000 {
+		t.Fatalf("quote=%+v", q)
+	}
+	if q.Followup == "" || !strings.Contains(q.Followup, "20:00") {
+		t.Fatalf("the venue's counter-offer (different time) must survive in Followup, got %q", q.Followup)
+	}
+	// The brief Ziz sent the model still asked for 19:00 — a counter-offer
+	// must not have rewritten what was actually requested.
+	if len(llm.reqs) == 0 || !strings.Contains(llm.reqs[0].Messages[0].Content[0].Text, "19:00") {
+		t.Fatal("brief time was not sent as originally agreed")
 	}
 }

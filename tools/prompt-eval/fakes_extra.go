@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/boardgames"
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/docstore"
 	"github.com/rauan/ziz/internal/group"
@@ -169,6 +170,28 @@ func (evalGroups) ClosePoll(context.Context, group.Message, string) (group.Resul
 func (evalGroups) LinkBrowser(group.Message, string) {}
 func (evalGroups) DirectMessage(context.Context, group.Message, group.Author, string) error {
 	return nil
+}
+
+type evalBoardgames struct{}
+
+// Create echoes the given options back with generated ids and a plausible
+// link, instead of a bare zero value: an empty-looking "success" (no
+// meetup_id, no options) reads to the model as a failure, and it apologizes
+// to the person instead of inviting them to the link — this fake exists to
+// judge the prompt's behavior, not to leave it guessing.
+func (evalBoardgames) Create(_ context.Context, _ string, _ *group.Message, _ string, options []boardgames.Option, _ bool) (agent.BoardgameCreated, error) {
+	out := make([]boardgames.Option, len(options))
+	for i, o := range options {
+		o.ID = fmt.Sprintf("o%d", i+1)
+		out[i] = o
+	}
+	return agent.BoardgameCreated{Meetup: boardgames.Meetup{ID: "test-meetup-1", Options: out}, URL: "https://ziz.example.test/i/test1234"}, nil
+}
+func (evalBoardgames) Summary(context.Context, string, string) (boardgames.Summary, error) {
+	return boardgames.Summary{}, nil
+}
+func (evalBoardgames) Choose(context.Context, string, *group.Message, string, string) (boardgames.Meetup, error) {
+	return boardgames.Meetup{}, nil
 }
 
 type evalMyData struct{}

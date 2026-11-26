@@ -43,6 +43,10 @@ type Site struct {
 	// RedirectURL, when set, sends GET /i/{slug} elsewhere instead of
 	// rendering Content — see redirect.go.
 	RedirectURL string `json:"redirect_url,omitempty"`
+	// ExpiresAt, when set (задача 50's meetup pages — see meetup.go), makes
+	// the site 404 like an unknown slug once reached, without deleting its
+	// data. Zero value (the default for the other six Kinds) never expires.
+	ExpiresAt time.Time `json:"expires_at,omitempty"`
 }
 
 // RSVP is private attendee data. It is never included in a public render.
@@ -53,6 +57,17 @@ type RSVP struct {
 	Guests    int       `json:"guests"`
 	Wish      string    `json:"wish"`
 	CreatedAt time.Time `json:"created_at"`
+	// Token identifies a returning browser (localStorage, see meetup.html) so
+	// an edited reply updates in place even if the guest also changed their
+	// typed name. Meetup only (задача 50) — empty, and ignored, for the other
+	// six Kinds, which keep deduping by name alone.
+	Token string `json:"token,omitempty"`
+	// Options/CanHost/HostNote are Meetup-only (задача 50): which of the
+	// organizer's evening options this guest can make, and whether they
+	// offer their place instead of a venue. Zero value for every other Kind.
+	Options  []string `json:"options,omitempty"`
+	CanHost  bool     `json:"can_host,omitempty"`
+	HostNote string   `json:"host_note,omitempty"`
 }
 
 type disk struct {
@@ -63,8 +78,8 @@ type disk struct {
 // ExportedSite is a private owner export. RSVP data belongs to the person
 // who created the site, while media bytes are kept out of JSON.
 type ExportedSite struct {
-	Site  Site             `json:"site"`
-	RSVPs []RSVP           `json:"rsvps,omitempty"`
+	Site  Site              `json:"site"`
+	RSVPs []RSVP            `json:"rsvps,omitempty"`
 	Media map[string][]byte `json:"-"`
 }
 
@@ -158,6 +173,9 @@ func (s *Store) GetPublished(slug string) (Site, bool) {
 	defer s.mu.Unlock()
 	i := s.bySlugLocked(slug)
 	if i < 0 || !s.disk.Sites[i].Published {
+		return Site{}, false
+	}
+	if exp := s.disk.Sites[i].ExpiresAt; !exp.IsZero() && !s.now().Before(exp) {
 		return Site{}, false
 	}
 	return cloneSite(s.disk.Sites[i]), true
@@ -286,10 +304,11 @@ func (s *Store) AddRSVP(slug string, r RSVP) (Site, RSVP, error) {
 	if i < 0 || !s.disk.Sites[i].Published {
 		return Site{}, RSVP{}, ErrNotFound
 	}
-	if err := validateRSVP(r); err != nil {
+	content := s.disk.Sites[i].Content
+	if err := validateRSVP(r, content); err != nil {
 		return Site{}, RSVP{}, err
 	}
-	r.Name, r.Wish = strings.TrimSpace(r.Name), strings.TrimSpace(r.Wish)
+	r.Name, r.Wish, r.HostNote = strings.TrimSpace(r.Name), strings.TrimSpace(r.Wish), strings.TrimSpace(r.HostNote)
 	id, err := randomID(12)
 	if err != nil {
 		return Site{}, RSVP{}, err
@@ -298,7 +317,13 @@ func (s *Store) AddRSVP(slug string, r RSVP) (Site, RSVP, error) {
 	next := cloneDisk(s.disk)
 	key := normalizedRSVPName(r.Name)
 	for j := range next.RSVPs[slug] {
-		if normalizedRSVPName(next.RSVPs[slug][j].Name) == key {
+		// A Token match (meetup.html's localStorage id) identifies the same
+		// guest even if they also edited their typed name; without a token
+		// (every other Kind, or a guest with storage disabled) the name match
+		// below is the only signal, exactly as before this field existed.
+		sameGuest := r.Token != "" && next.RSVPs[slug][j].Token == r.Token
+		sameGuest = sameGuest || (r.Token == "" && normalizedRSVPName(next.RSVPs[slug][j].Name) == key)
+		if sameGuest {
 			// The stable ID and original timestamp make a repeated form submit an
 			// update, not a second guest.
 			r.ID, r.CreatedAt = next.RSVPs[slug][j].ID, next.RSVPs[slug][j].CreatedAt
@@ -343,18 +368,21 @@ func (s *Store) MarkRSVPFullNotified(slug string) (Site, bool, error) {
 	return cloneSite(next.Sites[i]), true, nil
 }
 
-func validateRSVP(r RSVP) error {
+func validateRSVP(r RSVP, content templates.SiteContent) error {
 	if strings.TrimSpace(r.Name) == "" || utf8.RuneCountInString(r.Name) > 80 {
 		return errors.New("RSVP name must be 1–80 characters")
+	}
+	if utf8.RuneCountInString(r.Wish) > 600 {
+		return errors.New("RSVP wish must be at most 600 characters")
+	}
+	if content.Kind == templates.Meetup {
+		return validateMeetupRSVP(r, content)
 	}
 	if r.Answer != "yes" && r.Answer != "maybe" && r.Answer != "no" {
 		return errors.New("RSVP answer must be yes, maybe or no")
 	}
 	if r.Guests < 1 || r.Guests > 20 {
 		return errors.New("RSVP guests must be 1–20")
-	}
-	if utf8.RuneCountInString(r.Wish) > 600 {
-		return errors.New("RSVP wish must be at most 600 characters")
 	}
 	return nil
 }
@@ -440,17 +468,6 @@ func (s *Store) saveLocked(value disk) error {
 
 func normalizedRSVPName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
-func cloneDisk(in disk) disk {
-	out := disk{Sites: make([]Site, len(in.Sites)), RSVPs: make(map[string][]RSVP, len(in.RSVPs))}
-	for i, site := range in.Sites {
-		out.Sites[i] = cloneSite(site)
-	}
-	for slug, replies := range in.RSVPs {
-		out.RSVPs[slug] = append([]RSVP(nil), replies...)
-	}
-	return out
-}
-
 // RecoveredCorrupt reports whether Open isolated a broken sites.json. App
 // uses it to notify configured operators after a router is available.
 func (s *Store) RecoveredCorrupt() bool { return s.corrupt }
@@ -461,25 +478,4 @@ func randomID(bytes int) (string, error) {
 		return "", fmt.Errorf("sites: random id: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-func cloneSite(v Site) Site { v.Content = cloneContent(v.Content); return v }
-
-func cloneContent(in templates.SiteContent) templates.SiteContent {
-	out := in
-	out.DressColors = append([]string(nil), in.DressColors...)
-	out.Program = append([]templates.ProgramItem(nil), in.Program...)
-	out.Notes = append([]templates.Note(nil), in.Notes...)
-	out.Photos = append([]templates.Photo(nil), in.Photos...)
-	out.Socials = append([]string(nil), in.Socials...)
-	out.MenuSections = make([]templates.MenuSection, len(in.MenuSections))
-	for i, section := range in.MenuSections {
-		out.MenuSections[i] = section
-		out.MenuSections[i].Items = append([]templates.MenuItem(nil), section.Items...)
-	}
-	if in.Map != nil {
-		m := *in.Map
-		out.Map = &m
-	}
-	return out
 }

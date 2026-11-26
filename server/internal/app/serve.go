@@ -101,6 +101,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
 		a.agent.SetRFQActions(a.rfqManager)
 	}
+	if a.boardgamesStore != nil {
+		a.agent.SetBoardgameActions(newBoardgameManager(a, a.boardgamesStore, groups))
+	}
 	if a.cfg.Watchers && a.watches != nil {
 		a.watchManager = newWatchManager(a, r, a.watches)
 		a.agent.SetWatchActions(a.watchManager)

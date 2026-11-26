@@ -238,6 +238,10 @@ type Config struct {
 	Sites                 bool            // ZIZ_SITES=on
 	SitesPerUser          int             // ZIZ_SITES_PER_USER, active sites per owner
 	SitesUnlimitedHandles map[string]bool // ZIZ_SITES_UNLIMITED_HANDLES, comma-separated: no active-site cap for these owners
+	// Boardgames enables задача 50 ("собрать друзей на настолки"): a group
+	// poll and/or (needs ZIZ_SITES=on) a short link page to gather evening
+	// availability, plus a venue search/RFQ follow-up (ZIZ_RFQ).
+	Boardgames bool // ZIZ_BOARDGAMES=on
 	// RecipeGallery enables the public, operator-moderated recipe catalog.
 	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
 	// CodeAgents enables code_agents/code_task and friends (задача 28):
