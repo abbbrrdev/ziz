@@ -43,7 +43,10 @@ func ticketonCatalogTools() []tool {
 			def: claude.Tool{
 				Name: "ticketon_movies",
 				Description: "Фильмы в прокате на ticketon.kz в городе. Можно отфильтровать по названию (query). " +
-					"Возвращает event_id и slug — нужны для ticketon_sessions/ticketon_seats.",
+					"Возвращает event_id и slug — нужны для ticketon_sessions/ticketon_seats. " +
+					"Если человек спрашивает, какие фильмы идут или какие ещё есть, покажи разные названия из каталога, " +
+					"а не сеансы одного фильма; при просьбе о других фильмах исключи уже предложенные названия. " +
+					"Когда человек выберет фильм, вызови ticketon_sessions для него.",
 				InputSchema: schema(`{"type":"object","properties":{
 					"query":{"type":"string","description":"часть названия, например «дюна»; пусто — все фильмы"},
 					"city":{"type":"string","description":"город — пока только Алматы или Астана; по умолчанию город собеседника"}
@@ -53,8 +56,9 @@ func ticketonCatalogTools() []tool {
 		},
 		{
 			def: claude.Tool{
-				Name:        "ticketon_sessions",
-				Description: "Сеансы фильма на дату: время, кинотеатр, зал, цена «от». event_id — из ticketon_movies.",
+				Name: "ticketon_sessions",
+				Description: "Сеансы конкретного выбранного фильма на дату: время, кинотеатр, зал, цена «от». event_id — из ticketon_movies. " +
+					"Не выбирай фильм самостоятельно, если человек спросил, какие фильмы идут: сначала покажи разные названия из ticketon_movies и дождись выбора.",
 				InputSchema: schema(`{"type":"object","required":["event_id","date"],"properties":{
 					"event_id":{"type":"integer"},
 					"date":{"type":"string","description":"YYYY-MM-DD"},
@@ -124,6 +128,7 @@ func runTicketonMovies(ctx context.Context, a *Agent, tc toolCtx, in json.RawMes
 		}
 		movies = filtered
 	}
+	a.ticketonSessions.update(tc.handle, movies, 0, nil)
 	res := map[string]any{"city": city.Name, "movies": movies}
 	if len(movies) >= 2 {
 		res["hint"] = "[internal note — do not quote, reply in the user's language] show options via show_options, don't list them as text"
@@ -152,6 +157,7 @@ func runTicketonSessions(ctx context.Context, a *Agent, tc toolCtx, in json.RawM
 	if err != nil {
 		return nil, err
 	}
+	a.ticketonSessions.update(tc.handle, nil, p.EventID, sessions)
 	res := map[string]any{"city": city.Name, "sessions": sessions}
 	if len(sessions) >= 2 {
 		res["hint"] = "[internal note — do not quote, reply in the user's language] show options via show_options, don't list them as text"

@@ -163,6 +163,7 @@ type Agent struct {
 	// is off. Catalog browsing (ticketon_movies/ticketon_sessions) needs no
 	// login and is always registered, same as kino_movies/kino_sessions were.
 	ticketonBooking                TicketonBooking
+	ticketonSessions               ticketonCachedSessions
 	ticketonBookingToolsRegistered bool
 
 	// hasWebSearch gates the web_search prompt module (persona.go) — true

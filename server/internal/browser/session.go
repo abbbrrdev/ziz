@@ -59,6 +59,7 @@ type Session struct {
 	networkSeen    uint64
 	activeNet      map[string]struct{}
 	lastNetwork    time.Time
+	ticketonOTP    TicketonOTPObservation
 	// capturedAuthByHost holds the last "Authorization" header value seen on
 	// an outgoing request to a given host — passively observed via the CDP
 	// Network domain (already enabled below), not computed or read out of

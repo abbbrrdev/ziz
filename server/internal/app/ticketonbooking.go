@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,12 +108,7 @@ func (m *ticketonBookingManager) SendCode(ctx context.Context, owner, phone stri
 	if err := m.ensureOnSite(ctx, sess); err != nil {
 		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] ticketon.kz page didn't load: %w", err)
 	}
-	channels, err := m.tkt.SendOTP(ctx, sess, phone)
-	if errors.Is(err, ticketon.ErrPhoneFieldNotFound) {
-		m.logInputDiagnostics(ctx, sess, "send-otp")
-		return m.sendPhoneByVision(ctx, sess, phone)
-	}
-	return channels, err
+	return m.sendPhoneByVision(ctx, sess, owner, phone)
 }
 
 func (m *ticketonBookingManager) VerifyCode(ctx context.Context, owner, phone, code string) error {
@@ -122,12 +116,7 @@ func (m *ticketonBookingManager) VerifyCode(ctx context.Context, owner, phone, c
 	if err != nil {
 		return fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't open browser: %w", err)
 	}
-	err = m.tkt.VerifyOTP(ctx, sess, phone, code)
-	if errors.Is(err, ticketon.ErrOTPFieldNotFound) {
-		m.logInputDiagnostics(ctx, sess, "login-otp")
-		return m.sendCodeByVision(ctx, sess, code)
-	}
-	return err
+	return m.sendCodeByVision(ctx, sess, code)
 }
 
 // logInputDiagnostics is a one-off aid for fixing SubmitPhoneLogin/
@@ -226,75 +215,13 @@ func (m *ticketonBookingManager) Reserve(ctx context.Context, owner string, in a
 		// through that here so SendCode/VerifyCode have an actual login
 		// form to find afterward.
 		if err := m.selectSeatByVision(ctx, sess, in.Row, in.Place); err != nil {
+			m.logPaymentBlock(err)
 			return agent.TicketonReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't select seat on the site: %w", err)
 		}
 		return agent.TicketonReservation{NeedLogin: true}, nil
 	}
 
-	plan, err := m.tkt.HallPlan(ctx, in.SessionID)
-	if err != nil {
-		return agent.TicketonReservation{}, err
-	}
-	seat, ok := plan.Seat(in.Row, in.Place)
-	if !ok || !seat.Free() {
-		return agent.TicketonReservation{}, errors.New("[internal note — do not quote, reply in the user's language] seat already taken or not found — refresh via ticketon_seats")
-	}
-	var discount *ticketon.Discount
-	for _, d := range plan.DiscountsFor(seat) {
-		if d.Category == in.PriceCategory {
-			d := d
-			discount = &d
-			break
-		}
-	}
-	if discount == nil {
-		// plan.Discounts (what ticketon_seats showed earlier) covers the whole
-		// hall — different sectors can sell different ticket types at
-		// different prices, so a category valid elsewhere in the hall can be
-		// wrong for this exact seat. DiscountsFor(seat) is the authoritative,
-		// seat-specific list; naming it here lets the model re-ask with the
-		// right options instead of repeating the stale hall-wide ones.
-		var opts []string
-		for _, d := range plan.DiscountsFor(seat) {
-			opts = append(opts, fmt.Sprintf("%s (%d ₸)", d.Name, d.Price))
-		}
-		return agent.TicketonReservation{}, fmt.Errorf(
-			"[internal note — do not quote, reply in the user's language] ticket type not available for seat row %s, place %s; available for it: %s",
-			in.Row, in.Place, strings.Join(opts, ", "))
-	}
-
-	checkoutID, err := m.tkt.CreateCheckout(ctx, sess, ticketon.CheckoutRequest{
-		EventID: in.EventID, HallID: in.HallID, SessionID: in.SessionID, VenueID: in.VenueID,
-		Seats: []ticketon.CheckoutSeat{{
-			ID: strconv.Itoa(seat.SeatSKU), PriceCategory: discount.Category, Quantity: 1,
-			SectorID: strconv.Itoa(seat.SectorID), TariffID: strconv.Itoa(seat.TariffID), Type: "by_seats",
-		}},
-	})
-	if err != nil {
-		return agent.TicketonReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] couldn't reserve seat: %w", err)
-	}
-
-	var checkout ticketon.Checkout
-	for attempt := 0; attempt < ticketonPayLinkPollAttempts; attempt++ {
-		checkout, err = m.tkt.GetCheckout(ctx, sess, checkoutID)
-		if err != nil {
-			return agent.TicketonReservation{}, fmt.Errorf("[internal note — do not quote, reply in the user's language] reserved seat but couldn't get payment link: %w", err)
-		}
-		if checkout.PayLink != "" {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return agent.TicketonReservation{}, ctx.Err()
-		case <-time.After(ticketonPayLinkPollDelay):
-		}
-	}
-	if checkout.PayLink == "" {
-		return agent.TicketonReservation{}, errors.New("[internal note — do not quote, reply in the user's language] reserved seat but payment link hasn't appeared yet — try ticketon_reserve_seat again in a minute")
-	}
-	return agent.TicketonReservation{
-		PayLink: checkout.PayLink, OrderID: checkout.OrderID, Amount: checkout.TotalAmount, ExpiresInMinutes: 15,
-	}, nil
+	return agent.TicketonReservation{}, errors.New("[internal note — do not quote, reply in the user's language] ticketon visual checkout after login is not implemented yet")
 }
 
 // startTicketonBookingIdleCloser mirrors startKinoBookingIdleCloser — see

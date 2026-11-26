@@ -51,6 +51,8 @@ type OpenAIRunner struct {
 	RetryDelay time.Duration
 	// Context adds what Ziz knows about the person (name, city) to the instructions.
 	Context func() string
+	// SystemInstructions replaces the default policy for a specialized session when set.
+	SystemInstructions string
 	// ExtraInstructions are appended for specialized computer-use sessions.
 	ExtraInstructions string
 }
@@ -110,6 +112,9 @@ func (o *OpenAIRunner) RunWithProgress(ctx context.Context, instruction string, 
 		return "", err
 	}
 	sys := fmt.Sprintf(instructions, osHints(info.OS))
+	if o.SystemInstructions != "" {
+		sys = o.SystemInstructions
+	}
 	if o.ExtraInstructions != "" {
 		sys += "\n\n" + o.ExtraInstructions
 	}

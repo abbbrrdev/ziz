@@ -61,7 +61,11 @@ func (s *Session) Reload(ctx context.Context) error {
 }
 
 func (s *Session) afterNavigation(ctx context.Context) error {
-	risk, err := s.PaymentRisk(ctx)
+	return s.afterNavigationWithPolicy(ctx, false)
+}
+
+func (s *Session) afterNavigationWithPolicy(ctx context.Context, ticketonLogin bool) error {
+	risk, err := s.paymentRisk(ctx, ticketonLogin)
 	if err != nil {
 		return fmt.Errorf("browser: payment check after navigation: %w", err)
 	}
