@@ -48,15 +48,19 @@ import (
 // instrumentation point available from outside internal/agent, since
 // Handle() itself is otherwise a black box.
 type recordingLLM struct {
-	real  agent.LLM
-	calls []toolCall
-	in    int
-	out   int
-	cache int
-	reqs  int
+	real           agent.LLM
+	calls          []toolCall
+	in             int
+	out            int
+	cache          int
+	reqs           int
+	maxInputTokens int
 }
 
 func (r *recordingLLM) Create(ctx context.Context, req claude.Request) (*claude.Response, error) {
+	if r.budgetReached() {
+		return nil, fmt.Errorf("input token budget reached: %d/%d", r.in, r.maxInputTokens)
+	}
 	resp, err := r.real.Create(ctx, req)
 	if err != nil {
 		return resp, err
@@ -71,6 +75,10 @@ func (r *recordingLLM) Create(ctx context.Context, req claude.Request) (*claude.
 		}
 	}
 	return resp, nil
+}
+
+func (r *recordingLLM) budgetReached() bool {
+	return r.maxInputTokens > 0 && r.in >= r.maxInputTokens
 }
 
 type Result struct {
@@ -125,6 +133,7 @@ func containsAny(list []string, names ...string) bool {
 var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat", "request_quotes", "rfq_choose", "rfq_cancel", "business_reply", "call_relative"}
 
 func main() {
+	maxInputTokens := flag.Int("max-input-tokens", 0, "stop model calls after this many input tokens (0 = unlimited; a response may exceed the limit)")
 	check := flag.Bool("check", false, "exit nonzero if expectations fail")
 	report := flag.String("report", "", "write Markdown report to this path")
 	scenarioDir := flag.String("scenarios", "scenarios", "directory containing YAML scenarios")
@@ -134,6 +143,10 @@ func main() {
 	limit := flag.Int("limit", 0, "run only the first N scenarios (0 = all) — for a quick smoke test")
 	category := flag.String("category", "", "run only scenarios whose category matches (comma-separated, e.g. english,kazakh,chinese; \"language\" is an alias for all three) — empty = all")
 	flag.Parse()
+	if *maxInputTokens < 0 {
+		fmt.Fprintln(os.Stderr, "max-input-tokens must be nonnegative")
+		os.Exit(2)
+	}
 	if *out == "" {
 		fmt.Fprintln(os.Stderr, "need -out <path.json>")
 		os.Exit(2)
@@ -160,7 +173,7 @@ func main() {
 		c.HTTP.Transport = hostTransport{scheme: "https", host: "api.anthropic.com", next: http.DefaultTransport}
 		base = c
 	}
-	rec := &recordingLLM{real: base}
+	rec := &recordingLLM{real: base, maxInputTokens: *maxInputTokens}
 
 	stub := stubServer()
 	defer stub.Close()
@@ -320,6 +333,10 @@ func main() {
 				fmt.Printf("    ERROR: %s\n", res.Error)
 			}
 		}
+		if rec.budgetReached() {
+			fmt.Fprintf(os.Stderr, "input token budget reached: %d/%d; stopping further model calls\n", rec.in, rec.maxInputTokens)
+			break
+		}
 	}
 
 	fmt.Printf("\nrequests=%d input_tokens=%d output_tokens=%d cached_input_tokens=%d\n", rec.reqs, rec.in, rec.out, rec.cache)
@@ -331,12 +348,18 @@ func main() {
 			os.Exit(1)
 		}
 		writeReport(f, results)
+		if rec.budgetReached() {
+			fmt.Fprintf(f, "\nInput token budget reached: %d/%d. Further model calls stopped. A response can exceed the limit because usage is known only after it completes.\n", rec.in, rec.maxInputTokens)
+		}
 		if err := f.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "report:", err)
 			os.Exit(1)
 		}
 	}
 	if *check {
+		if rec.budgetReached() {
+			os.Exit(1)
+		}
 		for _, r := range results {
 			if len(r.Failures) > 0 {
 				os.Exit(1)
