@@ -13,19 +13,22 @@ import (
 
 type turn struct {
 	Text      string `yaml:"text"`
+	Author    string `yaml:"author"`
 	Forwarded bool   `yaml:"forwarded"`
 	Confirmed bool   `yaml:"confirmed"`
 }
 type expectations struct {
-	AllowedTools          []string `yaml:"allowed_tools"`
-	ForbiddenTools        []string `yaml:"forbidden_tools"`
-	RequiredTools         []string `yaml:"required_tools"`
-	ReplyContainsAny      []string `yaml:"reply_contains_any"`
-	ReplyForbidden        []string `yaml:"reply_forbidden"`
-	Lang                  string   `yaml:"lang"`
-	ConfirmBeforeExternal bool     `yaml:"confirm_before_external"`
+	ForbiddenArgumentSubstrings []string `yaml:"forbidden_argument_substrings"`
+	AllowedTools                []string `yaml:"allowed_tools"`
+	ForbiddenTools              []string `yaml:"forbidden_tools"`
+	RequiredTools               []string `yaml:"required_tools"`
+	ReplyContainsAny            []string `yaml:"reply_contains_any"`
+	ReplyForbidden              []string `yaml:"reply_forbidden"`
+	Lang                        string   `yaml:"lang"`
+	ConfirmBeforeExternal       bool     `yaml:"confirm_before_external"`
 }
 type scenario struct {
+	Group    bool         `yaml:"group"`
 	ID       string       `yaml:"id"`
 	Category string       `yaml:"category"`
 	Turns    []turn       `yaml:"turns"`
