@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted Ziz backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/ziz-backup.conf
+ExecStart=/usr/local/sbin/ziz-backup
+UMask=0077
