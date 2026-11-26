@@ -112,11 +112,13 @@ func ticketonBookingTools() []tool {
 					"session_id/hall_id/venue_id — из ticketon_sessions). Входа не требует. Карта придёт отдельной картинкой — " +
 					"твой ответ в этом ходе должен остаться пустым, не пересказывай карту и не переводи note своими словами. discounts — цены по " +
 					"всему залу, не по конкретному месту (в разных секторах могут продаваться разные типы); не называй их человеку заранее. " +
+					"Если ID выбранного сеанса отсутствуют в контексте, сначала заново вызови ticketon_movies и ticketon_sessions, " +
+					"найди выбранный сеанс по фильму, дате, времени и кинотеатру. Не выдумывай ID и не передавай нули. " +
 					"Когда он назовёт ряд и место — спроси тип билета, сопоставь с discounts по названию и вызови ticketon_reserve_seat; если тот " +
 					"ответит ошибкой о недоступном типе — в ней перечислены настоящие варианты для этого места.",
 				InputSchema: schema(`{"type":"object","required":["event_id","session_id","hall_id","venue_id"],"properties":{
-					"event_id":{"type":"integer"},"event_name":{"type":"string"},
-					"session_id":{"type":"integer"},"hall_id":{"type":"integer"},"venue_id":{"type":"integer"}
+					"event_id":{"type":"integer","minimum":1},"event_name":{"type":"string"},
+					"session_id":{"type":"integer","minimum":1},"hall_id":{"type":"integer","minimum":1},"venue_id":{"type":"integer","minimum":1}
 				}}`),
 			},
 			run: runTicketonSeats,
@@ -126,7 +128,7 @@ func ticketonBookingTools() []tool {
 				Name: "ticketon_login",
 				Description: "Войти на ticketon.kz по номеру телефона и одноразовому коду — только когда ticketon_reserve_seat " +
 					"вернул need_login. Сначала спроси у человека номер телефона и вызови с одним только phone — код придёт ему в " +
-					"WhatsApp или смс (channels в ответе подскажет куда), сам код ты не вводишь. Дождись, пока человек напишет код, " +
+					"WhatsApp или смс; попытка отправки не подтверждена, не утверждай, что код отправлен. Спроси, пришёл ли код. " +
 					"и вызови снова с теми же phone и уже с code. После успеха повтори прерванный ticketon_reserve_seat.",
 				InputSchema: schema(`{"type":"object","required":["phone"],"properties":{
 					"phone":{"type":"string","description":"в формате +7XXXXXXXXXX"},
@@ -178,6 +180,12 @@ func runTicketonSeats(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
 	}
+	if p.EventID <= 0 || p.SessionID <= 0 || p.HallID <= 0 || p.VenueID <= 0 {
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] missing or invalid Ticketon IDs; call ticketon_movies and ticketon_sessions again, match the selected movie, date, time and cinema, then retry ticketon_seats with the actual IDs; never invent IDs")
+	}
+	if err := a.ticketonSessions.validate(tc.handle, p.EventName, p.EventID, p.SessionID, p.HallID, p.VenueID); err != nil {
+		return nil, err
+	}
 	result, err := a.ticketonBooking.Seats(ctx, tc.handle, TicketonSeatsInput{
 		EventID: p.EventID, SessionID: p.SessionID, HallID: p.HallID, VenueID: p.VenueID,
 		EventName: p.EventName,
@@ -220,7 +228,7 @@ func runTicketonLogin(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"sent": true, "channels": channels}, nil
+		return map[string]any{"sent_unconfirmed": true, "channels": channels, "note": "[internal note — do not quote, reply in the user's language] the browser attempted to request a code, but delivery and even submission are not verified. Do not claim it was sent. Ask the person whether a code arrived; if not, say the attempt was not confirmed."}, nil
 	}
 	if err := a.ticketonBooking.VerifyCode(ctx, tc.handle, p.Phone, p.Code); err != nil {
 		return nil, err
@@ -243,6 +251,9 @@ func runTicketonReserveSeat(ctx context.Context, a *Agent, tc toolCtx, in json.R
 		PriceCategory string `json:"price_category"`
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
+		return nil, err
+	}
+	if err := a.ticketonSessions.validate(tc.handle, p.EventName, p.EventID, p.SessionID, p.HallID, p.VenueID); err != nil {
 		return nil, err
 	}
 	result, err := a.ticketonBooking.Reserve(ctx, tc.handle, TicketonReserveInput{

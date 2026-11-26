@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/ticketon"
 )
 
 type fakeTicketonBooking struct {
@@ -54,6 +55,7 @@ func TestTicketonSeatsShownIncludesDiscountsAndLink(t *testing.T) {
 		Discounts: []TicketonDiscount{{Category: "student", Name: "Студенческий", Price: 1100}},
 	}}
 	a.SetTicketonBooking(fake)
+	a.ticketonSessions.update("tg:1", nil, 1, []ticketon.Session{{ID: 2, HallID: 3, VenueID: 4}})
 
 	result := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "x", Name: "ticketon_seats",
 		Input: json.RawMessage(`{"event_id":1,"session_id":2,"hall_id":3,"venue_id":4}`)})
@@ -77,6 +79,9 @@ func TestTicketonLoginSendsCodeThenVerifies(t *testing.T) {
 		Input: json.RawMessage(`{"phone":"+77011234567"}`)})
 	if sent.IsError || fake.sendCodeCalls != 1 || fake.verifyCodeCalls != 0 {
 		t.Fatalf("expected one SendCode call, got sent=%+v fake=%+v", sent, fake)
+	}
+	if strings.Contains(sent.Content, `"sent":true`) || !strings.Contains(sent.Content, `"sent_unconfirmed":true`) {
+		t.Fatalf("code delivery must not be claimed as confirmed: %s", sent.Content)
 	}
 	if !strings.Contains(sent.Content, "whatsapp") {
 		t.Fatalf("expected channels in response, got %s", sent.Content)
@@ -111,6 +116,8 @@ func TestTicketonReserveSeatDelegatesInput(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	fake := &fakeTicketonBooking{reservation: TicketonReservation{PayLink: "https://customer.freedompay.kz/x", OrderID: "123"}}
 	a.SetTicketonBooking(fake)
+	a.ticketonSessions.update("tg:1", []ticketon.Movie{{EventID: 13156, Name: "Соңыра"}, {EventID: 1, Name: "x"}}, 13156, []ticketon.Session{{ID: 3186306, HallID: 847, VenueID: 587}})
+	a.ticketonSessions.update("tg:1", nil, 1, []ticketon.Session{{ID: 2, HallID: 3, VenueID: 4}})
 
 	result := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "x", Name: "ticketon_reserve_seat", Input: json.RawMessage(`{
 		"event_id":13156,"event_name":"Соңыра","session_id":3186306,"hall_id":847,"venue_id":587,
@@ -131,6 +138,8 @@ func TestTicketonReserveSeatReturnsNeedLogin(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	fake := &fakeTicketonBooking{reservation: TicketonReservation{NeedLogin: true}}
 	a.SetTicketonBooking(fake)
+	a.ticketonSessions.update("tg:1", []ticketon.Movie{{EventID: 13156, Name: "Соңыра"}, {EventID: 1, Name: "x"}}, 13156, []ticketon.Session{{ID: 3186306, HallID: 847, VenueID: 587}})
+	a.ticketonSessions.update("tg:1", nil, 1, []ticketon.Session{{ID: 2, HallID: 3, VenueID: 4}})
 
 	result := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "x", Name: "ticketon_reserve_seat", Input: json.RawMessage(`{
 		"event_id":1,"event_name":"x","session_id":2,"hall_id":3,"venue_id":4,"row":"1","place":"1","price_category":"standard"
@@ -157,5 +166,40 @@ func TestTicketonToolsErrorWithoutSetTicketonBooking(t *testing.T) {
 		Input: json.RawMessage(`{"event_id":1,"session_id":2,"hall_id":3,"venue_id":4}`)})
 	if !result.IsError {
 		t.Fatal("ticketon_seats must error when ticketon booking was never configured")
+	}
+}
+
+func TestTicketonSeatsRejectsMissingIDs(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.SetTicketonBooking(&fakeTicketonBooking{})
+	result := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "x", Name: "ticketon_seats", Input: json.RawMessage(`{"event_id":0,"session_id":0,"hall_id":0,"venue_id":0}`)})
+	if !result.IsError || !strings.Contains(result.Content, "ticketon_sessions") {
+		t.Fatalf("expected recovery instructions for missing IDs, got %+v", result)
+	}
+}
+
+func TestTicketonSessionsRejectsInventedIDsAndReturnsActualOptions(t *testing.T) {
+	var cache ticketonCachedSessions
+	cache.update("tg:1", []ticketon.Movie{{EventID: 13148, Name: "Скрудж"}}, 13148, []ticketon.Session{{ID: 12, HallID: 34, VenueID: 56}})
+	err := cache.validate("tg:1", "Скрудж", 248014, 768920, 1471, 905)
+	if err == nil || !strings.Contains(err.Error(), `"event_id":13148`) || !strings.Contains(err.Error(), `"id":12`) {
+		t.Fatalf("expected real session in error, got %v", err)
+	}
+	if err := cache.validate("tg:1", "Скрудж", 13148, 12, 34, 56); err != nil {
+		t.Fatalf("valid session: %v", err)
+	}
+	if err := cache.validate("tg:2", "Скрудж", 13148, 12, 34, 56); err == nil {
+		t.Fatal("session data leaked across owners")
+	}
+}
+
+func TestTicketonReserveRejectsInventedIDs(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	fake := &fakeTicketonBooking{}
+	a.SetTicketonBooking(fake)
+	a.ticketonSessions.update("tg:1", []ticketon.Movie{{EventID: 13156, Name: "Фильм"}}, 13156, []ticketon.Session{{ID: 12, HallID: 34, VenueID: 56}})
+	result := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "x", Name: "ticketon_reserve_seat", Input: json.RawMessage(`{"event_id":938214,"event_name":"Фильм","session_id":721004,"hall_id":3102,"venue_id":1903,"row":"1","place":"1","price_category":"adult"}`)})
+	if !result.IsError || fake.reserveCalls != 0 || !strings.Contains(result.Content, `13156`) {
+		t.Fatalf("expected rejection with verified IDs, got %+v calls=%d", result, fake.reserveCalls)
 	}
 }

@@ -104,3 +104,29 @@ func TestDetectHumanInput(t *testing.T) {
 		t.Fatalf("captcha script without a widget flagged: %q", got)
 	}
 }
+
+func TestTicketonLoginCheckoutKeepsPaymentProtection(t *testing.T) {
+	page := "https://ticketon.kz/checkout/new?session=123"
+	if !DetectPaymentPage(page, nil, "", "").Blocked {
+		t.Fatal("general browser must still block checkout")
+	}
+	if got := detectPaymentPage(page, nil, "", "", true); got.Blocked {
+		t.Fatalf("ticketon login checkout blocked: %+v", got)
+	}
+	for _, tc := range []struct {
+		url, text, html string
+		frames          []string
+	}{
+		{url: page, html: `<input autocomplete="cc-number">`},
+		{url: page, text: "Введите номер карты"},
+		{url: page, frames: []string{"https://freedompay.kz/payment"}},
+		{url: "https://freedompay.kz/payment"},
+		{url: "https://ticketon.kz/checkout/payment"},
+		{url: "https://ticketon.kz.evil.example/checkout/new"},
+		{url: "http://ticketon.kz/checkout/new"},
+	} {
+		if got := detectPaymentPage(tc.url, tc.frames, tc.text, tc.html, true); !got.Blocked {
+			t.Fatalf("payment not blocked: %+v", tc)
+		}
+	}
+}

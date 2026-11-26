@@ -217,6 +217,14 @@ func (s *Session) readLoop() {
 			continue
 		}
 		if m.ID == 0 {
+			if m.Method == "Network.responseReceived" {
+				var event struct {
+					Params json.RawMessage `json:"params"`
+				}
+				if json.Unmarshal(b, &event) == nil {
+					s.noteTicketonOTPResponse(event.Params)
+				}
+			}
 			s.noteCDPEvent(m.Method, m.Params.RequestID, m.Params.Request.URL, m.Params.Request.Headers)
 			continue
 		}

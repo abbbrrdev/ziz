@@ -23,12 +23,21 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 	if j.Kind == "screenshot" || j.Kind == "step" {
 		for _, a := range j.Actions {
 			if a.Type != "screenshot" && a.Type != "wait" {
-				risk, err := s.PaymentRisk(ctx)
+				risk, err := s.paymentRisk(ctx, j.AllowTicketonLoginCheckout)
 				if err != nil {
 					return desktop.Result{}, fmt.Errorf("browser: payment preflight failed: %w", err)
 				}
 				if risk.Blocked {
 					return desktop.Result{}, &PaymentBlockedError{Risk: risk}
+				}
+			}
+			if j.AllowTicketonLoginCheckout {
+				label, _, checkErr := s.irreversibleTarget(ctx, a)
+				if checkErr != nil {
+					return desktop.Result{}, fmt.Errorf("browser: payment button preflight failed: %w", checkErr)
+				}
+				if ticketonPayLabel.MatchString(label) {
+					return desktop.Result{}, &PaymentBlockedError{Risk: PaymentRisk{Blocked: true, Reason: ReasonPayButton}}
 				}
 			}
 			if !j.AllowIrreversible {
@@ -46,7 +55,7 @@ func (s *Session) Do(ctx context.Context, j desktop.Job) (desktop.Result, error)
 				if err := s.waitForPageIdle(ctx, marker); err != nil {
 					return desktop.Result{}, err
 				}
-				if err := s.afterNavigation(ctx); err != nil {
+				if err := s.afterNavigationWithPolicy(ctx, j.AllowTicketonLoginCheckout); err != nil {
 					return desktop.Result{}, err
 				}
 			}

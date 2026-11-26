@@ -22,6 +22,7 @@ const (
 	ReasonPaymentIframe RiskReason = "payment_iframe"
 	ReasonCardField     RiskReason = "card_field"
 	ReasonCardText      RiskReason = "card_text"
+	ReasonPayButton     RiskReason = "pay_button"
 )
 
 type PaymentRisk struct {
@@ -39,6 +40,7 @@ var (
 	gateway           = regexp.MustCompile(`(?i)(cloudpayments|cloud\.kz|kaspi|halyk.?epay|epay\.halyk|epay\.homebank\.kz|homebank|jusan|tiptoppay|wooppay|forte|bcc|kassa24|onevision|stripe|checkout\.com|adyen|paypal|liqpay|freedom.?pay|robokassa|paybox|yookassa)`)
 	paymentPath       = regexp.MustCompile(`(?i)(^|[/_-])(payment|checkout|pay)([/_-]|$)`)
 	irreversibleLabel = regexp.MustCompile(`(?i)(купить|оплатить|к оплате|подтвердить брон|подтвердить заказ|забронировать|записаться|оформить заказ|confirm booking|place order|book now|reserve now|submit order)`)
+	ticketonPayLabel  = regexp.MustCompile(`(?i)(оплатить|подтвердить плат[её]ж|pay now|confirm payment|complete payment)`)
 	passwordField     = regexp.MustCompile(`(?i)type\s*=\s*["']?password|current-password`)
 	codeField         = regexp.MustCompile(`(?i)(one-time-code|verification.?code|\b(?:otp|sms)[_-]?(?:code|token)?\b|(?:код|code)[_-]?(?:подтверждения|verification))`)
 	captchaField      = regexp.MustCompile(`(?i)(captcha|recaptcha|hcaptcha|cf-challenge)`)
@@ -52,7 +54,13 @@ func DetectPayment(rawURL, html string) PaymentRisk {
 }
 
 func DetectPaymentPage(mainURL string, frameURLs []string, visibleText, html string) PaymentRisk {
-	if risk := paymentURLRisk(mainURL, ReasonPaymentURL); risk.Blocked {
+	return detectPaymentPage(mainURL, frameURLs, visibleText, html, false)
+}
+
+func detectPaymentPage(mainURL string, frameURLs []string, visibleText, html string, ticketonLogin bool) PaymentRisk {
+	u, _ := url.Parse(mainURL)
+	allowURL := ticketonLogin && u != nil && u.Scheme == "https" && u.Host == "ticketon.kz" && u.Path == "/checkout/new" && u.User == nil
+	if risk := paymentURLRisk(mainURL, ReasonPaymentURL); risk.Blocked && !allowURL {
 		return risk
 	}
 	for _, frameURL := range frameURLs {
@@ -121,6 +129,10 @@ func CanOpenPaymentURL(raw string) bool {
 // from document.body.innerText so visual payment prompts cannot be hidden in
 // attributes alone.
 func (s *Session) PaymentRisk(ctx context.Context) (PaymentRisk, error) {
+	return s.paymentRisk(ctx, false)
+}
+
+func (s *Session) paymentRisk(ctx context.Context, ticketonLogin bool) (PaymentRisk, error) {
 	var out struct {
 		FrameTree frameTree `json:"frameTree"`
 	}
@@ -148,7 +160,7 @@ func (s *Session) PaymentRisk(ctx context.Context) (PaymentRisk, error) {
 	if err != nil {
 		return PaymentRisk{}, err
 	}
-	return DetectPaymentPage(mainURL, urls, text, html), nil
+	return detectPaymentPage(mainURL, urls, text, html, ticketonLogin), nil
 }
 
 type frameTree struct {
