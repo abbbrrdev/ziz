@@ -16,6 +16,7 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/boardgames"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/classroom"
@@ -32,7 +33,6 @@ import (
 	"github.com/rauan/ziz/internal/gtasks"
 	"github.com/rauan/ziz/internal/helpers"
 	"github.com/rauan/ziz/internal/kino"
-	"github.com/rauan/ziz/internal/local"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/memory"
@@ -186,6 +186,7 @@ type app struct {
 	helperMeal         *helpers.MealClassifier
 	sites              *sites.Service    // nil unless ZIZ_SITES=on
 	sitesRecovered     bool              // corrupt sites.json was isolated at startup
+	boardgamesStore    *boardgames.Store // nil unless ZIZ_BOARDGAMES=on (задача 50)
 	photos             photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
 	photoShop          photoShopper      // nil unless the configured search MCP exposes web_search
 	photoPairs         *photoPairer      // joins a bare photo with its adjacent reference text
@@ -393,23 +394,15 @@ func setup() (*app, error) {
 		}
 		a.statements = newStatementManager(statementStore, cfg.Location)
 	}
-	if cfg.Sites {
-		siteStore, err := sites.Open(cfg.DataDir)
+	if err := setupSites(a, ag, cfg, usageStore); err != nil {
+		return nil, err
+	}
+	if cfg.Boardgames {
+		bgStore, err := boardgames.Open(cfg.DataDir)
 		if err != nil {
-			return nil, fmt.Errorf("sites: %w", err)
+			return nil, fmt.Errorf("boardgames: %w", err)
 		}
-		var localModel agent.LLM
-		if cfg.LocalURL != "" && cfg.LocalModel != "" {
-			lc := local.New(cfg.LocalURL, cfg.LocalModel)
-			lc.APIKey, lc.NoThink = cfg.LocalKey, cfg.LocalNoThink
-			localModel = usage.WrapModel(lc, usageStore, "local", cfg.LocalModel)
-		}
-		siteService := sites.NewService(siteStore, sites.NewFiller(cloudLLM(cfg, usageStore), localModel), cfg.PublicURL)
-		siteService.SetPerUserLimit(cfg.SitesPerUser)
-		siteService.SetUnlimitedOwners(cfg.SitesUnlimitedHandles)
-		a.sites = siteService
-		a.sitesRecovered = siteStore.RecoveredCorrupt()
-		ag.SetSitesActions(siteService)
+		a.boardgamesStore = bgStore
 	}
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
 		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)

@@ -47,6 +47,7 @@ var entryTemplate = map[Kind]string{
 	Event:        "page-event",
 	BusinessCard: "page-business-card",
 	Menu:         "page-menu",
+	Meetup:       "page-meetup",
 }
 
 // fontFace describes one embedded family: CSS family name, file, weight range, style.
@@ -97,6 +98,7 @@ var fontsByKind = map[Kind][]fontFace{
 	Event:        {fOswald, fGolos},
 	BusinessCard: {fOnest},
 	Menu:         {fForum, fGolos},
+	Meetup:       {fOnest},
 }
 
 var cssFiles = map[Kind]string{
@@ -107,6 +109,7 @@ var cssFiles = map[Kind]string{
 	Event:        "event.css",
 	BusinessCard: "businesscard.css",
 	Menu:         "menu.css",
+	Meetup:       "meetup.css",
 }
 
 // cssByKey is @font-face rules + base.css + the design's stylesheet, keyed "kind/style",

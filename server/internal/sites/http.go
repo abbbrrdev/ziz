@@ -142,9 +142,13 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		thankYou(w)
 		return
 	}
-	if !h.allow(site.Slug) {
+	if !h.allow(site.Slug, 30) {
 		w.Header().Set("Retry-After", "120")
 		h.statusPage(w, http.StatusTooManyRequests, "Попробуйте позже", "Слишком много ответов за этот час. Попробуйте чуть позже.")
+		return
+	}
+	if site.Content.Kind == templates.Meetup {
+		h.submitMeetup(w, r, site)
 		return
 	}
 	name, answer, wish := strings.TrimSpace(r.PostForm.Get("name")), r.PostForm.Get("answer"), r.PostForm.Get("wish")
@@ -173,30 +177,33 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 	thankYou(w)
 }
 
-// allow is per opaque slug, not per IP: Funnel presents every request as a
-// shared loopback address and forwarding headers are untrusted.
-func (h *Handler) allow(slug string) bool {
+// allow is per opaque key, not per IP: Funnel presents every request as a
+// shared loopback address and forwarding headers are untrusted. limit is
+// both the bucket's capacity and its refill rate per hour; submit() passes
+// 30 for the shared per-slug key it has always used, and meetup_http.go's
+// device key (задача 50) passes a smaller limit on top of it.
+func (h *Handler) allow(key string, limit float64) bool {
 	now := h.now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for key, bucket := range h.hits {
+	for k, bucket := range h.hits {
 		if now.Sub(bucket.last) >= 2*time.Hour {
-			delete(h.hits, key)
+			delete(h.hits, k)
 		}
 	}
-	bucket := h.hits[slug]
+	bucket := h.hits[key]
 	if bucket.last.IsZero() {
-		h.hits[slug] = rateBucket{tokens: 29, last: now}
+		h.hits[key] = rateBucket{tokens: limit - 1, last: now}
 		return true
 	}
-	bucket.tokens = min(30, bucket.tokens+now.Sub(bucket.last).Hours()*30)
+	bucket.tokens = min(limit, bucket.tokens+now.Sub(bucket.last).Hours()*limit)
 	bucket.last = now
 	if bucket.tokens < 1 {
-		h.hits[slug] = bucket
+		h.hits[key] = bucket
 		return false
 	}
 	bucket.tokens--
-	h.hits[slug] = bucket
+	h.hits[key] = bucket
 	return true
 }
 

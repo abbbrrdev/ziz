@@ -1,0 +1,34 @@
+{{define "page-meetup"}}{{template "head" .}}
+<body>
+<main class="meetup">
+<header class="hero">
+<h1>{{.C.Title}}</h1>
+{{if .C.Occasion}}<p class="occasion">{{.C.Occasion}}</p>{{end}}
+</header>
+{{template "notes" .}}
+{{template "rsvp-meetup" .}}
+{{template "footer" .}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "rsvp-meetup"}}{{if .C.RSVP}}<section class="rsvp" id="rsvp">
+<h2>{{.UI.RSVPHeader}}</h2>
+<p class="rsvp-note">{{.UI.RSVPNote}}</p>
+<form class="rsvp-form" method="post">
+<label class="field"><span>{{.UI.RSVPName}}</span><input type="text" name="name" autocomplete="name" required maxlength="80"></label>
+<fieldset class="choice">
+<legend>{{.UI.MeetupOptionsLabel}}</legend>
+{{range .C.Program}}<label><input type="checkbox" name="options" value="{{.ID}}"><span>{{.Time}} {{.Title}}</span></label>
+{{end}}
+</fieldset>
+<label class="field check"><input type="checkbox" name="can_host" value="yes" id="meetup-can-host"><span>{{.UI.MeetupHostLabel}}</span></label>
+<label class="field"><span>{{.UI.MeetupHostNoteLabel}}</span><textarea name="host_note" rows="2" maxlength="300"></textarea></label>
+<label class="field"><span>{{.UI.RSVPWish}}</span><textarea name="wish" rows="3" maxlength="600"></textarea></label>
+<input type="hidden" name="token" id="meetup-token" value="">
+<input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button type="submit">{{.UI.RSVPSubmit}}</button>
+</form>
+<script>(function(){var k="ziz_rsvp_token",t="";try{t=localStorage.getItem(k)}catch(e){}if(!t){t=Date.now().toString(36)+Math.random().toString(36).slice(2,10);try{localStorage.setItem(k,t)}catch(e){}}var el=document.getElementById("meetup-token");if(el)el.value=t})();</script>
+</section>{{end}}{{end}}

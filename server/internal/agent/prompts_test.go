@@ -135,6 +135,7 @@ func fullyEnabledAgent(t *testing.T) *Agent {
 	a.recipes = &recipe.Store{}
 	a.browser = &fakeBrowser{}
 	a.ticketonBooking = &fakeTicketonBooking{}
+	a.boardgames = &fakeBoardgameActions{}
 	return a
 }
 

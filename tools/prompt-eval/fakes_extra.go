@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/boardgames"
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/docstore"
 	"github.com/rauan/ziz/internal/group"
@@ -169,6 +170,18 @@ func (evalGroups) ClosePoll(context.Context, group.Message, string) (group.Resul
 func (evalGroups) LinkBrowser(group.Message, string) {}
 func (evalGroups) DirectMessage(context.Context, group.Message, group.Author, string) error {
 	return nil
+}
+
+type evalBoardgames struct{}
+
+func (evalBoardgames) Create(context.Context, string, *group.Message, string, []boardgames.Option, bool) (agent.BoardgameCreated, error) {
+	return agent.BoardgameCreated{}, nil
+}
+func (evalBoardgames) Summary(context.Context, string, string) (boardgames.Summary, error) {
+	return boardgames.Summary{}, nil
+}
+func (evalBoardgames) Choose(context.Context, string, *group.Message, string, string) (boardgames.Meetup, error) {
+	return boardgames.Meetup{}, nil
 }
 
 type evalMyData struct{}

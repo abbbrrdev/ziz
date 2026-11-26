@@ -38,6 +38,11 @@ type UI struct {
 	Waiting    string
 	DearGuests string
 	WithLove   string
+
+	// Meetup only (задача 50).
+	MeetupOptionsLabel  string
+	MeetupHostLabel     string
+	MeetupHostNoteLabel string
 }
 
 // pick resolves one label for lang from internal/i18n's shared catalog (key
@@ -90,5 +95,9 @@ func newUI(lang Lang) UI {
 		DearGuests: pick("sites.ui.dear_guests", lang),
 		WithLove:   pick("sites.ui.with_love", lang),
 		RSVPNote:   pick("sites.ui.rsvp_note", lang),
+
+		MeetupOptionsLabel:  pick("sites.ui.meetup_options", lang),
+		MeetupHostLabel:     pick("sites.ui.meetup_host", lang),
+		MeetupHostNoteLabel: pick("sites.ui.meetup_host_note", lang),
 	}
 }

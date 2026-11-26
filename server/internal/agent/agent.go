@@ -117,6 +117,7 @@ type Agent struct {
 	gov                   *gov.Store
 	govToolsRegistered    bool
 	sites                 SitesActions
+	boardgames            BoardgameActions
 	watches               WatchActions
 	watchToolsRegistered  bool
 	flights               FlightActions
