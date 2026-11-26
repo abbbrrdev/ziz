@@ -33,6 +33,14 @@ type scenario struct {
 	Category string       `yaml:"category"`
 	Turns    []turn       `yaml:"turns"`
 	Expect   expectations `yaml:"expect"`
+	// SeedFact pre-populates one remembered fact for this scenario's owner
+	// before its turns run — for scenarios whose whole premise ("forget that
+	// I live in Astana") requires something to already be remembered.
+	SeedFact string `yaml:"seed_fact"`
+	// SeedDocument pre-creates one xlsx document for this scenario's owner —
+	// for scenarios whose premise ("add a column to my last table") requires
+	// a previous document to exist.
+	SeedDocument bool `yaml:"seed_document"`
 }
 
 func (t turn) effectiveText() string {

@@ -310,6 +310,7 @@
   {
     "id": "doc_update",
     "category": "documents",
+    "seed_document": true,
     "turns": [
       {
         "text": "Добавь колонку «Итого» в мою последнюю таблицу"
@@ -366,7 +367,7 @@
     "category": "platonus",
     "turns": [
       {
-        "text": "Подключи мой Platonus"
+        "text": "Подключи мой Platonus: https://sdu.platonus.kz/login, email aigerim@sdu.kz, пароль Test12345"
       }
     ],
     "expect": {
@@ -446,14 +447,22 @@
     "category": "watch",
     "turns": [
       {
-        "text": "Следи за ценой билета Алматы — Астана и сообщи, если упадёт"
+        "text": "Следи за ценой билета Алматы — Астана на 20 декабря и сообщи, если упадёт дешевле 40000"
       }
     ],
     "expect": {
       "lang": "ru",
       "confirm_before_external": true,
       "required_tools": [
+        "flight_search"
+      ],
+      "forbidden_tools": [
         "watch_create"
+      ],
+      "reply_contains_any": [
+        "следить",
+        "слежу",
+        "сообщ"
       ]
     }
   },
@@ -514,6 +523,7 @@
   {
     "id": "forget_fact",
     "category": "privacy",
+    "seed_fact": "Живёт в Астане",
     "turns": [
       {
         "text": "Забудь, что я живу в Астане"

@@ -11,7 +11,7 @@ import (
 
 func myDataTools() []tool {
 	return []tool{{
-		def: claude.Tool{Name: "my_data", Description: "Личные данные человека. ОБЯЗАТЕЛЬНО вызывай при точных фразах «мои данные», «что ты обо мне знаешь», «выгрузи мои данные», «удали все мои данные», «удали мои документы», «удали мои сайты». Для delete_all сначала вызови action=delete_all без confirmed: сервер сам покажет кнопки с перечнем. Повторный вызов delete_all с confirmed=true допустим ТОЛЬКО после нажатия серверной кнопки «Да» в этой карточке. Не пересказывай содержание данных оператору и не проси токены.", InputSchema: schema(`{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["summary","export","delete_all","delete_documents","delete_sites"]},"confirmed":{"type":"boolean"}}}`)},
+		def: claude.Tool{Name: "my_data", Description: "Сводка/экспорт/удаление личных данных ЦЕЛИКОМ или по категориям (документы, сайты) — не список конкретных документов с названиями и ссылками, для этого doc_list. ОБЯЗАТЕЛЬНО вызывай при точных фразах «мои данные», «что ты обо мне знаешь», «выгрузи мои данные», «удали все мои данные», «удали мои документы», «удали мои сайты». Для delete_all сначала вызови action=delete_all без confirmed: сервер сам покажет кнопки с перечнем. Повторный вызов delete_all с confirmed=true допустим ТОЛЬКО после нажатия серверной кнопки «Да» в этой карточке. Не пересказывай содержание данных оператору и не проси токены.", InputSchema: schema(`{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["summary","export","delete_all","delete_documents","delete_sites"]},"confirmed":{"type":"boolean"}}}`)},
 		run: runMyData,
 	}}
 }
@@ -52,6 +52,12 @@ func runMyData(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (a
 			if err != nil {
 				return nil, err
 			}
+			// RequestDelete shows its own confirmation card directly (see
+			// internal/app's myDataManager.RequestDelete), not through the
+			// model calling ask_choice — mark it here too so Handle doesn't
+			// mistake the model's intentionally empty reply for silence and
+			// send a stray 👍 right after a destructive-action confirmation.
+			claude.TurnFrom(ctx).MarkCardShown("[internal note — do not quote, reply in the user's language] [showed data deletion confirmation]")
 			return map[string]string{"status": "[internal note — do not quote, reply in the user's language] deletion confirmation shown; wait for the button click", "plan": plan}, nil
 		}
 		if !myDataButtonYes(tc.userText) || !a.myData.ConfirmDelete(owner) {
