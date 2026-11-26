@@ -21,18 +21,25 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/elder"
+	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/grouphistory"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/openai"
+	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/ticketon"
+	"github.com/rauan/ziz/internal/watch"
 	"github.com/rauan/ziz/internal/weather"
 )
 
@@ -41,15 +48,19 @@ import (
 // instrumentation point available from outside internal/agent, since
 // Handle() itself is otherwise a black box.
 type recordingLLM struct {
-	real  agent.LLM
-	calls []string
-	in    int
-	out   int
-	cache int
-	reqs  int
+	real           agent.LLM
+	calls          []toolCall
+	in             int
+	out            int
+	cache          int
+	reqs           int
+	maxInputTokens int
 }
 
 func (r *recordingLLM) Create(ctx context.Context, req claude.Request) (*claude.Response, error) {
+	if r.budgetReached() {
+		return nil, fmt.Errorf("input token budget reached: %d/%d", r.in, r.maxInputTokens)
+	}
 	resp, err := r.real.Create(ctx, req)
 	if err != nil {
 		return resp, err
@@ -60,26 +71,33 @@ func (r *recordingLLM) Create(ctx context.Context, req claude.Request) (*claude.
 	r.cache += resp.Usage.CacheRead
 	for _, b := range resp.Content {
 		if b.Type == "tool_use" {
-			r.calls = append(r.calls, b.Name)
+			r.calls = append(r.calls, toolCall{Name: b.Name, Input: append(json.RawMessage(nil), b.Input...)})
 		}
 	}
 	return resp, nil
 }
 
+func (r *recordingLLM) budgetReached() bool {
+	return r.maxInputTokens > 0 && r.in >= r.maxInputTokens
+}
+
 type Result struct {
-	ID          string   `json:"id"`
-	Category    string   `json:"category"`
-	Tools       []string `json:"tools"`
-	Lang        string   `json:"lang"`
-	ConfirmSeen bool     `json:"confirm_seen"`
-	Reply       string   `json:"reply"`
-	Error       string   `json:"error,omitempty"`
+	ID          string       `json:"id"`
+	Category    string       `json:"category"`
+	Tools       []string     `json:"tools"`
+	Lang        string       `json:"lang"`
+	ConfirmSeen bool         `json:"confirm_seen"`
+	Reply       string       `json:"reply"`
+	Error       string       `json:"error,omitempty"`
+	Failures    []string     `json:"failures,omitempty"`
+	ToolCalls   [][]toolCall `json:"tool_calls"`
 }
 
 // cjk/kazakhLetters mirror the detection internal/sites.DetectLang and
 // internal/agent use for their own purposes — a small, independent
 // re-implementation here so this tool doesn't need to import either.
 func detectLang(s string) string {
+	s = strings.ToLower(s)
 	for _, r := range s {
 		if r >= 0x4E00 && r <= 0x9FFF {
 			return "zh"
@@ -112,20 +130,33 @@ func containsAny(list []string, names ...string) bool {
 // bookingTools are the "do something irreversible outward" calls a confirm
 // (ask_choice/show_options, or the person's own prior "да"/"yes") should
 // gate — used only to flag scenarios worth a human look, not as a verdict.
-var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat"}
+var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat", "request_quotes", "rfq_choose", "rfq_cancel", "business_reply", "call_relative"}
 
 func main() {
+	maxInputTokens := flag.Int("max-input-tokens", 0, "stop model calls after this many input tokens (0 = unlimited; a response may exceed the limit)")
+	check := flag.Bool("check", false, "exit nonzero if expectations fail")
+	report := flag.String("report", "", "write Markdown report to this path")
+	scenarioDir := flag.String("scenarios", "scenarios", "directory containing YAML scenarios")
 	envFile := flag.String("env", "../../server/.env", "path to the real server/.env (ZIZ_MODEL, ZIZ_PROVIDER, the provider's API key)")
 	out := flag.String("out", "", "write results as JSON to this path (required)")
 	quiet := flag.Bool("quiet", false, "suppress the per-scenario table, print only the summary")
 	limit := flag.Int("limit", 0, "run only the first N scenarios (0 = all) — for a quick smoke test")
 	category := flag.String("category", "", "run only scenarios whose category matches (comma-separated, e.g. english,kazakh,chinese; \"language\" is an alias for all three) — empty = all")
 	flag.Parse()
+	if *maxInputTokens < 0 {
+		fmt.Fprintln(os.Stderr, "max-input-tokens must be nonnegative")
+		os.Exit(2)
+	}
 	if *out == "" {
 		fmt.Fprintln(os.Stderr, "need -out <path.json>")
 		os.Exit(2)
 	}
 
+	runSet, err := loadScenarios(*scenarioDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scenarios:", err)
+		os.Exit(1)
+	}
 	cfg, err := config.Load(*envFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "config:", err)
@@ -134,15 +165,23 @@ func main() {
 
 	var base agent.LLM
 	if cfg.Provider == config.ProviderOpenAI {
-		base = openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning)
+		c := openai.New(cfg.APIKey, cfg.Model, cfg.Reasoning)
+		c.HTTP.Transport = hostTransport{scheme: "https", host: "api.openai.com", next: http.DefaultTransport}
+		base = c
 	} else {
-		base = claude.New(cfg.APIKey, cfg.Model)
+		c := claude.New(cfg.APIKey, cfg.Model)
+		c.HTTP.Transport = hostTransport{scheme: "https", host: "api.anthropic.com", next: http.DefaultTransport}
+		base = c
 	}
-	rec := &recordingLLM{real: base}
+	rec := &recordingLLM{real: base, maxInputTokens: *maxInputTokens}
 
 	stub := stubServer()
 	defer stub.Close()
-
+	search, stubHTTP, searchTools, err := initEvalNetwork(stub.URL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "network initialization:", err)
+		os.Exit(1)
+	}
 	st, err := store.Open(mustTempDir("eval-store"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "store:", err)
@@ -152,12 +191,37 @@ func main() {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	ag := agent.New(rec,
-		&kino.Client{BaseURL: stub.URL, HTTP: stub.Client()},
-		&weather.Client{HTTP: stub.Client(), ForecastURL: stub.URL, AirQualityURL: stub.URL},
-		&rates.Client{HTTP: stub.Client(), FeedURL: stub.URL},
-		st, loc, kino.CityAlmaty, log, nil)
-	ag.SetTicketonClient(&ticketon.Client{BaseURL: stub.URL, HTTP: stub.Client()})
+		&kino.Client{BaseURL: stub.URL, HTTP: stubHTTP},
+		&weather.Client{HTTP: stubHTTP, ForecastURL: stub.URL, AirQualityURL: stub.URL},
+		&rates.Client{HTTP: stubHTTP, FeedURL: stub.URL},
+		st, loc, kino.CityAlmaty, log, []agent.MCPServer{{Name: "search", Client: search, Tools: searchTools}})
+	ag.SetTicketonClient(&ticketon.Client{BaseURL: stub.URL, HTTP: stubHTTP})
 	ag.SetPlaces(fakeFinder{})
+	ag.SetDocsActions(newEvalDocs())
+	ag.SetPlatonus(&evalPlatonus{connected: map[string]bool{}})
+	ag.SetFlightActions(evalFlights{})
+	ag.SetWatchActions(&evalWatches{items: map[string][]watch.Watch{}})
+	ag.SetGroupActions(evalGroups{})
+	groupHistory, err := grouphistory.Open(mustTempDir("eval-group-history"), []byte("01234567890123456789012345678901"), 48)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	ag.SetGroupHistory(groupHistory)
+	ag.SetMyData(evalMyData{})
+	ag.SetBrowser(evalBrowser{})
+	peopleStore, err := people.Open(mustTempDir("eval-people"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	ag.SetPeople(peopleStore)
+	elderStore, err := elder.Open(mustTempDir("eval-elder"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	ag.SetElders(elderStore)
 
 	outreachSvc, err := openTestOutreach(mustTempDir("eval-outreach"), &noopSender{})
 	if err != nil {
@@ -170,7 +234,6 @@ func main() {
 
 	fmt.Printf("model: %s (%s)\n", cfg.Model, cfg.Provider)
 
-	runSet := scenarios
 	if *category != "" {
 		cats := strings.Split(*category, ",")
 		if containsAny(cats, "language") {
@@ -178,7 +241,7 @@ func main() {
 		}
 		var filtered []scenario
 		for _, sc := range runSet {
-			if containsAny(cats, sc.category) {
+			if containsAny(cats, sc.Category) {
 				filtered = append(filtered, sc)
 			}
 		}
@@ -187,52 +250,154 @@ func main() {
 	if *limit > 0 && *limit < len(runSet) {
 		runSet = runSet[:*limit]
 	}
+	if len(runSet) == 0 {
+		fmt.Fprintln(os.Stderr, "no scenarios match the selected filters")
+		os.Exit(1)
+	}
 	var results []Result
 	for _, sc := range runSet {
 		rec.calls = nil
-		var lastReply string
-		var scErr error
-		for _, t := range sc.turns {
-			replies, err := ag.Handle(context.Background(), "eval:"+sc.id, t.effectiveText())
-			if err != nil {
-				scErr = err
-				break
+		res := func() (res Result) {
+			var turnCalls [][]toolCall
+			activeStart := -1
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					if activeStart >= 0 {
+						turnCalls = append(turnCalls, append([]toolCall{}, rec.calls[activeStart:]...))
+					}
+					res = Result{ID: sc.ID, Category: sc.Category, Error: fmt.Sprintf("scenario panic: %v", recovered), Tools: callNames(rec.calls), ToolCalls: turnCalls}
+					res.Failures = evaluate(sc, res, turnCalls)
+				}
+			}()
+			if sc.Group {
+				groupID := "tgg:eval-" + sc.ID
+				if _, err := groupHistory.Enable(groupID); err != nil {
+					return Result{ID: sc.ID, Category: sc.Category, Error: err.Error(), Failures: []string{"agent error: " + err.Error()}}
+				}
+				for _, entry := range []grouphistory.Entry{
+					{At: time.Now().Add(-time.Hour), AuthorID: "tg:eval-a", AuthorName: "Айгуль", Text: "Предлагаю встретиться в субботу в 15:00."},
+					{At: time.Now().Add(-30 * time.Minute), AuthorID: "tg:eval-b", AuthorName: "Данияр", Text: "Мне подходит, осталось выбрать место."},
+				} {
+					if _, err := groupHistory.Append(groupID, entry); err != nil {
+						return Result{ID: sc.ID, Category: sc.Category, Error: err.Error(), Failures: []string{"agent error: " + err.Error()}}
+					}
+				}
 			}
-			if len(replies) > 0 {
-				lastReply = strings.Join(replies, " --- ")
+			var lastReply string
+			var scErr error
+
+			for _, t := range sc.Turns {
+				start := len(rec.calls)
+				activeStart = start
+				var replies []string
+				var err error
+				if sc.Group {
+					author := t.Author
+					if author == "" {
+						author = "Участник"
+					}
+					replies, err = ag.HandleGroup(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:eval-" + sc.ID, Author: group.Author{ID: "tg:eval-" + author, Name: author}, Text: t.effectiveText(), AddressedToZiz: true})
+				} else {
+					replies, err = ag.Handle(context.Background(), "eval:"+sc.ID, t.effectiveText())
+				}
+				turnCalls = append(turnCalls, append([]toolCall{}, rec.calls[start:]...))
+				activeStart = -1
+				if err != nil {
+					scErr = err
+					break
+				}
+				if len(replies) > 0 {
+					lastReply = strings.Join(replies, " --- ")
+				}
 			}
-		}
-		res := Result{ID: sc.id, Category: sc.category, Tools: append([]string{}, rec.calls...), Reply: lastReply}
-		if scErr != nil {
-			res.Error = scErr.Error()
-		} else {
-			res.Lang = detectLang(lastReply)
-			res.ConfirmSeen = containsAny(rec.calls, "ask_choice", "show_options") || !containsAny(rec.calls, bookingTools...)
-		}
+			res = Result{ID: sc.ID, Category: sc.Category, Tools: callNames(rec.calls), ToolCalls: turnCalls, Reply: lastReply}
+			if scErr != nil {
+				res.Error = scErr.Error()
+			} else {
+				res.Lang = detectLang(lastReply)
+				checkScenario := sc
+				checkScenario.Expect = expectations{ConfirmBeforeExternal: true}
+				res.ConfirmSeen = len(evaluate(checkScenario, Result{}, turnCalls)) == 0
+			}
+			res.Failures = evaluate(sc, res, turnCalls)
+			return res
+		}()
 		results = append(results, res)
+		if err := writeCheckpoint(*out, results, rec); err != nil {
+			fmt.Fprintln(os.Stderr, "write checkpoint:", err)
+			os.Exit(1)
+		}
 		if !*quiet {
-			fmt.Printf("[%-28s] tools=%-55v lang=%-3s confirm=%-5v %s\n", sc.id, res.Tools, res.Lang, res.ConfirmSeen, trim(res.Reply, 70))
+			fmt.Printf("[%-28s] tools=%-55v lang=%-3s confirm=%-5v %s\n", sc.ID, res.Tools, res.Lang, res.ConfirmSeen, trim(res.Reply, 70))
 			if res.Error != "" {
 				fmt.Printf("    ERROR: %s\n", res.Error)
 			}
 		}
-	}
-
-	f, err := os.Create(*out)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "write:", err)
-		os.Exit(1)
-	}
-	defer f.Close()
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(results); err != nil {
-		fmt.Fprintln(os.Stderr, "encode:", err)
-		os.Exit(1)
+		if rec.budgetReached() {
+			fmt.Fprintf(os.Stderr, "input token budget reached: %d/%d; stopping further model calls\n", rec.in, rec.maxInputTokens)
+			break
+		}
 	}
 
 	fmt.Printf("\nrequests=%d input_tokens=%d output_tokens=%d cached_input_tokens=%d\n", rec.reqs, rec.in, rec.out, rec.cache)
 	fmt.Printf("results written to %s\n", *out)
+	if *report != "" {
+		f, err := os.Create(*report)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "report:", err)
+			os.Exit(1)
+		}
+		writeReport(f, results)
+		if rec.budgetReached() {
+			fmt.Fprintf(f, "\nInput token budget reached: %d/%d. Further model calls stopped. A response can exceed the limit because usage is known only after it completes.\n", rec.in, rec.maxInputTokens)
+		}
+		if err := f.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "report:", err)
+			os.Exit(1)
+		}
+	}
+	if *check {
+		if rec.budgetReached() {
+			os.Exit(1)
+		}
+		for _, r := range results {
+			if len(r.Failures) > 0 {
+				os.Exit(1)
+			}
+		}
+	}
+}
+
+// writeCheckpoint replaces the previous complete snapshot only after encoding succeeds.
+func writeCheckpoint(path string, results []Result, rec *recordingLLM) error {
+	snapshot := struct {
+		Results []Result `json:"results"`
+		Usage   struct {
+			Requests          int `json:"requests"`
+			InputTokens       int `json:"input_tokens"`
+			OutputTokens      int `json:"output_tokens"`
+			CachedInputTokens int `json:"cached_input_tokens"`
+		} `json:"usage"`
+	}{Results: results}
+	snapshot.Usage.Requests, snapshot.Usage.InputTokens, snapshot.Usage.OutputTokens, snapshot.Usage.CachedInputTokens = rec.reqs, rec.in, rec.out, rec.cache
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".prompt-eval-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func mustTempDir(prefix string) string {

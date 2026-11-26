@@ -98,6 +98,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `photo-edit.md` — `internal/photoedit`: редактура товарных фото (`ZIZ_PHOTO_EDIT=on`)
 - `flights.md` — `internal/flights`: поиск и слежение за ценой авиабилетов (`ZIZ_FLIGHTS=on`)
 - `mobile-api.md` — `internal/mobileapi`: API мобильного приложения (`ZIZ_MOBILE=on`)
+- `prompt-eval.md` — сценарная проверка промптов и стоимость
 - `code-context.md` — локальный MCP-сервер поиска по коду (`tools/code-context`)
 - `platonus.md` — `internal/platonus`: личный кабинет вуза (`ZIZ_PLATONUS=on`)
 - `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
