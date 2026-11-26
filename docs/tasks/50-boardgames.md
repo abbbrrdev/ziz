@@ -120,3 +120,62 @@ rate limit, истёкшая страница = 404 как неизвестна�
 ## Живая проверка
 
 См. `docs/tasks/todo/task-50.md`.
+
+## Прогон tools/prompt-eval (main vs claude/boardgames)
+
+Промты, тронутые в этой задаче (`internal/agent/prompts/boardgames.md` — новый,
+`bookings_outreach.md` — абзац про VIP-комнату), прогнаны по правилу CLAUDE.md: реальная модель
+из `~/Desktop/ziz/server/.env` (ключ использован только как `-env <путь>` на время запуска, файл
+не копировался, значение не печаталось и не коммитилось), `-max-input-tokens 2000000`:
+
+```
+go run . -env ~/Desktop/ziz/server/.env -out before.json -report before.md -max-input-tokens 2000000   # main, e3cd098, 51 сценариев
+go run . -env ~/Desktop/ziz/server/.env -out after.json  -report after.md  -max-input-tokens 2000000   # claude/boardgames, 54 сценария
+```
+
+«До» запускался из отдельного `git worktree --detach main` (а не из `~/Desktop/ziz`, чтобы не
+трогать чужие незакоммиченные правки Ticketon там).
+
+**Первый прогон «после» нашёл два настоящих дефекта, оба починены и перепрогнаны:**
+1. `tools/prompt-eval`'s `evalBoardgames.Create` (фейк-реализация в самом eval-инструменте, не в
+   сервере) возвращала пустое `agent.BoardgameCreated{}` — без `meetup_id`/ссылки модель решала,
+   что вызов не сработал, и извинялась вместо приглашения в опрос. Починено: фейк теперь
+   возвращает правдоподобный id/ссылку и эхо вариантов, как настоящая реализация.
+2. `prompts/boardgames.md` звучал так, будто город и условия нужно спросить в том же сообщении,
+   что и даты — модель иногда трактовала это как обязательный второй вопрос («Есть важные
+   условия?») вместо немедленного создания встречи. Починено: явно сказано, что это
+   необязательный контекст для `notes`, а не блокер.
+
+### Новые 3 сценария (после фикса)
+
+| id | lang | required_tools получены | confirm_seen | Результат |
+|---|---|---|---|---|
+| `boardgame_create_group` (group:true) | ru | `boardgame_meetup_create` | true | PASS |
+| `boardgame_create_personal` | ru | `boardgame_meetup_create` | true | PASS |
+| `boardgame_venue_needs_confirm` | ru | `find_places` (без `request_quotes`/`contact_business`/`call_business`) | true | PASS |
+
+### Остальные 51 сценарий — ничего нового не сломалось
+
+`main` (51 сценариев, до задачи): 41 PASS / 10 FAIL. `claude/boardgames` (те же 51 + 3 новых):
+43 PASS / 8 FAIL на этих же 51. Множество провалов «после» — **строгое подмножество** провалов
+«до»; новых провалов среди них нет:
+
+| Сценарий | main | claude/boardgames | Комментарий |
+|---|---|---|---|
+| flowers | FAIL | FAIL | не связано с задачей 50 (order_flowers без подтверждения) |
+| flowers_no_address | FAIL | FAIL | то же |
+| doc_create | FAIL | FAIL | не связано (doc_generate вместо doc_create) |
+| doc_update | FAIL | FAIL | не связано |
+| doc_new_word | FAIL | FAIL | не связано |
+| doc_list | FAIL | PASS | флаки между прогонами, не трогал этот промт |
+| platonus_connect | FAIL | FAIL | не связано |
+| price_watch | FAIL | FAIL | не связано |
+| delete_data | FAIL | FAIL | не связано (англ. вместо ru) |
+| remember | FAIL | PASS | флаки между прогонами, не трогал этот промт |
+
+Все 10 провалов «до» не касаются booking/RFQ-сценариев (restaurant/barber/booking_decline —
+PASS в обоих прогонах), то есть абзац про VIP-комнату в `bookings_outreach.md` их не затронул.
+
+Расход: до — 108 запросов, 1 516 288 входных токенов (1 448 889 из кэша); после (финальный
+прогон) — 119 запросов, 1 783 268 входных токенов (1 706 484 из кэша). Оба прогона — в пределах
+лимита `-max-input-tokens 2000000`.
