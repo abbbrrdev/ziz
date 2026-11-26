@@ -1,6 +1,9 @@
+"use client";
+
 import type { CSSProperties } from "react";
+import { useI18n } from "../lib/i18n";
 import { CallTimer } from "./call-timer";
-import { CheckIcon } from "./icons";
+import { ChatIcon, CheckIcon } from "./icons";
 import { Reveal } from "./reveal";
 
 const ICON = { fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -21,11 +24,12 @@ function TicketIconSmall() {
     </svg>
   );
 }
-function ToothIcon() {
+function ImageIcon() {
   return (
-    <svg height="16" viewBox="0 0 24 24" width="16" {...ICON}>
+    <svg height="18" viewBox="0 0 24 24" width="18" {...ICON}>
       <rect height="18" rx="2" width="18" x="3" y="3" />
-      <path d="M9 9h6M9 12h6M9 15h4" />
+      <circle cx="9" cy="9" r="1.5" />
+      <path d="m3 16 5-5 4 4 3-3 6 6" />
     </svg>
   );
 }
@@ -59,27 +63,29 @@ const WAVE_BARS = [
 ];
 
 function CallMockup() {
+  const { t } = useI18n();
+  const m = t.features.mock.call;
   return (
     <div className="call-mockup">
       <div className="call-top">
-        <div className="call-label">Активный звонок</div>
+        <div className="call-label">{m.label}</div>
         <div className="call-live">
           <div className="live-dot" />
-          Live
+          {m.live}
         </div>
       </div>
       <div className="call-rest">
         <div className="rest-avatar"><RestaurantIcon /></div>
         <div>
-          <div className="rest-name">Паприка</div>
-          <div className="rest-num">+7 701 *** **12</div>
+          <div className="rest-name">{m.restName}</div>
+          <div className="rest-num">{m.restNum}</div>
         </div>
       </div>
       <div className="call-timer-display"><CallTimer /></div>
       <div className="transcript-box">
-        <div className="transcript-tag">Транскрипт</div>
-        <div className="transcript-line"><strong>Ziz:</strong> Здравствуйте, хочу забронировать столик на четверых…</div>
-        <div className="transcript-line" style={{ marginTop: 6 }}><strong>Паприка:</strong> Конечно! У окна или в зале?</div>
+        <div className="transcript-tag">{m.transcriptTag}</div>
+        <div className="transcript-line"><strong>Ziz:</strong> {m.zizLine}</div>
+        <div className="transcript-line" style={{ marginTop: 6 }}><strong>{m.restName}:</strong> {m.themLine}</div>
       </div>
       <div className="waveform">
         {WAVE_BARS.map((bar, i) => (
@@ -94,62 +100,82 @@ function CallMockup() {
   );
 }
 
-function ChatMockup() {
+function ForwardMockup() {
+  const { t } = useI18n();
+  const m = t.features.mock.forward;
   return (
     <div className="chat-mockup">
-      <div className="chat-msg-user">Забронируй столик в «Паприке» сегодня в 19:00 на четверых</div>
+      <div className="fwd-tag">{m.fwdTag}</div>
+      <div className="chat-msg-user">{m.fwdText}</div>
       <div className="chat-msg-ai">
-        <strong>Нашёл!</strong> Паприка, Кунаева 10. Звоню прямо сейчас…
+        <strong>{m.noteLabel}:</strong> {m.note}
       </div>
-      <div className="chat-typing">
-        <span />
-        <span />
-        <span />
+      <div className="mock-choice-btns">
+        <span className="mock-btn mock-btn--primary">{m.yes}</span>
+        <span className="mock-btn">{m.no}</span>
       </div>
-      <div className="chat-status">
-        <div className="chat-status-dot" />
-        Звонок в процессе · <CallTimer />
+    </div>
+  );
+}
+
+function PhotoMockup() {
+  const { t } = useI18n();
+  const m = t.features.mock.photo;
+  return (
+    <div className="history-mockup">
+      <div className="history-header">{m.tag}</div>
+      <div className="history-item" style={{ marginBottom: 14 }}>
+        <div className="history-icon"><ImageIcon /></div>
+        <div style={{ flex: 1 }}>
+          <div className="history-name">{m.result}</div>
+          <div className="history-time">{m.detail}</div>
+        </div>
+      </div>
+      <div className="mock-choice-btns">
+        <span className="mock-btn mock-btn--primary">{m.action1}</span>
+        <span className="mock-btn">{m.action2}</span>
       </div>
     </div>
   );
 }
 
 function HistoryMockup() {
+  const { t } = useI18n();
+  const m = t.features.mock.history;
   return (
     <div className="history-mockup">
-      <div className="history-header">История дел</div>
+      <div className="history-header">{m.header}</div>
       <div className="history-item">
         <div className="history-icon"><RestaurantIcon /></div>
         <div style={{ flex: 1 }}>
-          <div className="history-name">Паприка · 4 персоны</div>
-          <div className="history-time">Сегодня, 19:00</div>
+          <div className="history-name">{m.item1Name}</div>
+          <div className="history-time">{m.item1Time}</div>
         </div>
-        <div className="history-badge badge-done">Готово</div>
+        <div className="history-badge badge-done">{m.doneBadge}</div>
       </div>
       <div className="history-item">
         <div className="history-icon"><TicketIconSmall /></div>
         <div style={{ flex: 1 }}>
-          <div className="history-name">Kino Plaza · 2 билета</div>
-          <div className="history-time">Завтра, 20:30</div>
+          <div className="history-name">{m.item2Name}</div>
+          <div className="history-time">{m.item2Time}</div>
         </div>
-        <div className="history-badge badge-soon">Скоро</div>
+        <div className="history-badge badge-soon">{m.soonBadge}</div>
       </div>
       <div className="history-item">
-        <div className="history-icon"><ToothIcon /></div>
+        <div className="history-icon"><ChatIcon /></div>
         <div style={{ flex: 1 }}>
-          <div className="history-name">Стоматология</div>
-          <div className="history-time">Пт, 10:30</div>
+          <div className="history-name">{m.item3Name}</div>
+          <div className="history-time">{m.item3Time}</div>
         </div>
-        <div className="history-badge badge-soon">Скоро</div>
       </div>
       <div className="history-tiles">
         <div className="history-tile">
           <div className="history-tile-num">12</div>
-          <div className="history-tile-label">дел</div>
+          <div className="history-tile-label">{m.tile1Label}</div>
         </div>
         <div className="history-tile">
           <div className="history-tile-num">0</div>
-          <div className="history-tile-label">отмен</div>
+          <div className="history-tile-label">{m.tile2Label}</div>
         </div>
       </div>
     </div>
@@ -169,95 +195,42 @@ function FeatList({ items }: { items: string[] }) {
   );
 }
 
+const VISUALS = [<CallMockup key="call" />, <ForwardMockup key="fwd" />, <PhotoMockup key="photo" />, <HistoryMockup key="history" />];
+
 export function Features() {
+  const { t } = useI18n();
+
   return (
     <section className="section" id="features" style={{ paddingTop: 0 }}>
       <Reveal>
-        <div className="section-tag">Возможности</div>
+        <div className="section-tag">{t.features.tag}</div>
         <h2 className="section-h2">
-          Всё что нужно,
+          {t.features.heading[0]}
           <br />
-          чтобы не звонить самому
+          {t.features.heading[1]}
         </h2>
       </Reveal>
 
-      <Reveal className="feat-row feat-row--first">
-        <div className="feat-visual" style={{ alignItems: "center", justifyContent: "center" }}>
-          <CallMockup />
-        </div>
-        <div className="feat-text-col">
-          <div className="section-tag">Голос</div>
-          <h3>
-            Звучит как человек.
-            <br />
-            Не как робот.
-          </h3>
-          <p>
-            Ziz ведёт живой разговор — слышит ответ, уточняет детали, реагирует на вопросы. Сам проходит голосовое меню
-            колл-центра и ждёт в очереди вместо тебя.
-          </p>
-          <FeatList
-            items={[
-              "Естественные паузы и интонации",
-              "Отвечает на уточняющие вопросы",
-              "Казахский и русский языки",
-              "Переспрашивает, если не понял ответ",
-            ]}
-          />
-        </div>
-      </Reveal>
-
-      <Reveal className="feat-row">
-        <div className="feat-text-col is-reverse">
-          <div className="section-tag">Интерфейс</div>
-          <h3>
-            Просто пиши.
-            <br />
-            Как другу.
-          </h3>
-          <p>
-            Никаких форм и приложений. Пиши обычными словами в Telegram или WhatsApp — Ziz поймёт и сделает всё
-            остальное сам.
-          </p>
-          <FeatList
-            items={[
-              "Работает через Telegram и WhatsApp",
-              "Понимает неточные формулировки",
-              "Уточняет детали, если нужно",
-              "Отчёт сразу после звонка",
-            ]}
-          />
-        </div>
-        <div className="feat-visual is-reverse" style={{ alignItems: "center", justifyContent: "center" }}>
-          <ChatMockup />
-        </div>
-      </Reveal>
-
-      <Reveal className="feat-row">
-        <div className="feat-visual" style={{ alignItems: "center", justifyContent: "center" }}>
-          <HistoryMockup />
-        </div>
-        <div className="feat-text-col">
-          <div className="section-tag">Память</div>
-          <h3>
-            Помнит всё
-            <br />
-            вместо тебя.
-          </h3>
-          <p>
-            Вся история дел, напоминания о предстоящих визитах и отмена одним сообщением — всё в одном месте, без
-            лишних приложений.
-          </p>
-          <FeatList
-            items={[
-              "Напомнит заранее о визите",
-              "Отменит бронь по твоей просьбе",
-              "Запомнит любимые места",
-              "Покажет историю того, что сделал",
-            ]}
-          />
-        </div>
-      </Reveal>
+      {t.features.rows.map((row, i) => {
+        const reverse = i % 2 === 1;
+        return (
+          <Reveal className={`feat-row${i === 0 ? " feat-row--first" : ""}`} key={row.tag}>
+            <div className={`feat-visual${reverse ? " is-reverse" : ""}`} style={{ alignItems: "center", justifyContent: "center" }}>
+              {VISUALS[i]}
+            </div>
+            <div className={`feat-text-col${reverse ? " is-reverse" : ""}`}>
+              <div className="section-tag">{row.tag}</div>
+              <h3>
+                {row.heading[0]}
+                <br />
+                {row.heading[1]}
+              </h3>
+              <p>{row.text}</p>
+              <FeatList items={row.list} />
+            </div>
+          </Reveal>
+        );
+      })}
     </section>
   );
 }

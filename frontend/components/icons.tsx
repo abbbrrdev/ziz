@@ -111,3 +111,85 @@ export function LockIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function BellIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <path d="M6 10a6 6 0 0 1 12 0c0 3 1 5 2 6H4c1-1 2-3 2-6Z" />
+      <path d="M9.5 20a2.5 2.5 0 0 0 5 0" />
+    </svg>
+  );
+}
+
+export function DocumentIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <path d="M6 2h9l4 4v16H6V2Z" />
+      <path d="M15 2v4h4M9 12h7M9 16h7M9 8h3" />
+    </svg>
+  );
+}
+
+export function PlaneIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <path d="M3 13.5 21 5l-8.5 18-2-7-7-2.5Z" />
+    </svg>
+  );
+}
+
+export function DeviceMobileIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <rect height="19" rx="2.5" width="12" x="6" y="2.5" />
+      <path d="M11 19h2" />
+    </svg>
+  );
+}
+
+export function DesktopIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <rect height="13" rx="1.5" width="20" x="2" y="3" />
+      <path d="M8 21h8M12 16v5" />
+    </svg>
+  );
+}
+
+export function WindowGridIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <rect height="8" rx="1.2" width="8" x="3" y="3" />
+      <rect height="8" rx="1.2" width="8" x="13" y="3" />
+      <rect height="8" rx="1.2" width="8" x="3" y="13" />
+      <rect height="8" rx="1.2" width="8" x="13" y="13" />
+    </svg>
+  );
+}
+
+export function BubblesIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <path d="M3 5h12v8H9l-4 3v-3H3V5Z" />
+      <path d="M13 9h8v7h-2v3l-4-3h-2" />
+    </svg>
+  );
+}
+
+export function TicketSmallIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <rect height="16" rx="2" width="20" x="2" y="4" />
+      <path d="M9 8l6 4-6 4V8Z" />
+    </svg>
+  );
+}
+
+export function ForkGlassIcon({ className }: IconProps) {
+  return (
+    <svg aria-hidden="true" className={className} viewBox="0 0 24 24" {...base}>
+      <path d="M3 22V6c0-2.76 1.34-5 3-5M6 1v6M9 1v6M9 7c0 2.76-1.34 5-3 5v9M21 22V8.5C21 5.46 19.2 3 17 3s-4 2.46-4 5.5V22" />
+      <path d="M13 13h8" />
+    </svg>
+  );
+}
