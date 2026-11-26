@@ -4,27 +4,27 @@ import (
 	"fmt"
 
 	"github.com/rauan/ziz/internal/docgen"
+	"github.com/rauan/ziz/internal/i18n"
 )
-
-// sensitiveDisclaimer is задача 34's required closing line for медицинская/
-// юридическая/финансовая topics.
-const sensitiveDisclaimer = "Это не консультация специалиста — для решений используй официальные источники или обратись к специалисту."
 
 // ToDocxSpec turns a Report into задача 30's docgen.DocxSpec — the only
 // place this package touches internal/docgen, and only its types (no
-// rendering/storage: that stays internal/app's job via doc_create).
+// rendering/storage: that stays internal/app's job via doc_create). The
+// model's own text (r.Summary, sr.Answer, …) already follows the person's
+// language on its own; only the fixed headings/fallbacks/disclaimer around
+// it need r.Lang (internal/i18n).
 func (r Report) ToDocxSpec() *docgen.DocxSpec {
 	var blocks []docgen.Block
 	blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 1, Text: r.Title})
 	if r.Partial {
 		blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph,
-			Text: "⚠️ Это частичный отчёт — исследование не успело закончить все подвопросы за отведённое время."})
+			Text: i18n.T(r.Lang, "research.partial_report_notice")})
 	}
-	blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: "Краткий вывод"})
-	blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: nonEmpty(r.Summary, "Вывод не получен.")})
+	blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: i18n.T(r.Lang, "research.heading_summary")})
+	blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: nonEmpty(r.Summary, i18n.T(r.Lang, "research.summary_missing"))})
 
 	if len(r.TableHeaders) > 0 {
-		blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: "Сравнение"})
+		blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: i18n.T(r.Lang, "research.heading_comparison")})
 		blocks = append(blocks, docgen.Block{Type: docgen.BlockTable, Table: &docgen.Table{Header: r.TableHeaders, Rows: r.TableRows}})
 		if r.ComparisonNote != "" {
 			blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: r.ComparisonNote})
@@ -33,14 +33,14 @@ func (r Report) ToDocxSpec() *docgen.DocxSpec {
 
 	for _, sr := range r.Subreports {
 		blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: sr.Question})
-		blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: nonEmpty(sr.Answer, "Ответ не получен.")})
+		blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: nonEmpty(sr.Answer, i18n.T(r.Lang, "research.answer_missing"))})
 		if sr.Contradictions != "" {
-			blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: "⚠️ Противоречие в источниках: " + sr.Contradictions})
+			blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: i18n.T(r.Lang, "research.contradiction_prefix", sr.Contradictions)})
 		}
 	}
 
 	if len(r.Sources) > 0 {
-		blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: "Источники"})
+		blocks = append(blocks, docgen.Block{Type: docgen.BlockHeading, Level: 2, Text: i18n.T(r.Lang, "research.heading_sources")})
 		items := make([]string, len(r.Sources))
 		for i, s := range r.Sources {
 			items[i] = fmt.Sprintf("[%d] %s — %s", s.N, nonEmpty(s.Title, s.URL), s.URL)
@@ -49,7 +49,7 @@ func (r Report) ToDocxSpec() *docgen.DocxSpec {
 	}
 
 	if r.Sensitive {
-		blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: sensitiveDisclaimer})
+		blocks = append(blocks, docgen.Block{Type: docgen.BlockParagraph, Text: i18n.T(r.Lang, "research.sensitive_disclaimer")})
 	}
 	return &docgen.DocxSpec{Blocks: blocks}
 }
@@ -60,7 +60,7 @@ func (r Report) ToDocxSpec() *docgen.DocxSpec {
 func (r Report) ChatSummary() string {
 	s := r.Summary
 	if r.Partial {
-		s += "\n\n⚠️ Не успел закончить все подвопросы за отведённое время — отчёт частичный."
+		s += i18n.T(r.Lang, "research.chat_partial_notice")
 	}
 	return s
 }

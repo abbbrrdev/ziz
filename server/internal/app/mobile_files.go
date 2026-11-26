@@ -1,6 +1,10 @@
 package app
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/rauan/ziz/internal/i18n"
+)
 
 // handleMobileFile serves a photo, sticker or generated document for one
 // hour after it was captured for a mobile reply — see mobileapi.FileStore.
@@ -10,7 +14,7 @@ import "net/http"
 func (a *app) handleMobileFile(w http.ResponseWriter, r *http.Request) {
 	data, mime, filename, ok := a.mobile.files.Get(r.PathValue("token"))
 	if !ok {
-		writeMobileError(w, http.StatusNotFound, "Ссылка устарела")
+		writeMobileError(w, http.StatusNotFound, i18n.T(i18n.FromAcceptLanguage(r.Header.Get("Accept-Language")), "mobile.file_link_expired"))
 		return
 	}
 	w.Header().Set("Content-Type", mime)

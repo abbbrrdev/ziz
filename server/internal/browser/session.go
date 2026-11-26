@@ -73,16 +73,22 @@ type cdpResponse struct {
 	} `json:"error"`
 }
 
+// PaymentBlockedError/IrreversibleBlockedError carry structured data (a
+// stable RiskReason code / the page's own button text) — not prose — so a
+// human-facing caller (internal/app/cloudbrowser.go) can compose a
+// translated sentence via internal/i18n instead of this Error() string,
+// which stays English: it's a Go diagnostic for logs, generic callers, and
+// %w-wrapping, never meant to reach a person directly.
 type PaymentBlockedError struct{ Risk PaymentRisk }
 
 func (e *PaymentBlockedError) Error() string {
-	return "остановился перед страницей оплаты: " + e.Risk.Reason + "; ничего не нажимал и не вводил"
+	return "stopped before a payment page: " + string(e.Risk.Reason) + "; did not click or type anything"
 }
 
 type IrreversibleBlockedError struct{ Label string }
 
 func (e *IrreversibleBlockedError) Error() string {
-	return "остановился перед необратимым действием «" + e.Label + "». Сначала подтверди его в чате"
+	return "stopped before an irreversible action \"" + e.Label + "\" — confirm it in chat first"
 }
 
 // Start launches one Chromium process with a persistent profile scoped to owner.

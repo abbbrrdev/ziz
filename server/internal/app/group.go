@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/grouphistory"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -107,7 +108,7 @@ func (m *groupManager) handleJoined(msg group.Message) {
 		return
 	}
 	if m.a.cfg.Groups != "off" {
-		_ = m.reply(m.d.ctx, ch, msg, "Привет! Я Ziz. Отмечайте меня или пишите «Ziz, …» — помогу договориться.", "")
+		_ = m.reply(m.d.ctx, ch, msg, i18n.T(m.a.userLang(msg.GroupID), "group.greeting"), "")
 	}
 }
 
@@ -119,7 +120,7 @@ func (m *groupManager) warnAndLeave(ch group.Channel, msg group.Message) {
 	if !first {
 		return
 	}
-	_ = ch.Reply(m.d.ctx, msg, "Я пока в тестовом режиме.", "")
+	_ = ch.Reply(m.d.ctx, msg, i18n.T(m.a.userLang(msg.GroupID), "group.test_mode_notice"), "")
 	if err := ch.Leave(m.d.ctx, msg); err != nil {
 		m.a.log.Warn("group: leave test group", "group", msg.GroupID, "err", err)
 	}

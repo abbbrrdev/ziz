@@ -13,6 +13,11 @@ type tgUser struct {
 	IsBot     bool   `json:"is_bot"`
 	Username  string `json:"username"`
 	FirstName string `json:"first_name"`
+	// LanguageCode is Telegram's IETF tag for the person's client language
+	// (e.g. "en", "kk", "ru-RU") — only a hint for the very first contact,
+	// before they've typed anything of their own (see
+	// docs/tasks/52-i18n.md §3, internal/app/onboarding.go).
+	LanguageCode string `json:"language_code"`
 }
 
 type tgChat struct {
@@ -225,7 +230,7 @@ func messageFromUpdate(m *tgIncomingMessage, since time.Time) (Message, bool) {
 	if date.Before(since) {
 		return Message{}, false
 	}
-	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
+	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, LanguageCode: m.From.LanguageCode, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
 	if m.ReplyToMessage != nil {
 		msg.ReplyText, msg.ReplyToID, msg.ReplyToBot = m.ReplyToMessage.Text, m.ReplyToMessage.MessageID, m.ReplyToMessage.From.IsBot
 	}

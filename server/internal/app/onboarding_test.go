@@ -10,7 +10,9 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/onboarding"
+	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/usage"
 )
 
@@ -40,7 +42,11 @@ func newOnboardingTestApp(t *testing.T, cfg *config.Config) (*app, router, *fake
 		t.Fatal(err)
 	}
 	channel := &fakeChannel{}
-	a := &app{cfg: cfg, log: slog.New(slog.NewTextHandler(io.Discard, nil)), onboarding: ob, actions: actions,
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, log: slog.New(slog.NewTextHandler(io.Discard, nil)), onboarding: ob, actions: actions, store: st,
 		clock: func() time.Time { return time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC) }}
 	return a, router{plugins: []Channel{channel}}, channel
 }
@@ -147,5 +153,56 @@ func TestWaitlistCommandsApproveAndTrackNewUserSource(t *testing.T) {
 	joined := strings.Join(channel.sent, "\n")
 	if !strings.Contains(joined, "Ты в Ziz!") || !strings.Contains(joined, "В листе ожидания: 1") {
 		t.Fatalf("operator and admission messages = %v", channel.sent)
+	}
+}
+
+// TestOnboardingEndToEndInEnglishAndKazakh drives the whole first-contact
+// flow — automatic language detection (two messages in a row, per
+// docs/tasks/52-i18n.md §3), admission, the welcome message, and the
+// "давай"-button reply — for an English and a Kazakh person, checking at
+// every step that the catalog's translation (not the Russian default) went
+// out.
+func TestOnboardingEndToEndInEnglishAndKazakh(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		lang   string
+		sample string
+	}{
+		{"en", "Hi there, I need some help with a booking today"},
+		{"kk", "Сәлеметсіз бе, маған көмек керек еді"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.lang, func(t *testing.T) {
+			a, r, channel := newOnboardingTestApp(t, &config.Config{Access: "open", NewUsersPerDay: 3, PrivacyVersion: "v1"})
+			handle := "wa:" + tc.lang + "-user"
+
+			a.detectLang(handle, tc.sample)
+			a.detectLang(handle, tc.sample)
+			if got := a.userLang(handle); got != tc.lang {
+				t.Fatalf("detected lang = %q, want %q", got, tc.lang)
+			}
+
+			result := a.allowIncoming(ctx, r, handle, tc.sample, nil)
+			if !result.allowed || !result.fresh {
+				t.Fatalf("allowIncoming = %#v", result)
+			}
+
+			a.showOnboarding(ctx, r, handle)
+			if len(channel.sent) == 0 {
+				t.Fatal("no welcome message sent")
+			}
+			wantWelcome := handle + "|" + i18n.T(tc.lang, "onboarding.welcome", a.cfg.PrivacyURL)
+			if channel.sent[0] != wantWelcome {
+				t.Fatalf("welcome = %q, want %q", channel.sent[0], wantWelcome)
+			}
+
+			if !a.handleOnboardingText(ctx, r, handle, "onboarding_start", "") {
+				t.Fatal("onboarding_start was not handled")
+			}
+			wantStart := handle + "|" + i18n.T(tc.lang, "onboarding.lets_go")
+			if last := channel.sent[len(channel.sent)-1]; last != wantStart {
+				t.Fatalf("start reply = %q, want %q", last, wantStart)
+			}
+		})
 	}
 }

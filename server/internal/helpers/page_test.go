@@ -10,7 +10,7 @@ func TestRenderProgressPageEscapesXSS(t *testing.T) {
 	h := Helper{Name: `<script>alert(1)</script>`, Icon: "🍽️", Goal: `<img src=x onerror=alert(1)>`,
 		Entries: []Entry{{At: time.Now(), Text: `<script>evil()</script>`}}}
 	var b strings.Builder
-	if err := RenderProgressPage(&b, h, time.Now(), ""); err != nil {
+	if err := RenderProgressPage(&b, h, time.Now(), "", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -25,7 +25,7 @@ func TestRenderProgressPageEscapesXSS(t *testing.T) {
 func TestRenderProgressPageShowsPausedBadge(t *testing.T) {
 	h := Helper{Name: "Зал", Icon: "🏋️", Goal: "ходить в зал", Paused: true}
 	var b strings.Builder
-	if err := RenderProgressPage(&b, h, time.Now(), ""); err != nil {
+	if err := RenderProgressPage(&b, h, time.Now(), "", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(b.String(), "на паузе") {
@@ -36,7 +36,7 @@ func TestRenderProgressPageShowsPausedBadge(t *testing.T) {
 func TestRenderProgressPageOGTags(t *testing.T) {
 	h := Helper{Name: "Зал", Icon: "🏋️", Goal: "ходить в зал", Kind: Gym}
 	var b strings.Builder
-	if err := RenderProgressPage(&b, h, time.Now(), "https://ziz.example.kz/og/helper-gym.png"); err != nil {
+	if err := RenderProgressPage(&b, h, time.Now(), "https://ziz.example.kz/og/helper-gym.png", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -54,7 +54,7 @@ func TestRenderProgressPageOGTags(t *testing.T) {
 func TestRenderProgressPageOmitsImageMetaWithoutURL(t *testing.T) {
 	h := Helper{Name: "Зал", Icon: "🏋️", Goal: "ходить в зал"}
 	var b strings.Builder
-	if err := RenderProgressPage(&b, h, time.Now(), ""); err != nil {
+	if err := RenderProgressPage(&b, h, time.Now(), "", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), "og:image") {
@@ -74,7 +74,7 @@ func TestOGImageNamePerKind(t *testing.T) {
 func TestRenderProgressPageEmptyStateHasKindHintNotBareMessage(t *testing.T) {
 	h := Helper{Name: "Питание", Icon: "🍽️", Goal: "есть осознанно", Kind: Meal}
 	var b strings.Builder
-	if err := RenderProgressPage(&b, h, time.Now(), ""); err != nil {
+	if err := RenderProgressPage(&b, h, time.Now(), "", "ru"); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -99,7 +99,7 @@ func TestRenderProgressPageStreakDeclension(t *testing.T) {
 		}
 		h := Helper{Name: "Зал", Icon: "🏋️", Entries: entries}
 		var b strings.Builder
-		if err := RenderProgressPage(&b, h, now, ""); err != nil {
+		if err := RenderProgressPage(&b, h, now, "", "ru"); err != nil {
 			t.Fatal(err)
 		}
 		out := b.String()
@@ -115,7 +115,7 @@ func TestRenderProgressPageStreakDeclension(t *testing.T) {
 func TestLast14DaysChartHasNoFutureBug(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	h := Helper{Entries: []Entry{{At: now, Text: "x"}, {At: now.AddDate(0, 0, -13), Text: "y"}}}
-	bars := last14Days(h, now)
+	bars := last14Days(h, now, "ru")
 	if len(bars) != 14 {
 		t.Fatalf("len = %d, want 14", len(bars))
 	}
@@ -126,7 +126,7 @@ func TestLast14DaysChartHasNoFutureBug(t *testing.T) {
 
 func TestRenderDeletedPageHasBrandedMessage(t *testing.T) {
 	var b strings.Builder
-	if err := RenderDeletedPage(&b); err != nil {
+	if err := RenderDeletedPage(&b, "ru"); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()

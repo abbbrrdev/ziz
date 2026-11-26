@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/usage"
@@ -126,29 +127,31 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 		return
 	}
 	if mode, ok := voiceReplyCommand(text); ok {
+		lang := a.userLang(handle)
 		if err := a.store.SetVoiceReplies(handle, mode); err != nil {
 			a.log.Error("save voice reply preference", "from", handle, "err", err)
-			_ = r.Send(d.ctx, handle, "Не получилось сохранить настройку. Попробуй ещё раз.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "voice.save_preference_failed"))
 			return
 		}
 		if mode == "on" {
-			_ = r.Send(d.ctx, handle, "Хорошо, буду отвечать голосом и текстом.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "voice.replying_with_voice"))
 		} else {
-			_ = r.Send(d.ctx, handle, "Хорошо, буду отвечать текстом.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "voice.replying_with_text"))
 		}
 		return
 	}
 	if a.routeTicketOwner(d.ctx, r, handle, text) {
 		return
 	}
-	if a.mobile != nil && strings.ToLower(strings.TrimSpace(text)) == "выйди из приложения" {
+	if a.mobile != nil && isLogoutCommand(text) {
+		lang := a.userLang(handle)
 		n, err := a.mobile.auth.RevokeAllForHandle(handle)
 		if err != nil {
-			_ = r.Send(d.ctx, handle, "Не получилось выйти из приложения. Попробуй ещё раз чуть позже.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "mobile.logout_failed"))
 		} else if n == 0 {
-			_ = r.Send(d.ctx, handle, "Ты и не был(а) залогинен(а) в приложении.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "mobile.logout_not_signed_in"))
 		} else {
-			_ = r.Send(d.ctx, handle, "Готово, вышла из приложения на всех устройствах.")
+			_ = r.Send(d.ctx, handle, i18n.T(lang, "mobile.logout_done"))
 		}
 		return
 	}
@@ -244,6 +247,19 @@ func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audi
 }
 
 var linkRe = regexp.MustCompile(`(?i)^(связать|привязать|link|помогать|помочь)\s*:?\s*(\d{6})$`)
+
+// isLogoutCommand is a deterministic, no-model-fallback phrase match (like
+// voiceReplyCommand above) — covers ru/kk/en so it isn't Russian-only by
+// accident, since nothing instructs a person to type the exact phrase in
+// their own language (unlike, say, onboarding's waitlist prompt).
+func isLogoutCommand(text string) bool {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "выйди из приложения", "қолданбадан шық", "log out of the app", "log me out":
+		return true
+	default:
+		return false
+	}
+}
 
 func trim(s string, n int) string {
 	rs := []rune(s)

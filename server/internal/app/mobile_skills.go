@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
 )
 
@@ -14,29 +15,30 @@ import (
 // mobile's SkillIcon union (phone|mail|calendar|food|search|gov|doc|grid);
 // 'grid' stands in wherever nothing closer fits.
 func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
+	lang := a.userLang(handle)
 	outreachOn := a.cfg.Has(config.ChannelWhatsApp) && a.outreach != nil
-	google := "Почта и встречи"
+	google := i18n.T(lang, "mobile.skill_google_subtitle")
 	if a.google != nil && a.google.Connected(handle) {
 		if email := a.google.Email(handle); email != "" {
-			google = "Подключено: " + email
+			google = i18n.T(lang, "mobile.skill_google_connected_as", email)
 		} else {
-			google = "Подключено"
+			google = i18n.T(lang, "mobile.skill_google_connected")
 		}
 	}
 	return []mobileapi.SkillDef{
-		{ID: "calls", Title: "Брони и звонки", Subtitle: "Звонит в рестораны, салоны, кино", Icon: "phone", Color: "#2FA35A", Section: "catalog", GloballyEnabled: outreachOn},
-		{ID: "invites", Title: "Приглашения", Subtitle: "Сайты на свадьбу, той, день рождения", Icon: "mail", Color: "#7A1424", Section: "catalog", GloballyEnabled: a.cfg.Sites},
-		{ID: "google", Title: "Gmail и Календарь", Subtitle: google, Icon: "calendar", Color: "#E5484D", Section: "catalog", GloballyEnabled: a.google != nil},
-		{ID: "food", Title: "Трекер питания", Subtitle: "Фото тарелки — и запись готова", Icon: "food", Color: "#FF8A3D", Section: "catalog", GloballyEnabled: a.cfg.Helpers},
-		{ID: "photo-search", Title: "Найти по фото", Subtitle: "Где купить вещь в Казахстане", Icon: "search", Color: "#3B82F6", Section: "catalog", GloballyEnabled: a.cfg.PhotoShop},
-		{ID: "egov", Title: "Документы и eGov", Subtitle: "Сроки прав, страховки, техосмотра", Icon: "gov", Color: "#11606A", Section: "catalog", GloballyEnabled: a.cfg.Gov},
-		{ID: "statements", Title: "Разбор выписки", Subtitle: "Найдёт лишние подписки", Icon: "doc", Color: "#45454C", Section: "catalog", GloballyEnabled: a.cfg.Statements},
-		{ID: "flights", Title: "Авиабилеты", Subtitle: "Поиск цен и слежение за ними", Icon: "grid", Color: "#1F5BFF", Section: "catalog", GloballyEnabled: a.cfg.Flights},
-		{ID: "rates", Title: "Курс тенге", Subtitle: "Доллар, евро, рубль", Icon: "grid", Color: "#2FA35A", Section: "catalog", GloballyEnabled: true},
-		{ID: "photo-edit", Title: "Редактирование фото", Subtitle: "Убрать фон, товар на белом, улучшить", Icon: "grid", Color: "#8B5CF6", Section: "catalog", GloballyEnabled: a.cfg.PhotoEdit},
-		{ID: "stickers", Title: "Стикеры", Subtitle: "Набор стикеров по описанию", Icon: "grid", Color: "#FFB020", Section: "catalog", GloballyEnabled: a.cfg.Stickers},
-		{ID: "doc-templates", Title: "Документы по образцу", Subtitle: "Счёт, письмо — по вашему шаблону", Icon: "doc", Color: "#111114", Section: "catalog", GloballyEnabled: a.cfg.DocTemplates},
-		{ID: "platonus", Title: "Platonus", Subtitle: "Оценки и расписание вуза", Icon: "grid", Color: "#0E7490", Section: "catalog", GloballyEnabled: a.cfg.Platonus},
+		{ID: "calls", Title: i18n.T(lang, "mobile.skill_calls_title"), Subtitle: i18n.T(lang, "mobile.skill_calls_subtitle"), Icon: "phone", Color: "#2FA35A", Section: "catalog", GloballyEnabled: outreachOn},
+		{ID: "invites", Title: i18n.T(lang, "mobile.skill_invites_title"), Subtitle: i18n.T(lang, "mobile.skill_invites_subtitle"), Icon: "mail", Color: "#7A1424", Section: "catalog", GloballyEnabled: a.cfg.Sites},
+		{ID: "google", Title: i18n.T(lang, "mobile.skill_google_title"), Subtitle: google, Icon: "calendar", Color: "#E5484D", Section: "catalog", GloballyEnabled: a.google != nil},
+		{ID: "food", Title: i18n.T(lang, "mobile.skill_food_title"), Subtitle: i18n.T(lang, "mobile.skill_food_subtitle"), Icon: "food", Color: "#FF8A3D", Section: "catalog", GloballyEnabled: a.cfg.Helpers},
+		{ID: "photo-search", Title: i18n.T(lang, "mobile.skill_photo_search_title"), Subtitle: i18n.T(lang, "mobile.skill_photo_search_subtitle"), Icon: "search", Color: "#3B82F6", Section: "catalog", GloballyEnabled: a.cfg.PhotoShop},
+		{ID: "egov", Title: i18n.T(lang, "mobile.skill_egov_title"), Subtitle: i18n.T(lang, "mobile.skill_egov_subtitle"), Icon: "gov", Color: "#11606A", Section: "catalog", GloballyEnabled: a.cfg.Gov},
+		{ID: "statements", Title: i18n.T(lang, "mobile.skill_statements_title"), Subtitle: i18n.T(lang, "mobile.skill_statements_subtitle"), Icon: "doc", Color: "#45454C", Section: "catalog", GloballyEnabled: a.cfg.Statements},
+		{ID: "flights", Title: i18n.T(lang, "mobile.skill_flights_title"), Subtitle: i18n.T(lang, "mobile.skill_flights_subtitle"), Icon: "grid", Color: "#1F5BFF", Section: "catalog", GloballyEnabled: a.cfg.Flights},
+		{ID: "rates", Title: i18n.T(lang, "mobile.skill_rates_title"), Subtitle: i18n.T(lang, "mobile.skill_rates_subtitle"), Icon: "grid", Color: "#2FA35A", Section: "catalog", GloballyEnabled: true},
+		{ID: "photo-edit", Title: i18n.T(lang, "mobile.skill_photo_edit_title"), Subtitle: i18n.T(lang, "mobile.skill_photo_edit_subtitle"), Icon: "grid", Color: "#8B5CF6", Section: "catalog", GloballyEnabled: a.cfg.PhotoEdit},
+		{ID: "stickers", Title: i18n.T(lang, "mobile.skill_stickers_title"), Subtitle: i18n.T(lang, "mobile.skill_stickers_subtitle"), Icon: "grid", Color: "#FFB020", Section: "catalog", GloballyEnabled: a.cfg.Stickers},
+		{ID: "doc-templates", Title: i18n.T(lang, "mobile.skill_doc_templates_title"), Subtitle: i18n.T(lang, "mobile.skill_doc_templates_subtitle"), Icon: "doc", Color: "#111114", Section: "catalog", GloballyEnabled: a.cfg.DocTemplates},
+		{ID: "platonus", Title: "Platonus", Subtitle: i18n.T(lang, "mobile.skill_platonus_subtitle"), Icon: "grid", Color: "#0E7490", Section: "catalog", GloballyEnabled: a.cfg.Platonus},
 	}
 }
 
@@ -88,13 +90,14 @@ func (a *app) handleMobileSkillPatch(w http.ResponseWriter, r *http.Request, han
 		writeMobileError(w, http.StatusBadRequest, `нужен {"enabled"}`)
 		return
 	}
+	lang := a.userLang(handle)
 	skill, err := a.mobile.skills.SetEnabled(handle, id, in.Enabled, a.mobileSkillDefs(handle))
 	switch {
 	case errors.Is(err, mobileapi.ErrSkillUnavailable):
-		writeMobileError(w, http.StatusConflict, err.Error())
+		writeMobileError(w, http.StatusConflict, i18n.T(lang, "mobile.skill_unavailable"))
 		return
 	case err != nil:
-		writeMobileError(w, http.StatusNotFound, "Навык не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.skill_not_found"))
 		return
 	}
 	writeMobileJSON(w, http.StatusOK, skill)
@@ -105,6 +108,6 @@ func (a *app) handleMobileHeroesList(w http.ResponseWriter, _ *http.Request, _ s
 	writeMobileJSON(w, http.StatusOK, map[string]any{"heroes": []any{}})
 }
 
-func (a *app) handleMobileHeroesCreate(w http.ResponseWriter, _ *http.Request, _ string) {
-	writeMobileError(w, http.StatusNotImplemented, "Герои скоро появятся")
+func (a *app) handleMobileHeroesCreate(w http.ResponseWriter, _ *http.Request, handle string) {
+	writeMobileError(w, http.StatusNotImplemented, i18n.T(a.userLang(handle), "mobile.heroes_coming_soon"))
 }

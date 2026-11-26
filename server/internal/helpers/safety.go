@@ -1,6 +1,10 @@
 package helpers
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/rauan/ziz/internal/i18n"
+)
 
 // ConcernSignal and SupportReply implement задача 24, point 6: the meal
 // tracker never sets calorie/weight goals and never praises skipping a
@@ -36,12 +40,17 @@ var concernPhrases = []string{
 // SupportReply never mentions numbers (calories, weight, days) — exactly
 // the softness the tracker must keep even when it declines to log.
 func SupportReply(language string) string {
-	if language == "kk" {
+	switch i18n.Render(language) {
+	case "kk":
 		return "Бұл маңызды нәрсе сияқты — сандарды санаудың қажеті жоқ. Егер қиын болса, жақыныңызбен немесе маманмен " +
 			"сөйлескен жөн болар. Мен жаныңызда, қаласаңыз қарапайым сөзбен айта аласыз."
+	case "en":
+		return "This sounds important — let's skip the numbers and counting. If it's hard, it might help to talk to someone " +
+			"close to you or a specialist. I'm here — you can just say how you're doing, in your own words."
+	default:
+		return "Это звучит важно — давай без цифр и подсчётов. Если тяжело, возможно, стоит поговорить с близким человеком " +
+			"или специалистом. Я рядом — можешь просто сказать, как дела, своими словами."
 	}
-	return "Это звучит важно — давай без цифр и подсчётов. Если тяжело, возможно, стоит поговорить с близким человеком " +
-		"или специалистом. Я рядом — можешь просто сказать, как дела, своими словами."
 }
 
 func normalizeForMatch(s string) string {

@@ -88,7 +88,7 @@ func TestBuildSeatmapRowsOrdersByXAndClassifiesStatus(t *testing.T) {
 
 func TestSendKinoSeatmapMobileCapturesFullGrid(t *testing.T) {
 	a := &app{}
-	cap := mobileapi.NewCapture("tg:1")
+	cap := mobileapi.NewCapture("tg:1", "ru")
 	ctx := mobileapi.WithCapture(t.Context(), cap)
 	plan := kino.HallPlan{Seats: []kino.Seat{
 		{Row: "5", Place: "8", X: 8, PlaceTypeID: "standard", Status: 1},
@@ -108,7 +108,7 @@ func TestSendKinoSeatmapMobileCapturesFullGrid(t *testing.T) {
 
 func TestSendKinoSeatmapMobileSkipsWhenOwnerMismatched(t *testing.T) {
 	a := &app{}
-	cap := mobileapi.NewCapture("tg:1")
+	cap := mobileapi.NewCapture("tg:1", "ru")
 	ctx := mobileapi.WithCapture(t.Context(), cap)
 	if a.sendKinoSeatmapMobile(ctx, "Зал 1", "tg:2", kino.HallPlan{Seats: []kino.Seat{{Row: "1", Place: "1"}}}) {
 		t.Fatal("must not capture for a different owner")

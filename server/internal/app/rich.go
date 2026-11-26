@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/telegram"
@@ -147,14 +148,14 @@ func (rm *richManager) showOptions(ctx context.Context, handle string, msg *grou
 	switch {
 	case strings.HasPrefix(handle, "tg:") || strings.HasPrefix(handle, "tgg:"):
 		if strings.HasPrefix(kind, "button") && !rm.a.cfg.Buttons {
-			return rm.r.Send(ctx, handle, numberedOptions(options))
+			return rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
 		}
 		return rm.showTelegram(ctx, handle, options, batch, acts, imageURL)
 	case strings.HasPrefix(handle, "wag:"):
 		return rm.showWhatsAppGroup(ctx, *msg, options)
 	case strings.HasPrefix(handle, "wa:"):
 		if strings.HasPrefix(kind, "button") && (!rm.a.cfg.Buttons || len(options.Items) == 1) {
-			return rm.r.Send(ctx, handle, numberedOptions(options))
+			return rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
 		}
 		return rm.showWhatsAppPersonal(ctx, handle, options, batch, labels)
 	default:
@@ -165,8 +166,8 @@ func (rm *richManager) showOptions(ctx context.Context, handle string, msg *grou
 	}
 }
 
-func numberedOptions(options rich.Options) string {
-	return options.Text() + "\n\nОтветь цифрой."
+func numberedOptions(options rich.Options, lang string) string {
+	return options.Text() + "\n\n" + i18n.T(lang, "rich.answer_with_number")
 }
 
 func telegramChatIDFromHandle(handle string) (int64, error) {
@@ -197,6 +198,7 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		}
 		rm.a.log.Warn("widget: falling back to button card", "err", werr)
 	}
+	lang := rm.a.userLang(handle)
 	rows := make([][]telegram.InlineButton, 0, len(options.Items))
 	if compact {
 		for i, it := range options.Items {
@@ -208,12 +210,12 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		return rm.r.tg.SendCard(ctx, chatID, options.Title, rows)
 	}
 	for i, it := range options.Items {
-		row := []telegram.InlineButton{{Text: fmt.Sprintf("Выбрать %d", i+1), Data: "opt:" + acts[i].ID}}
+		row := []telegram.InlineButton{{Text: i18n.T(lang, "rich.select_n", i+1), Data: "opt:" + acts[i].ID}}
 		if it.URL != "" {
-			row = append(row, telegram.InlineButton{Text: "🎟 Билеты", URL: it.URL})
+			row = append(row, telegram.InlineButton{Text: i18n.T(lang, "rich.tickets_button"), URL: it.URL})
 		}
 		if it.MapURL != "" {
-			row = append(row, telegram.InlineButton{Text: "📍 На карте", URL: it.MapURL})
+			row = append(row, telegram.InlineButton{Text: i18n.T(lang, "rich.map_button"), URL: it.MapURL})
 		}
 		rows = append(rows, row)
 	}
@@ -299,7 +301,7 @@ func (rm *richManager) sendWidget(ctx context.Context, chatID int64, batch actio
 // a poll-capable plugin is connected, also a native poll bound to the same
 // actions — either reply resolves the card.
 func (rm *richManager) showWhatsAppPersonal(ctx context.Context, handle string, options rich.Options, batch action.Batch, labels []string) error {
-	if err := rm.r.Send(ctx, handle, optionsWithLinks(options)); err != nil {
+	if err := rm.r.Send(ctx, handle, optionsWithLinks(options, rm.a.userLang(handle))); err != nil {
 		return err
 	}
 	for _, p := range rm.r.plugins {
@@ -323,24 +325,24 @@ func (rm *richManager) showWhatsAppGroup(ctx context.Context, msg group.Message,
 	if ch == nil {
 		return errors.New("[internal note — do not quote, reply in the user's language] WhatsApp group channel is not connected")
 	}
-	return rm.groups.reply(ctx, ch, msg, optionsWithLinks(options), msg.ReplyTo)
+	return rm.groups.reply(ctx, ch, msg, optionsWithLinks(options, rm.a.userLang(msg.GroupID)), msg.ReplyTo)
 }
 
 // optionsWithLinks appends any per-item ticket/booking links that
 // Options.Text omits (Telegram shows them as a button instead) and the
 // numbered-reply hint a text-only channel needs instead of buttons.
-func optionsWithLinks(options rich.Options) string {
+func optionsWithLinks(options rich.Options, lang string) string {
 	var b strings.Builder
 	b.WriteString(options.Text())
 	for i, it := range options.Items {
 		if it.URL != "" {
-			fmt.Fprintf(&b, "\n%d) [🎟 Билеты](%s)", i+1, it.URL)
+			fmt.Fprintf(&b, "\n%d) [%s](%s)", i+1, i18n.T(lang, "rich.tickets_button"), it.URL)
 		}
 		if it.MapURL != "" {
-			fmt.Fprintf(&b, "\n%d) [📍 На карте](%s)", i+1, it.MapURL)
+			fmt.Fprintf(&b, "\n%d) [%s](%s)", i+1, i18n.T(lang, "rich.map_button"), it.MapURL)
 		}
 	}
-	b.WriteString("\n\nОтветь цифрой.")
+	b.WriteString("\n\n" + i18n.T(lang, "rich.answer_with_number"))
 	return b.String()
 }
 
@@ -354,16 +356,17 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 		owner, author = groupID, fmt.Sprintf("tg:%d", m.UserID)
 	}
 	act, err := a.actions.Resolve(actionID, owner, groupID, author)
+	tapperLang := a.userLang(fmt.Sprintf("tg:%d", m.UserID))
 	switch {
 	case errors.Is(err, action.ErrForbidden):
 		name := firstNonEmpty(m.FirstName, m.Username)
-		_ = r.tg.AnswerCallbackAlert(ctx, m.CallbackID, "Это выбор для "+name)
+		_ = r.tg.AnswerCallbackAlert(ctx, m.CallbackID, i18n.T(tapperLang, "rich.choice_for_other", name))
 		return
 	case errors.Is(err, action.ErrExpired):
-		_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Карточка устарела")
+		_ = r.tg.AnswerCallback(ctx, m.CallbackID, i18n.T(tapperLang, "rich.card_expired"))
 		return
 	case err != nil:
-		_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Не получилось")
+		_ = r.tg.AnswerCallback(ctx, m.CallbackID, i18n.T(tapperLang, "rich.failed"))
 		return
 	}
 	if m.MessageID != 0 {

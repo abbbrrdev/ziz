@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/voice"
@@ -79,7 +80,7 @@ func (a *app) onHoldEvent(ctx context.Context, d *dispatcher, req voice.HoldRequ
 		a.holdProgress(ctx, d, req.Ref, 2, fmt.Sprintf("в очереди уже %s", e.Waited))
 	case "operator":
 		a.holdProgress(ctx, d, req.Ref, 3, "оператор ответил")
-		if err := d.out.Send(ctx, req.Owner, "Оператор «"+req.Business+"» ответил — звоню тебе, возьми трубку! 📞"); err != nil {
+		if err := d.out.Send(ctx, req.Owner, i18n.T(a.userLang(req.Owner), "hold.operator_answered", req.Business)); err != nil {
 			a.log.Warn("hold: notify operator answered", "err", err)
 		}
 	case "bridged":

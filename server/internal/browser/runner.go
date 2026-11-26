@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -75,8 +76,14 @@ func (h *protectedHands) Do(ctx context.Context, j desktop.Job) (desktop.Result,
 			if err != nil {
 				return desktop.Result{}, err
 			}
-			if reason := DetectHumanInput(html); reason != "" {
-				return desktop.Result{}, errors.New(reason + "; передаю управление человеку")
+			// This error's text is diagnostic only (English, like
+			// PaymentBlockedError/IrreversibleBlockedError in session.go) —
+			// manager.go re-runs DetectHumanInput on the page itself right
+			// after Run returns and sets Outcome.HandoffReason from that,
+			// which is what cloudbrowser.go actually turns into a
+			// translated, human-facing sentence.
+			if reason := DetectHumanInput(html); reason != HandoffNone {
+				return desktop.Result{}, fmt.Errorf("stopped: human input required (%s) — handing control to the person", reason)
 			}
 		}
 		one := j

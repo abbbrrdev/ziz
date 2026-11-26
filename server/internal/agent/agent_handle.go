@@ -11,6 +11,7 @@ import (
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/gov"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/memory"
 	"github.com/rauan/ziz/internal/store"
@@ -91,11 +92,19 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	now := a.now().In(a.loc)
 	ctx = claude.WithTurn(ctx) // routing state for all model calls of this message
 
+	// Language detection runs before anything else returns early — see
+	// docs/tasks/52-i18n.md §3: the handful of direct, non-model replies
+	// below (/reset, forget-all, forget-this) need a language too.
+	lang, err := a.store.DetectAndUpdateLang(handle, text)
+	if err != nil {
+		a.log.Warn("lang: detect", "err", err)
+	}
+
 	if cmd := strings.ToLower(strings.TrimSpace(text)); cmd == "/reset" || cmd == "/сброс" {
 		if err := a.store.ResetHistory(handle); err != nil {
 			return nil, err
 		}
-		return []string{"Окей, начали с чистого листа 🙂"}, nil
+		return []string{i18n.T(lang, "agent.reset_done")}, nil
 	}
 	if a.memory != nil {
 		if forgetAllCommand(text) {
@@ -105,7 +114,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 			if err := a.store.ForgetPersonal(handle); err != nil {
 				return nil, err
 			}
-			return []string{"Готово — удалила твою долгую память, факты и историю. Начнём с чистого листа."}, nil
+			return []string{i18n.T(lang, "agent.forget_all_done")}, nil
 		}
 		if forgetThisCommand(text) {
 			fact, found, err := a.memory.ForgetLatest(handle)
@@ -113,12 +122,12 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 				return nil, err
 			}
 			if !found {
-				return []string{"Не нашла, что именно забыть. Напиши факт целиком — удалю сразу."}, nil
+				return []string{i18n.T(lang, "agent.forget_this_not_found")}, nil
 			}
 			if _, err := a.store.Forget(handle, fact.Text); err != nil {
 				return nil, err
 			}
-			return []string{"Готово, это больше не храню."}, nil
+			return []string{i18n.T(lang, "agent.forget_this_done")}, nil
 		}
 	}
 

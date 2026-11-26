@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/desktop"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 )
@@ -58,19 +59,30 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		}
 	}
 	m.OnDone = func(o browser.Outcome) {
-		result := o.Text
-		if o.Err != nil {
-			result = "Задача остановилась: " + o.Err.Error()
-		}
-		if result == "" {
-			result = "Работа в браузере завершена."
-		}
+		lang := a.userLang(o.Owner)
 		var paymentBlocked *browser.PaymentBlockedError
 		var irreversibleBlocked *browser.IrreversibleBlockedError
+		// PaymentBlockedError/IrreversibleBlockedError carry a reason code
+		// (or the page's own button text) instead of prose exactly so this
+		// can compose the sentence in the person's language — see
+		// internal/browser/session.go. A merely generic o.Err (anything
+		// else) can't be translated; its own Error() text goes out as-is.
+		result := o.Text
+		switch {
+		case errors.As(o.Err, &paymentBlocked):
+			result = i18n.T(lang, "browser.reason_"+string(paymentBlocked.Risk.Reason))
+		case errors.As(o.Err, &irreversibleBlocked):
+			result = i18n.T(lang, "browser.irreversible_blocked", irreversibleBlocked.Label)
+		case o.Err != nil:
+			result = i18n.T(lang, "browser.task_stopped", o.Err.Error())
+		}
+		if result == "" {
+			result = i18n.T(lang, "browser.task_done_generic")
+		}
 		liveLink := ""
 		if errors.As(o.Err, &paymentBlocked) || errors.As(o.Err, &irreversibleBlocked) || o.HandoffReason != "" {
 			if o.HandoffReason != "" {
-				result = "Нужна помощь: " + o.HandoffReason + ". Продолжи в живом виде браузера."
+				result = i18n.T(lang, "browser.handoff_message", i18n.T(lang, "browser.reason_"+o.HandoffReason))
 			}
 			token, issueErr := a.browserLinks.Issue(o.ID)
 			if issueErr == nil {
@@ -96,7 +108,7 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 				a.liveMu.Unlock()
 				m.Pin(o.Owner, view.Expires)
 				liveLink = a.web.URL("/s/" + token)
-				result += "\nЖивой вид браузера: " + liveLink
+				result += i18n.T(lang, "browser.live_view_appended", liveLink)
 			} else {
 				a.log.Warn("browser live link", "err", issueErr)
 			}
@@ -120,7 +132,7 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 			}
 			a.advanceTask(ctx, d, linkedTask, "web_task завершена: "+taskResult)
 			if liveLink != "" {
-				if err := r.Send(ctx, o.Owner, "Живой вид браузера: "+liveLink); err != nil {
+				if err := r.Send(ctx, o.Owner, i18n.T(lang, "browser.live_view_label", liveLink)); err != nil {
 					a.log.Warn("browser live link send", "err", err)
 				}
 			}

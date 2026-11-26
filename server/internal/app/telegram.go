@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // startTelegram polls getUpdates and dispatches every kind of Telegram
@@ -107,6 +108,11 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				continue
 			}
 			handle := fmt.Sprintf("tg:%d", m.ChatID)
+			if hint := telegramLangHint(m.LanguageCode); hint != "" {
+				if err := a.store.SeedLangFromHint(handle, hint); err != nil {
+					a.log.Warn("lang: seed from telegram hint", "err", err)
+				}
+			}
 			var ids []string
 			if m.Username != "" {
 				ids = append(ids, "@"+m.Username)
@@ -148,6 +154,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 					a.incoming(d, r, handle, "[Я отправил фото, но скачать его не получилось. Вежливо попроси прислать ещё раз.]", ids...)
 					continue
 				}
+				a.detectLang(handle, m.Photo.Caption)
 				a.incomingPhoto(d, r, handle, image, m.Photo.MIME, m.Photo.Caption, ids...)
 				continue
 			}
@@ -162,13 +169,13 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 					continue
 				}
 				if !isStatementPDF(m.Document.MIME, m.Document.FileName) {
-					_ = r.Send(ctx, handle, "Для разбора пришли PDF-выписку из банка.")
+					_ = r.Send(ctx, handle, i18n.T(a.userLang(handle), "statements.ask_for_pdf"))
 					continue
 				}
 				pdf, err := r.tg.DownloadFile(ctx, m.Document.FileID)
 				if err != nil {
 					a.log.Error("telegram: download statement", "err", err)
-					_ = r.Send(ctx, handle, "Не смог скачать PDF-выписку. Пришли её ещё раз, пожалуйста.")
+					_ = r.Send(ctx, handle, i18n.T(a.userLang(handle), "statements.download_failed"))
 					continue
 				}
 				a.incomingStatement(ctx, d, r, handle, pdf, ids...)
@@ -178,6 +185,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.incomingForwarded(d, r, handle, m.Text, ids...)
 				continue
 			}
+			// m.Text, not the (possibly substituted below) text var: a forwarded
+			// message already `continue`d above, so this is always the
+			// person's own words, genuine input for language detection.
+			a.detectLang(handle, m.Text)
 			text := m.Text
 			if a.business != nil && a.business.ownerText(ctx, m.ChatID, m.UserID, text) {
 				continue

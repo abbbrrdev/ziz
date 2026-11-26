@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // photoReceiver is deliberately narrow: the media adapters and normal chat
@@ -22,7 +23,7 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 		return
 	}
 	if unsupportedPhotoMIME(mime) {
-		_ = r.Send(d.ctx, handle, "Этот формат фото пока не поддерживаю. Пришли JPEG, PNG или GIF; фото с iPhone в HEIC iMessage преобразует сам.")
+		_ = r.Send(d.ctx, handle, i18n.T(a.userLang(handle), "photo.unsupported_format"))
 		return
 	}
 	if a.photos != nil && strings.TrimSpace(caption) == "" && a.photoPairs != nil {
@@ -52,7 +53,7 @@ func (a *app) processIncomingPhoto(d *dispatcher, r router, handle string, image
 	if a.sites != nil {
 		id, err := a.sites.RememberPhoto(handle, image, mime)
 		if err != nil {
-			_ = r.Send(d.ctx, handle, "Не смог сохранить фото для сайта: "+err.Error()+".")
+			_ = r.Send(d.ctx, handle, i18n.T(a.userLang(handle), "sites.photo_save_failed", err.Error()))
 		} else if looksLikeSitePhoto(caption) {
 			a.incoming(d, r, handle, strings.TrimSpace(caption)+"\n[Фото для мини-сайта: "+id+"]", identities...)
 			return

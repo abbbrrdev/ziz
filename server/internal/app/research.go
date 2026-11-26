@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/docgen"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/research"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -85,10 +86,12 @@ func (m *researchManager) run(owner string, req research.Request) {
 	defer cancel()
 	ctx = usage.With(ctx, owner, usage.FeatureResearch)
 
+	lang := m.a.userLang(owner)
+	req.Lang = lang
 	report, err := research.Run(ctx, research.Deps{Model: m.model, Search: m.search.Search}, req)
 	if err != nil {
 		m.a.log.Warn("research: run failed", "owner", owner, "err", err)
-		_ = m.r.Send(context.Background(), owner, "Не получилось закончить исследование: "+err.Error())
+		_ = m.r.Send(context.Background(), owner, i18n.T(lang, "research.run_failed", err.Error()))
 		return
 	}
 	_ = m.r.Send(context.Background(), owner, report.ChatSummary())

@@ -12,6 +12,7 @@ import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useLanguage, useT } from '@/i18n';
 import { listStamp } from '@/lib/format';
 import { tabBarSpace, topInsetFor } from '@/lib/layout';
 import { useSettings } from '@/store/settings';
@@ -20,6 +21,7 @@ import { useColors } from '@/theme/use-theme';
 
 export default function ChatsScreen() {
   const c = useColors();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const { data, isLoading, error, refetch } = useChats();
   const demo = useSettings((s) => s.mode) === 'demo';
@@ -50,7 +52,7 @@ export default function ChatsScreen() {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 }}>
         <Link href="/settings" asChild>
           <Link.AppleZoom>
-            <Tap accessibilityLabel="Настройки">
+            <Tap accessibilityLabel={t('chats.settingsA11y')}>
               <Glass style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }} interactive>
                 <Icon name="settings" color={c.text} size={21} />
               </Glass>
@@ -59,7 +61,7 @@ export default function ChatsScreen() {
         </Link>
         <Link href="/hero/new" asChild>
           <Link.AppleZoom>
-            <Tap accessibilityLabel="Новый герой">
+            <Tap accessibilityLabel={t('chats.newHeroA11y')}>
               <Glass style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }} interactive>
                 <Icon name="compose" color={c.text} />
               </Glass>
@@ -68,14 +70,14 @@ export default function ChatsScreen() {
         </Link>
       </View>
       <Text variant="largeTitle" style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10 }} accessibilityRole="header">
-        Чаты
+        {t('chats.title')}
       </Text>
       {demo ? (
         <Link href="/sign-in" asChild>
           <Link.AppleZoom>
-            <Tap style={{ marginHorizontal: 16, marginBottom: 10, padding: 12, borderRadius: 12, backgroundColor: c.accentSoft }} accessibilityLabel="Подключить свой сервер Ziz">
+            <Tap style={{ marginHorizontal: 16, marginBottom: 10, padding: 12, borderRadius: 12, backgroundColor: c.accentSoft }} accessibilityLabel={t('chats.demoBannerA11y')}>
               <Text variant="footnote" tone="accent" weight="medium">
-                Демо-режим. Подключите свой сервер Ziz →
+                {t('chats.demoBanner')}
               </Text>
             </Tap>
           </Link.AppleZoom>
@@ -87,9 +89,9 @@ export default function ChatsScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Поиск"
+            placeholder={t('chats.searchPlaceholder')}
             placeholderTextColor={c.textSecondary}
-            accessibilityLabel="Поиск по чатам"
+            accessibilityLabel={t('chats.searchA11y')}
             style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, color: c.text, paddingVertical: 0 }}
             clearButtonMode="while-editing"
           />
@@ -134,7 +136,7 @@ export default function ChatsScreen() {
       renderItem={({ item }) => <ChatRow chat={item} />}
       ListEmptyComponent={
         <Text tone="secondary" style={{ textAlign: 'center', marginTop: 40 }}>
-          {query ? 'Ничего не нашлось' : 'Пока нет чатов'}
+          {query ? t('chats.emptySearch') : t('chats.emptyAll')}
         </Text>
       }
       contentContainerStyle={{ paddingBottom: tabBarSpace }}
@@ -147,11 +149,13 @@ export default function ChatsScreen() {
 
 function ChatRow({ chat }: { chat: Chat }) {
   const c = useColors();
+  const t = useT();
+  const lang = useLanguage();
   return (
     <Link href={`/chat/${chat.id}`} asChild>
       <Tap
         scaleTo={0.985}
-        accessibilityLabel={`${chat.title}${chat.isAI ? ', ИИ' : ''}. ${chat.lastMessage}`}
+        accessibilityLabel={`${chat.title}${chat.isAI ? t('chats.aiSuffix') : ''}. ${chat.lastMessage}`}
         style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' }}>
           {chat.kind === 'group' ? <GroupTile title={chat.title} /> : <Avatar avatar={chatAvatar(chat)} />}
           <View style={{ flex: 1, minWidth: 0, borderBottomWidth: 1, borderBottomColor: c.separator, paddingBottom: 10 }}>
@@ -163,7 +167,7 @@ function ChatRow({ chat }: { chat: Chat }) {
                 {chat.isAI && chat.kind !== 'ziz' ? <AIPixel /> : null}
               </View>
               <Text variant="subhead" tone={chat.unread ? 'accent' : 'secondary'}>
-                {listStamp(chat.updatedAt)}
+                {listStamp(chat.updatedAt, lang)}
               </Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>

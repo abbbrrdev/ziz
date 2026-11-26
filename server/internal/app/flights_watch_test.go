@@ -59,7 +59,7 @@ func TestFlightWatchThresholdCrossingAndFurtherDrop(t *testing.T) {
 		t.Fatalf("sent = %v, want no alert for another small move", im.sent)
 	}
 	for _, text := range im.sent {
-		if !strings.Contains(text, "Нашёл дешевле") || !strings.Contains(text, flightsCacheNote) {
+		if !strings.Contains(text, "Нашёл дешевле") || !strings.Contains(text, flightsCacheNote("ru")) {
 			t.Fatalf("notification text = %q", text)
 		}
 	}

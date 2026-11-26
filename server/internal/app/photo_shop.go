@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/photo"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -40,12 +41,13 @@ func productSearchObjective(product photo.ProductDescription) string {
 }
 
 func (m *photoManager) shop(ctx context.Context, owner string, product photo.ProductDescription) {
+	lang := m.a.userLang(owner)
 	if strings.TrimSpace(product.Type) == "" {
-		_ = m.r.Send(ctx, owner, "Не смог уверенно выделить вещь на фото. Пришли её крупнее или с другой стороны.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.shop_cant_identify"))
 		return
 	}
 	if m.shopper == nil {
-		_ = m.r.Send(ctx, owner, "Сейчас не могу поискать магазины. Попробуй чуть позже.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.shop_unavailable"))
 		return
 	}
 	stop := showTyping(ctx, m.r, owner)
@@ -53,16 +55,16 @@ func (m *photoManager) shop(ctx context.Context, owner string, product photo.Pro
 	stop()
 	if err != nil {
 		m.a.log.Warn("photo shop: search", "owner", owner, "err", err)
-		_ = m.r.Send(ctx, owner, "Сейчас не смог поискать магазины. Попробуй чуть позже.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.shop_search_failed"))
 		return
 	}
 
-	description := productDescription(product)
+	description := productDescription(product, lang)
 	if len(results) == 0 {
-		_ = m.r.Send(ctx, owner, description+"\nТочного совпадения в выдаче не нашёл. Попробуй прислать фото без бликов или крупный план вещи.")
+		_ = m.r.Send(ctx, owner, description+"\n"+i18n.T(lang, "photo.shop_no_exact_match"))
 		return
 	}
-	_ = m.r.Send(ctx, owner, description+"\nТочное совпадение по фото не гарантирую — вот похожие варианты:")
+	_ = m.r.Send(ctx, owner, description+"\n"+i18n.T(lang, "photo.shop_similar_results"))
 	for i, result := range results {
 		line := fmt.Sprintf("%d. %s", i+1, result.Title)
 		if result.Price != "" {
@@ -75,17 +77,17 @@ func (m *photoManager) shop(ctx context.Context, owner string, product photo.Pro
 	}
 }
 
-func productDescription(product photo.ProductDescription) string {
+func productDescription(product photo.ProductDescription, lang string) string {
 	words := nonEmpty([]string{product.Color, product.Type})
-	description := "Похоже, это " + strings.Join(words, " ") + "."
+	description := i18n.T(lang, "photo.shop_looks_like", strings.Join(words, " "))
 	if product.Material != "" {
-		description += " Материал: " + product.Material + "."
+		description += " " + i18n.T(lang, "photo.shop_material", product.Material)
 	}
 	if product.Brand != "" {
-		description += " Видимый бренд: " + product.Brand + "."
+		description += " " + i18n.T(lang, "photo.shop_brand", product.Brand)
 	}
 	if len(product.Features) > 0 {
-		description += " Признаки: " + strings.Join(product.Features, ", ") + "."
+		description += " " + i18n.T(lang, "photo.shop_features", strings.Join(product.Features, ", "))
 	}
 	return description
 }

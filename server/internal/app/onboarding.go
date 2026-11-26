@@ -9,12 +9,11 @@ import (
 	"unicode"
 
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/onboarding"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/usage"
 )
-
-const inviteWaitlistText = "Ziz сейчас в закрытом тесте. Оставь заявку — напишу, когда будет место."
 
 type accessResult struct {
 	allowed bool
@@ -24,6 +23,7 @@ type accessResult struct {
 // allowIncoming applies the configured access mode. It owns all admission
 // side effects so a retried messenger update cannot create a second user.
 func (a *app) allowIncoming(ctx context.Context, r router, handle, text string, identities []string) accessResult {
+	lang := a.userLang(handle)
 	if a.onboarding == nil {
 		if a.cfg.Allowed(append([]string{handle}, identities...)...) {
 			return accessResult{allowed: true}
@@ -75,7 +75,7 @@ func (a *app) allowIncoming(ctx context.Context, r router, handle, text string, 
 			if !errors.Is(err, onboarding.ErrInvalidCode) {
 				a.log.Warn("onboarding: redeem invite", "err", err)
 			}
-			_ = r.Send(ctx, handle, "Код не подошёл. "+inviteWaitlistText)
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.invite_code_wrong")+" "+i18n.T(lang, "onboarding.waitlist_notice"))
 			return accessResult{}
 		}
 		a.offerWaitlist(ctx, r, handle)
@@ -84,11 +84,11 @@ func (a *app) allowIncoming(ctx context.Context, r router, handle, text string, 
 		user, fresh, admitted, err := a.onboarding.AdmitOpen(handle, a.cfg.NewUsersPerDay, a.cfg.Location, a.cfg.InvitesPerUser, a.now())
 		if err != nil {
 			a.log.Warn("onboarding: admit open user", "err", err)
-			_ = r.Send(ctx, handle, "Не получилось открыть доступ. Попробуй чуть позже.")
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.access_failed"))
 			return accessResult{}
 		}
 		if !admitted {
-			_ = r.Send(ctx, handle, "На сегодня новые места закончились. "+inviteWaitlistText)
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.no_spots_today")+" "+i18n.T(lang, "onboarding.waitlist_notice"))
 			return accessResult{}
 		}
 		if fresh {
@@ -122,7 +122,8 @@ func (a *app) explicitlyAllowed(handle string, identities []string) bool {
 
 func (a *app) closedTestReply(ctx context.Context, r router, handle string) {
 	a.log.Info("not admitted", "handle", handle)
-	_ = r.Send(ctx, handle, "Привет! Я Ziz, сейчас в закрытом тесте 🔒\nТвой id: "+handle+"\nПопроси создателя добавить его в список.")
+	lang := a.userLang(handle)
+	_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.closed_test", handle))
 }
 
 // inviteCode accepts only a standalone Ziz-shaped code. Ordinary messages in
@@ -167,23 +168,22 @@ func (a *app) showOnboarding(ctx context.Context, r router, handle string) {
 		a.log.Warn("onboarding: mark welcome", "err", err)
 		return
 	}
-	text := "Привет, я Ziz — личный ИИ-помощник. Помогаю доводить дела до результата.\n\n" +
-		"Например: «сделай сайт для дня рождения», «напомни позвонить маме в пятницу», «собери документ» или «позвони в ресторан и узнай, есть ли столик».\n\n" +
-		"Я храню наш чат, чтобы помогать. Подробно: " + a.cfg.PrivacyURL + ". Удалить всё — «удали мои данные»."
+	lang := a.userLang(handle)
+	text := i18n.T(lang, "onboarding.welcome", a.cfg.PrivacyURL)
 	if err := r.Send(ctx, handle, text); err != nil {
 		a.log.Warn("onboarding: send welcome", "err", err)
 		return
 	}
-	a.askOnboardingChoice(ctx, r, handle)
+	a.askOnboardingChoice(ctx, r, handle, lang)
 }
 
-func (a *app) askOnboardingChoice(ctx context.Context, r router, handle string) {
-	choices := rich.Choices{Title: "С чего начнём?", Buttons: []rich.Choice{
-		{Label: "Понятно, начнём", Value: "onboarding_start"},
-		{Label: "Что ты умеешь?", Value: "onboarding_capabilities"},
+func (a *app) askOnboardingChoice(ctx context.Context, r router, handle, lang string) {
+	choices := rich.Choices{Title: i18n.T(lang, "onboarding.choice_title"), Buttons: []rich.Choice{
+		{Label: i18n.T(lang, "onboarding.choice_start"), Value: "onboarding_start"},
+		{Label: i18n.T(lang, "onboarding.choice_capabilities"), Value: "onboarding_capabilities"},
 	}}
 	if a.actions == nil {
-		_ = r.Send(ctx, handle, "Понятно, начнём / Что ты умеешь?")
+		_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.choice_start")+" / "+i18n.T(lang, "onboarding.choice_capabilities"))
 		return
 	}
 	if err := newRichManager(a, r, nil).AskChoice(ctx, handle, nil, choices); err != nil {
@@ -212,16 +212,27 @@ func (a *app) maybeShowPrivacyUpdate(ctx context.Context, r router, handle strin
 		a.log.Warn("onboarding: update privacy version", "err", err)
 		return false
 	}
-	_ = r.Send(ctx, handle, "Обновил политику конфиденциальности. Подробно: "+a.cfg.PrivacyURL+". Продолжая пользоваться Ziz, ты принимаешь обновление.")
+	lang := a.userLang(handle)
+	_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.privacy_updated", a.cfg.PrivacyURL))
 	return true
 }
 
 // handleOnboardingText consumes server-owned choice payloads and a typed
 // waitlist request before normal access checks, so text-only channels work.
 func (a *app) handleOnboardingText(ctx context.Context, r router, handle, text, name string) bool {
+	lang := a.userLang(handle)
 	normalized := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	// The waitlist phrase is matched in all three locales, not just ru:
+	// offerWaitlist's text-only fallback literally instructs the person to
+	// type it back (i18n.T(lang, "onboarding.waitlist_type_instruction")),
+	// so whichever language that instruction went out in must also be
+	// recognized here — unlike internal/agent/mydata.go's Russian-only
+	// fast path, there is no model-tool fallback for this one.
 	switch normalized {
-	case "onboarding_waitlist", "хочу в лист ожидания":
+	case "onboarding_waitlist",
+		strings.ToLower(i18n.T("ru", "onboarding.waitlist_phrase")),
+		strings.ToLower(i18n.T("kk", "onboarding.waitlist_phrase")),
+		strings.ToLower(i18n.T("en", "onboarding.waitlist_phrase")):
 		if a.onboarding == nil {
 			return false
 		}
@@ -232,13 +243,13 @@ func (a *app) handleOnboardingText(ctx context.Context, r router, handle, text, 
 		entry, added, err := a.onboarding.JoinWaitlist(channelName(handle), handle, strings.TrimSpace(name), from, a.now())
 		if err != nil {
 			a.log.Warn("onboarding: add waitlist", "err", err)
-			_ = r.Send(ctx, handle, "Не получилось записать в лист ожидания. Попробуй ещё раз чуть позже.")
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.waitlist_failed"))
 			return true
 		}
 		if added {
-			_ = r.Send(ctx, handle, fmt.Sprintf("Записал в лист ожидания, номер %d. Напишу, когда появится место.", entry.Number))
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.waitlist_added", entry.Number))
 		} else {
-			_ = r.Send(ctx, handle, fmt.Sprintf("Ты уже в листе ожидания, номер %d. Напишу, когда появится место.", entry.Number))
+			_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.waitlist_already", entry.Number))
 		}
 		return true
 	case "onboarding_start":
@@ -249,7 +260,7 @@ func (a *app) handleOnboardingText(ctx context.Context, r router, handle, text, 
 			return false
 		}
 		a.recordOnboardingConsent(handle)
-		_ = r.Send(ctx, handle, "Поехали. Что сделаем первым?")
+		_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.lets_go"))
 		return true
 	case "onboarding_capabilities":
 		if a.onboarding == nil {
@@ -259,7 +270,7 @@ func (a *app) handleOnboardingText(ctx context.Context, r router, handle, text, 
 			return false
 		}
 		a.recordOnboardingConsent(handle)
-		_ = r.Send(ctx, handle, "Могу сделать сайт по твоему сообщению, поставить напоминание, собрать документ, найти варианты и позвонить в заведение за тебя. С чего начнём?")
+		_ = r.Send(ctx, handle, i18n.T(lang, "onboarding.capabilities"))
 		return true
 	default:
 		return false
@@ -276,14 +287,17 @@ func (a *app) recordOnboardingConsent(handle string) {
 }
 
 func (a *app) offerWaitlist(ctx context.Context, r router, handle string) {
+	lang := a.userLang(handle)
+	notice := i18n.T(lang, "onboarding.waitlist_notice")
+	fallback := notice + i18n.T(lang, "onboarding.waitlist_type_instruction", i18n.T(lang, "onboarding.waitlist_phrase"))
 	if a.actions == nil {
-		_ = r.Send(ctx, handle, inviteWaitlistText+"\n\nНапиши: хочу в лист ожидания")
+		_ = r.Send(ctx, handle, fallback)
 		return
 	}
-	choices := rich.Choices{Title: inviteWaitlistText, Buttons: []rich.Choice{{Label: "Хочу в лист ожидания", Value: "onboarding_waitlist"}}}
+	choices := rich.Choices{Title: notice, Buttons: []rich.Choice{{Label: i18n.T(lang, "onboarding.waitlist_button_label"), Value: "onboarding_waitlist"}}}
 	if err := newRichManager(a, r, nil).AskChoice(ctx, handle, nil, choices); err != nil {
 		a.log.Warn("onboarding: offer waitlist", "err", err)
-		_ = r.Send(ctx, handle, inviteWaitlistText+"\n\nНапиши: хочу в лист ожидания")
+		_ = r.Send(ctx, handle, fallback)
 	}
 }
 
@@ -378,7 +392,7 @@ func (a *app) handleOnboardingOperator(ctx context.Context, r router, operator, 
 			return true
 		}
 		a.recordNewUser(ctx, user)
-		_ = r.Send(ctx, entry.Handle, "Ты в Ziz!")
+		_ = r.Send(ctx, entry.Handle, i18n.T(a.userLang(entry.Handle), "onboarding.welcomed"))
 		a.showOnboarding(ctx, r, entry.Handle)
 		_ = r.Send(ctx, replyTo, "Готово: "+firstNonEmpty(entry.Name, entry.Handle)+" теперь в Ziz.")
 		return true

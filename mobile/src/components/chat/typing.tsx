@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui/text';
+import { useT } from '@/i18n';
 import { useColors } from '@/theme/use-theme';
 
 function Dot({ delay, color }: { delay: number; color: string }) {
@@ -17,8 +18,9 @@ function Dot({ delay, color }: { delay: number; color: string }) {
 // Three animated dots — the only "thinking" signal, same as on the Mac.
 export function Typing({ who }: { who?: string }) {
   const c = useColors();
+  const t = useT();
   return (
-    <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={{ alignSelf: 'flex-start', marginVertical: 4 }} accessibilityLabel={`${who ?? 'Ziz'} печатает`}>
+    <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={{ alignSelf: 'flex-start', marginVertical: 4 }} accessibilityLabel={t('typing.a11y', who ?? 'Ziz')}>
       {who ? (
         <Text variant="caption" tone="secondary" style={{ marginLeft: 14, marginBottom: 3 }}>
           {who}

@@ -6,12 +6,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
-func linkHost(raw string) string {
+func linkHost(raw, lang string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "Ссылка"
+		return i18n.T(lang, "mobile.capture_link_fallback")
 	}
 	return u.Host
 }
@@ -29,6 +31,11 @@ func linkHost(raw string) string {
 // instead of actually sending.
 type Capture struct {
 	Owner string
+	// Lang is the owner's store.User.Lang (internal/i18n), set once at
+	// NewCapture — Messages uses it for the handful of fixed labels this
+	// package itself generates (a link card's fallback host/kicker, a
+	// generated document's host label), since none of that is model text.
+	Lang string
 
 	mu    sync.Mutex
 	items []capturedItem
@@ -69,7 +76,7 @@ type capturedItem struct {
 }
 
 // NewCapture starts an empty capture for owner.
-func NewCapture(owner string) *Capture { return &Capture{Owner: owner} }
+func NewCapture(owner, lang string) *Capture { return &Capture{Owner: owner, Lang: lang} }
 
 func (c *Capture) add(it capturedItem) {
 	c.mu.Lock()
@@ -149,10 +156,10 @@ func (c *Capture) Messages(chatID string, assistant Author, idGen func() string,
 				only := it.items[0]
 				kicker := it.text
 				if kicker == "" {
-					kicker = "ССЫЛКА"
+					kicker = i18n.T(c.Lang, "mobile.capture_link_kicker")
 				}
 				m.Type, m.Title, m.URL = "link", only.Title, only.URL
-				m.Host = linkHost(only.URL)
+				m.Host = linkHost(only.URL, c.Lang)
 				m.Cover = &Cover{BG: "#CFE3FF", FG: "#1446CC", Kicker: kicker, Headline: only.Title}
 				break
 			}
@@ -168,8 +175,8 @@ func (c *Capture) Messages(chatID string, assistant Author, idGen func() string,
 		case capturedImage:
 			m.Type, m.URI, m.Text = "image", it.imageURL, it.imageCaption
 		case capturedDocument:
-			m.Type, m.Title, m.Host, m.URL = "link", it.docFilename, "Документ", it.docURL
-			m.Cover = &Cover{BG: "#111114", FG: "#FFFFFF", Kicker: "ФАЙЛ", Headline: it.docFilename}
+			m.Type, m.Title, m.Host, m.URL = "link", it.docFilename, i18n.T(c.Lang, "mobile.capture_document_host"), it.docURL
+			m.Cover = &Cover{BG: "#111114", FG: "#FFFFFF", Kicker: i18n.T(c.Lang, "mobile.capture_file_kicker"), Headline: it.docFilename}
 		case capturedSeatmap:
 			m.Type, m.Title, m.Rows = "seatmap", it.seatmapTitle, it.seatmapRows
 		}

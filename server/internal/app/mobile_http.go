@@ -18,8 +18,18 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/httpx"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
 )
+
+// mobileLang is for routes with no resolved handle yet (bad/missing token,
+// an unrecognized handle at auth/start) — the mobile app's own
+// Accept-Language, same fallback /privacy and other anonymous pages use.
+// Once a handle is known, prefer a.userLang(handle) instead: it reflects
+// what the person actually typed, not just their OS locale.
+func (a *app) mobileLang(r *http.Request) string {
+	return i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+}
 
 // mobileState bundles every piece of internal/mobileapi state the app needs
 // once ZIZ_MOBILE=on — one field on *app instead of one per store, so other
@@ -124,13 +134,13 @@ func (a *app) mobileAuthed(next func(w http.ResponseWriter, r *http.Request, han
 		token, ok := bearerToken(r)
 		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeMobileError(w, http.StatusUnauthorized, "Нужен вход в приложение")
+			writeMobileError(w, http.StatusUnauthorized, i18n.T(a.mobileLang(r), "mobile.login_required"))
 			return
 		}
 		handle, ok := a.mobile.auth.Resolve(token)
 		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeMobileError(w, http.StatusUnauthorized, "Сессия истекла, войдите заново")
+			writeMobileError(w, http.StatusUnauthorized, i18n.T(a.mobileLang(r), "mobile.session_expired"))
 			return
 		}
 		next(w, r, handle)
@@ -274,9 +284,8 @@ func (a *app) resolveMobilePhone(normalized string) (handle, channel string, fou
 	return best.handle, best.channel, true
 }
 
-const mobileCodeText = "Код для входа в приложение Ziz: %s. Никому не сообщайте. Если это не вы — просто проигнорируйте."
-
 func (a *app) handleMobileAuthStart(w http.ResponseWriter, r *http.Request) {
+	lang := a.mobileLang(r)
 	var in struct {
 		Handle string `json:"handle"`
 	}
@@ -285,19 +294,22 @@ func (a *app) handleMobileAuthStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ok, err := a.mobile.auth.Allow("ip:" + clientIP(r)); err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Техническая ошибка, попробуйте позже")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.technical_error"))
 		return
 	} else if !ok {
-		writeMobileError(w, http.StatusTooManyRequests, "Слишком много запросов с этого устройства, попробуйте через час")
+		writeMobileError(w, http.StatusTooManyRequests, i18n.T(lang, "mobile.too_many_device_requests"))
 		return
 	}
 	handle, channel, found := a.resolveMobileHandle(r.Context(), in.Handle)
+	if found {
+		lang = a.userLang(handle)
+	}
 	rateKey := "h:" + strings.ToLower(strings.TrimSpace(in.Handle))
 	if ok, err := a.mobile.auth.Allow(rateKey); err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Техническая ошибка, попробуйте позже")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.technical_error"))
 		return
 	} else if !ok {
-		writeMobileError(w, http.StatusTooManyRequests, "Слишком много запросов кода, попробуйте через час")
+		writeMobileError(w, http.StatusTooManyRequests, i18n.T(lang, "mobile.too_many_code_requests"))
 		return
 	}
 	if !found {
@@ -308,19 +320,39 @@ func (a *app) handleMobileAuthStart(w http.ResponseWriter, r *http.Request) {
 	code, err := a.mobile.auth.IssueCode(handle)
 	if err != nil {
 		a.log.Info("mobile: auth/start", "result", "send failed: "+err.Error())
-		writeMobileError(w, http.StatusInternalServerError, "Не получилось отправить код, попробуйте позже")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.code_send_failed"))
 		return
 	}
-	if err := a.mobile.router.Send(r.Context(), handle, fmt.Sprintf(mobileCodeText, code)); err != nil {
+	// mobileCodeText goes to the person's chat channel (Telegram/WhatsApp/
+	// iMessage), not the mobile app itself — translated with the same lang
+	// (the two converge on the same handle/store.User.Lang).
+	if err := a.mobile.router.Send(r.Context(), handle, i18n.T(lang, "mobile.code_text", code)); err != nil {
 		a.log.Info("mobile: auth/start", "result", "send failed: "+err.Error())
-		writeMobileError(w, http.StatusBadGateway, "Не получилось отправить код, попробуйте позже")
+		writeMobileError(w, http.StatusBadGateway, i18n.T(lang, "mobile.code_send_failed"))
 		return
 	}
 	a.log.Info("mobile: auth/start", "result", channel)
 	writeMobileJSON(w, http.StatusOK, map[string]any{"ok": true, "channel": channel})
 }
 
+// mobileAuthErrorText maps one of auth.go's sentinel VerifyCode errors to a
+// translated message — not err.Error(), which is only an internal English/
+// Russian identity string now (see internal/mobileapi/auth.go).
+func mobileAuthErrorText(err error, lang string) string {
+	switch {
+	case errors.Is(err, mobileapi.ErrCodeExpired):
+		return i18n.T(lang, "mobile.code_expired")
+	case errors.Is(err, mobileapi.ErrCodeBlocked):
+		return i18n.T(lang, "mobile.code_blocked")
+	case errors.Is(err, mobileapi.ErrNoPendingCode), errors.Is(err, mobileapi.ErrCodeWrong):
+		return i18n.T(lang, "mobile.code_wrong")
+	default:
+		return i18n.T(lang, "mobile.code_wrong")
+	}
+}
+
 func (a *app) handleMobileAuthVerify(w http.ResponseWriter, r *http.Request) {
+	lang := a.mobileLang(r)
 	var in struct{ Handle, Code string }
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Handle == "" || in.Code == "" {
 		writeMobileError(w, http.StatusBadRequest, `нужен {"handle","code"}`)
@@ -328,22 +360,23 @@ func (a *app) handleMobileAuthVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	handle, _, found := a.resolveMobileHandle(r.Context(), in.Handle)
 	if !found {
-		writeMobileError(w, http.StatusUnauthorized, "Код не подошёл")
+		writeMobileError(w, http.StatusUnauthorized, i18n.T(lang, "mobile.code_wrong"))
 		return
 	}
+	lang = a.userLang(handle)
 	err := a.mobile.auth.VerifyCode(handle, strings.TrimSpace(in.Code))
 	switch {
 	case err == nil:
 	case errors.Is(err, mobileapi.ErrCodeBlocked):
-		writeMobileError(w, http.StatusTooManyRequests, err.Error())
+		writeMobileError(w, http.StatusTooManyRequests, mobileAuthErrorText(err, lang))
 		return
 	default:
-		writeMobileError(w, http.StatusUnauthorized, err.Error())
+		writeMobileError(w, http.StatusUnauthorized, mobileAuthErrorText(err, lang))
 		return
 	}
 	token, err := a.mobile.auth.IssueToken(handle)
 	if err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Техническая ошибка, попробуйте ещё раз")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.technical_error_retry"))
 		return
 	}
 	writeMobileJSON(w, http.StatusOK, map[string]string{"token": token, "name": mobileDisplayName(handle)})

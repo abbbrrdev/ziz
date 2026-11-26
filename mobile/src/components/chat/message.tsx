@@ -9,6 +9,7 @@ import { AIBadge } from '@/components/ui/ai-badge';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { pluralVotes, useLanguage, useT } from '@/i18n';
 import { duration } from '@/lib/format';
 import { radius } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
@@ -62,6 +63,8 @@ function SenderName({ name, ai }: { name: string; ai: boolean }) {
 
 function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: boolean; tail: boolean; onChoice: (t: string) => void; onRetry: (m: PendingMessage) => void }) {
   const c = useColors();
+  const t = useT();
+  const lang = useLanguage();
   switch (m.type) {
     case 'text':
     case 'image':
@@ -69,7 +72,7 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
         <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%', marginBottom: 4 }}>
           <Bubble mine={mine} tail={tail} tint={m.author.color}>
             {m.type === 'image' ? (
-              <Tap onPress={() => WebBrowser.openBrowserAsync(m.uri)} accessibilityLabel="Открыть изображение" accessibilityHint="Откроется во весь экран — оттуда можно сохранить">
+              <Tap onPress={() => WebBrowser.openBrowserAsync(m.uri)} accessibilityLabel={t('message.openImageA11y')} accessibilityHint={t('message.openImageHint')}>
                 <Image source={{ uri: m.uri }} style={{ width: 220, height: 220, borderRadius: 14, marginHorizontal: -9, marginTop: -4, marginBottom: m.text ? 6 : -4 }} contentFit="cover" />
               </Tap>
             ) : null}
@@ -77,7 +80,7 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
           </Bubble>
           {m.reaction === 'heart' ? (
             <View
-              accessibilityLabel="Реакция: сердце"
+              accessibilityLabel={t('message.heartReactionA11y')}
               style={{ position: 'absolute', [mine ? 'left' : 'right']: -14, top: -14, width: 26, height: 26, borderRadius: 13, backgroundColor: c.bubbleIn, borderWidth: 2, borderColor: c.background, alignItems: 'center', justifyContent: 'center' }}>
               <Svg width={13} height={13} viewBox="0 0 24 24">
                 <Path d="M12 21s-8-5-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 10c0 6-8 11-8 11z" fill="#E5484D" />
@@ -85,9 +88,9 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
             </View>
           ) : null}
           {m.failed ? (
-            <Tap onPress={() => onRetry(m)} style={{ alignSelf: 'flex-end', marginTop: 4 }} accessibilityLabel="Отправить снова">
+            <Tap onPress={() => onRetry(m)} style={{ alignSelf: 'flex-end', marginTop: 4 }} accessibilityLabel={t('message.resendA11y')}>
               <Text variant="caption" tone="danger" weight="medium">
-                Не отправлено · Повторить
+                {t('message.notSentResend')}
               </Text>
             </Tap>
           ) : null}
@@ -143,7 +146,7 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Text variant="callout">{o.label}</Text>
                 <Text variant="callout" tone="secondary">
-                  {o.votes} {o.votes === 1 ? 'голос' : o.votes < 5 ? 'голоса' : 'голосов'}
+                  {pluralVotes(lang, o.votes)}
                 </Text>
               </View>
               <View style={{ height: 6, borderRadius: 3, backgroundColor: c.separator }}>

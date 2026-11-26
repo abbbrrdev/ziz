@@ -68,7 +68,7 @@ func (a *app) handleBrowserLink(w http.ResponseWriter, r *http.Request) {
 	tokenJSON, _ := json.Marshal(token)
 	body := `<p>Открываю живой вид браузера Ziz…</p><script>fetch('/s/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:` + string(tokenJSON) + `})}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(x=>location.replace('/s/view/'+x.id)).catch(()=>{document.body.innerHTML='<p>Ссылка уже использована или истекла. Попроси Ziz прислать новую.</p>'})</script>`
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-	web.WriteHTML(w, http.StatusOK, "Живой вид браузера Ziz", body)
+	web.WriteHTML(w, http.StatusOK, "ru", "Живой вид браузера Ziz", body)
 }
 
 func (a *app) handleBrowserRedeem(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +170,7 @@ button{font-size:16px;padding:12px 20px;border:none;border-radius:10px;backgroun
 </style>
 <script>const sid=` + string(idJSON) + `,img=document.getElementById('screen'),status=document.getElementById('status');function refresh(){img.src='/s/view/'+sid+'/shot?t='+Date.now()}setInterval(refresh,1800);refresh();async function act(a){status.textContent='';const r=await fetch('/s/view/'+sid+'/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});if(!r.ok){status.textContent=await r.text()}else{setTimeout(refresh,250)}}img.addEventListener('pointerup',e=>{const r=img.getBoundingClientRect();act({type:'click',x:Math.round((e.clientX-r.left)*1280/r.width),y:Math.round((e.clientY-r.top)*800/r.height)})});img.addEventListener('wheel',e=>{e.preventDefault();act({type:'scroll',x:Math.round(e.offsetX*1280/img.clientWidth),y:Math.round(e.offsetY*800/img.clientHeight),scroll_y:Math.round(e.deltaY)})},{passive:false});document.getElementById('send').onclick=()=>{const x=document.getElementById('text');if(x.value){act({type:'type',text:x.value});x.value=''}};document.getElementById('text').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('send').click()}})</script>`
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-	web.WriteHTML(w, http.StatusOK, "Живой вид браузера Ziz", body)
+	web.WriteHTML(w, http.StatusOK, "ru", "Живой вид браузера Ziz", body)
 }
 
 func (a *app) handleBrowserShot(w http.ResponseWriter, r *http.Request) {

@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/photoedit"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -75,13 +77,14 @@ func (m *photoEditManager) Run(ctx context.Context, owner string, image []byte, 
 }
 
 func (m *photoEditManager) run(ctx context.Context, owner string, image []byte, mime string, action photoedit.Action, captionText, refusalSource string) {
-	if reason := photoedit.RefusalReason(refusalSource); reason != "" {
+	lang := m.a.userLang(owner)
+	if reason := photoedit.RefusalReason(refusalSource, lang); reason != "" {
 		_ = m.r.Send(ctx, owner, reason)
 		return
 	}
 	date := m.a.now().In(m.a.cfg.Location).Format(time.DateOnly)
 	if !m.store.Allow(owner, date, m.perDay) {
-		_ = m.r.Send(ctx, owner, fmt.Sprintf("На сегодня лимит редактирования фото закончился (%d в день).", m.perDay))
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photoedit.daily_limit", m.perDay))
 		return
 	}
 	stop := showTyping(ctx, m.r, owner)
@@ -89,7 +92,14 @@ func (m *photoEditManager) run(ctx context.Context, owner string, image []byte, 
 	stop()
 	if err != nil {
 		m.a.log.Warn("photoedit: edit", "owner", owner, "action", action, "err", err)
-		_ = m.r.Send(ctx, owner, "Не получилось отредактировать фото: "+err.Error())
+		switch {
+		case errors.Is(err, errPhotoEditNoCaptionText):
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photoedit.no_caption_text"))
+		case errors.Is(err, photoedit.ErrUnsupported):
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photoedit.not_configured"))
+		default:
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photoedit.edit_failed", err.Error()))
+		}
 		return
 	}
 	if err := m.store.Mark(owner, date); err != nil {
@@ -102,14 +112,19 @@ func (m *photoEditManager) run(ctx context.Context, owner string, image []byte, 
 		}
 	}
 	if err := m.r.SendDocument(ctx, owner, "photo."+extFor(mimeOut), result); err != nil {
-		_ = m.r.Send(ctx, owner, "Готово, но не смог отправить файл.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photoedit.send_failed"))
 	}
 }
+
+// errPhotoEditNoCaptionText is a sentinel, not prose — run's error handling
+// picks the translated message, so this text (never shown to anyone) only
+// needs to be distinct enough to identify.
+var errPhotoEditNoCaptionText = errors.New("no caption text given")
 
 func (m *photoEditManager) edit(ctx context.Context, image []byte, mime string, action photoedit.Action, captionText string) ([]byte, string, error) {
 	if action == photoedit.AddCaption {
 		if strings.TrimSpace(captionText) == "" {
-			return nil, "", fmt.Errorf("не понял, какой текст написать — напиши его в кавычках")
+			return nil, "", errPhotoEditNoCaptionText
 		}
 		return photoedit.DrawCaption(image, captionText)
 	}

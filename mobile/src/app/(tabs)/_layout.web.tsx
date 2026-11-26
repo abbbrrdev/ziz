@@ -3,23 +3,25 @@ import { Pressable } from 'react-native';
 
 import { Glass } from '@/components/ui/glass';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { useT } from '@/i18n';
 import { useColors, useIsDark } from '@/theme/use-theme';
 
 // Web has no system tab bar: draw the concept's floating glass bar.
 export default function TabsLayoutWeb() {
+  const t = useT();
   return (
     <Tabs>
       <TabSlot style={{ flex: 1 }} />
       <TabList asChild>
         <Glass style={{ position: 'absolute', left: 20, right: 20, bottom: 28, borderRadius: 34, padding: 5, flexDirection: 'row' }}>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton icon="chat" label="Чаты" />
+            <TabButton icon="chat" label={t('tabs.chats')} />
           </TabTrigger>
           <TabTrigger name="heroes" href="/heroes" asChild>
-            <TabButton icon="star" label="Герои" />
+            <TabButton icon="star" label={t('tabs.heroes')} />
           </TabTrigger>
           <TabTrigger name="skills" href="/skills" asChild>
-            <TabButton icon="grid" label="Навыки" />
+            <TabButton icon="grid" label={t('tabs.skills')} />
           </TabTrigger>
         </Glass>
       </TabList>

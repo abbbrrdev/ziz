@@ -13,11 +13,16 @@ const (
 )
 
 // Request is research_start's input. MaxPages is internal/app's
-// ZIZ_RESEARCH_MAX_PAGES (0 means use DefaultMaxPages).
+// ZIZ_RESEARCH_MAX_PAGES (0 means use DefaultMaxPages). Lang
+// (internal/i18n) is the requesting person's store.User.Lang — carried
+// through to Report so the handful of fixed headings/fallbacks ToDocxSpec/
+// ChatSummary add around the model's own (already person-language) answers
+// aren't the only part of the document left in Russian.
 type Request struct {
 	Topic    string
 	Details  string
 	MaxPages int
+	Lang     string
 }
 
 const DefaultMaxPages = 25
@@ -93,6 +98,7 @@ type summary struct {
 // docgen.DocxSpec, and everything internal/app needs for the short chat
 // summary.
 type Report struct {
+	Lang           string
 	Topic          string
 	Title          string
 	Summary        string

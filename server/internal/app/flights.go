@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/flights"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/watch"
@@ -46,7 +47,7 @@ type flightManager struct {
 	provider flights.Provider
 }
 
-const flightsCacheNote = "Цены из кэша Aviasales, точная цена — на сайте при покупке."
+func flightsCacheNote(lang string) string { return i18n.T(lang, "flights.cache_note") }
 
 func (m *flightManager) Search(ctx context.Context, owner string, req agent.FlightSearchRequest) (string, error) {
 	origin, ok := flights.ResolveCity(req.Origin)
@@ -96,33 +97,35 @@ func (m *flightManager) Search(ctx context.Context, owner string, req agent.Flig
 }
 
 func (m *flightManager) replyNothingBelowLimit(ctx context.Context, owner, routeLabel string, maxPrice float64, offers []flights.Offer) {
+	lang := m.a.userLang(owner)
 	best, ok := flights.CheapestOverall(offers)
 	if !ok {
-		_ = m.r.Send(ctx, owner, fmt.Sprintf("Не нашёл билетов %s на эти даты. %s", routeLabel, flightsCacheNote))
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "flights.none_found", routeLabel, flightsCacheNote(lang)))
 		return
 	}
 	var text string
 	if maxPrice > 0 {
-		text = fmt.Sprintf("Дешевле %.0f ₸ %s не нашёл. Самый дешёвый вариант — %s", maxPrice, routeLabel, flightOfferLine(best))
+		text = i18n.T(lang, "flights.cheapest_below_limit_missing", maxPrice, routeLabel, flightOfferLine(best, lang))
 	} else {
-		text = fmt.Sprintf("Самый дешёвый вариант %s — %s", routeLabel, flightOfferLine(best))
+		text = i18n.T(lang, "flights.cheapest_overall", routeLabel, flightOfferLine(best, lang))
 	}
-	_ = m.r.Send(ctx, owner, text+"\n\n"+flightsCacheNote)
+	_ = m.r.Send(ctx, owner, text+"\n\n"+flightsCacheNote(lang))
 }
 
 // reply shows the ranked offers as a rich card (Telegram) or plain text
 // (WhatsApp/iMessage) — rich.Options needs at least 2 items, so a single
 // surviving offer always goes out as plain text instead.
 func (m *flightManager) reply(ctx context.Context, owner, routeLabel string, offers []flights.Offer) {
+	lang := m.a.userLang(owner)
 	if len(offers) == 1 {
-		_ = m.r.Send(ctx, owner, "Билеты "+routeLabel+":\n"+flightOfferLine(offers[0])+"\n\n"+flightsCacheNote)
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "flights.tickets_title", routeLabel)+":\n"+flightOfferLine(offers[0], lang)+"\n\n"+flightsCacheNote(lang))
 		return
 	}
 	items := make([]rich.Option, len(offers))
 	for i, o := range offers {
-		items[i] = rich.Option{Title: flightOfferTitle(o), Subtitle: flightOfferSubtitle(o), Price: fmt.Sprintf("от %.0f ₸", o.Price), URL: o.Link}
+		items[i] = rich.Option{Title: flightOfferTitle(o), Subtitle: flightOfferSubtitle(o, lang), Price: i18n.T(lang, "flights.price_from", o.Price), URL: o.Link}
 	}
-	opts := rich.Options{Title: "Билеты " + routeLabel, Items: items, Note: flightsCacheNote, Ephemeral: true}
+	opts := rich.Options{Title: i18n.T(lang, "flights.tickets_title", routeLabel), Items: items, Note: flightsCacheNote(lang), Ephemeral: true}
 	if m.rich == nil {
 		_ = m.r.Send(ctx, owner, opts.PlainList())
 		return
@@ -165,31 +168,31 @@ func flightOfferTitle(o flights.Offer) string {
 	return o.DepartureAt.Format("02.01 15:04")
 }
 
-func flightOfferSubtitle(o flights.Offer) string {
+func flightOfferSubtitle(o flights.Offer, lang string) string {
 	var b strings.Builder
 	b.WriteString(o.Airline)
 	if o.Transfers == 0 {
-		b.WriteString(" · прямой")
+		b.WriteString(" · " + i18n.T(lang, "flights.direct"))
 	} else {
-		b.WriteString(fmt.Sprintf(" · %d пересадка(и)", o.Transfers))
+		b.WriteString(" · " + i18n.T(lang, "flights.transfers", o.Transfers))
 	}
 	if !o.ReturnAt.IsZero() {
-		fmt.Fprintf(&b, " · обратно %s", o.ReturnAt.Format("02.01 15:04"))
+		b.WriteString(" · " + i18n.T(lang, "flights.return_at", o.ReturnAt.Format("02.01 15:04")))
 	}
 	return b.String()
 }
 
-func flightOfferLine(o flights.Offer) string {
+func flightOfferLine(o flights.Offer, lang string) string {
 	arrival := o.DepartureAt
 	if o.DurationMinutes > 0 {
 		arrival = o.DepartureAt.Add(time.Duration(o.DurationMinutes) * time.Minute)
 	}
-	direct := "прямой"
+	direct := i18n.T(lang, "flights.direct")
 	if o.Transfers > 0 {
-		direct = fmt.Sprintf("%d пересадка(и)", o.Transfers)
+		direct = i18n.T(lang, "flights.transfers", o.Transfers)
 	}
-	line := fmt.Sprintf("%s, %s–%s, %s, %s, от %.0f ₸",
-		o.DepartureAt.Format("02.01"), o.DepartureAt.Format("15:04"), arrival.Format("15:04"), o.Airline, direct, o.Price)
+	line := fmt.Sprintf("%s, %s–%s, %s, %s, %s",
+		o.DepartureAt.Format("02.01"), o.DepartureAt.Format("15:04"), arrival.Format("15:04"), o.Airline, direct, i18n.T(lang, "flights.price_from", o.Price))
 	if o.Link != "" {
 		line += "\n" + o.Link
 	}

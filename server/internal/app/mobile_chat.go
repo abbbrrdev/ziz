@@ -11,15 +11,17 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
-	"github.com/rauan/ziz/internal/sites"
 	"github.com/rauan/ziz/internal/usage"
 )
 
 // zizAuthor/meAuthor are the only two participants the mobile app's "ziz"
 // chat ever has — there is no group chat and heroes aren't live yet.
 func zizAuthor() mobileapi.Author { return mobileapi.Author{ID: "ziz", Name: "Ziz", IsAI: true} }
-func meAuthor() mobileapi.Author  { return mobileapi.Author{ID: "me", Name: "Вы", IsMe: true} }
+func meAuthor(lang string) mobileapi.Author {
+	return mobileapi.Author{ID: "me", Name: i18n.T(lang, "mobile.author_me"), IsMe: true}
+}
 
 func newMessageID() string {
 	b := make([]byte, 8)
@@ -33,7 +35,7 @@ func newMessageID() string {
 // intentionally cleared (but present) journal must NOT fall back, or
 // "Очистить" would resurrect old cross-channel history as the preview.
 func (a *app) mobileZizChat(handle string) mobileapi.Chat {
-	chat := mobileapi.Chat{ID: "ziz", Kind: "ziz", Title: "Ziz", Avatar: mobileapi.Avatar{Kind: "ziz"}, IsAI: true, LastMessage: "Напишите Ziz", UpdatedAt: iso(time.Now())}
+	chat := mobileapi.Chat{ID: "ziz", Kind: "ziz", Title: "Ziz", Avatar: mobileapi.Avatar{Kind: "ziz"}, IsAI: true, LastMessage: i18n.T(a.userLang(handle), "mobile.chat_placeholder"), UpdatedAt: iso(time.Now())}
 	entries, err := a.mobile.journal.List(handle)
 	if err == nil && len(entries) > 0 {
 		last := entries[len(entries)-1]
@@ -59,7 +61,7 @@ func (a *app) handleMobileChats(w http.ResponseWriter, _ *http.Request, handle s
 
 func (a *app) handleMobileChat(w http.ResponseWriter, r *http.Request, handle string) {
 	if r.PathValue("id") != "ziz" {
-		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(a.userLang(handle), "mobile.chat_not_found"))
 		return
 	}
 	writeMobileJSON(w, http.StatusOK, a.mobileZizChat(handle))
@@ -79,12 +81,12 @@ func stableJournalID(e mobileapi.JournalEntry) string {
 // JournalEntry.ID — and Rich, when present, is what makes a photo or an
 // invitation link survive a reload instead of degrading to its plain-text
 // line forever.
-func journalMessages(entries []mobileapi.JournalEntry) []mobileapi.Message {
+func journalMessages(entries []mobileapi.JournalEntry, lang string) []mobileapi.Message {
 	out := make([]mobileapi.Message, len(entries))
 	for i, e := range entries {
 		author := zizAuthor()
 		if e.Role == "user" {
-			author = meAuthor()
+			author = meAuthor(lang)
 		}
 		id := e.ID
 		if id == "" {
@@ -117,13 +119,14 @@ func richFromMessage(m mobileapi.Message) *mobileapi.RichPayload {
 }
 
 func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
-		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
 		return
 	}
 	entries, err := a.mobile.journal.List(handle)
 	if err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Не получилось загрузить историю")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.history_load_failed"))
 		return
 	}
 	if before := strings.TrimSpace(r.URL.Query().Get("before")); before != "" {
@@ -141,12 +144,12 @@ func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handl
 	if n := len(entries); n > page {
 		entries = entries[n-page:]
 	}
-	writeMobileJSON(w, http.StatusOK, map[string]any{"messages": journalMessages(entries)})
+	writeMobileJSON(w, http.StatusOK, map[string]any{"messages": journalMessages(entries, lang)})
 }
 
-func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, _ string) {
+func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, handle string) {
 	if r.PathValue("id") != "ziz" {
-		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(a.userLang(handle), "mobile.chat_not_found"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -159,16 +162,17 @@ func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, _ string)
 // screen. Memory, sites, tokens and anything else "мои данные" (task 41)
 // would touch are untouched.
 func (a *app) handleMobileClearMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
-		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
 		return
 	}
 	if err := a.mobile.journal.Clear(handle); err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.clear_chat_failed"))
 		return
 	}
 	if err := a.store.ClearHistory(handle); err != nil {
-		writeMobileError(w, http.StatusInternalServerError, "Не получилось очистить переписку")
+		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.clear_chat_failed"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -207,29 +211,30 @@ func readMobileSend(r *http.Request) (text string, image []byte, mime string, er
 }
 
 func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, handle string) {
+	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
-		writeMobileError(w, http.StatusNotFound, "Чат не найден")
+		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
 		return
 	}
 	text, image, mime, err := readMobileSend(r)
 	if err != nil {
-		writeMobileError(w, http.StatusBadRequest, "Не получилось прочитать сообщение")
+		writeMobileError(w, http.StatusBadRequest, i18n.T(lang, "mobile.message_read_failed"))
 		return
 	}
 	text = strings.TrimSpace(text)
 	if text == "" && len(image) == 0 {
-		writeMobileError(w, http.StatusBadRequest, "Пустое сообщение")
+		writeMobileError(w, http.StatusBadRequest, i18n.T(lang, "mobile.empty_message"))
 		return
 	}
 
 	now := time.Now()
-	sent := mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: meAuthor(), CreatedAt: iso(now), Type: "text", Text: text}
+	sent := mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: meAuthor(lang), CreatedAt: iso(now), Type: "text", Text: text}
 	journalUserText := text
 	if len(image) > 0 {
 		if url, ferr := a.mobile.router.captureFile(image, mime, "photo.jpg"); ferr == nil {
 			sent.Type, sent.URI, sent.Text = "image", url, text
 		}
-		journalUserText = strings.TrimSpace("[Фото] " + text)
+		journalUserText = strings.TrimSpace(i18n.T(lang, "mobile.photo_prefix") + " " + text)
 	}
 	_ = a.mobile.journal.Append(handle, mobileapi.JournalEntry{ID: sent.ID, Role: "user", Channel: "app", Text: journalUserText, At: now, Rich: richFromMessage(sent)})
 
@@ -243,7 +248,7 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 		agentText = agent.ForwardedNote(content)
 	}
 
-	capture := mobileapi.NewCapture(handle)
+	capture := mobileapi.NewCapture(handle, lang)
 	ctx := mobileapi.WithCapture(r.Context(), capture)
 	if len(image) > 0 && a.photos != nil {
 		a.photos.Incoming(ctx, handle, image, mime, text)
@@ -252,12 +257,16 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 		replies, herr := a.agent.Handle(chatCtx, handle, agentText)
 		if herr != nil {
 			a.log.Error("mobile: agent", "from", handle, "err", herr)
-			writeMobileError(w, http.StatusBadGateway, "Не получилось получить ответ. Попробуйте ещё раз.")
+			writeMobileError(w, http.StatusBadGateway, i18n.T(lang, "mobile.agent_reply_failed"))
 			return
 		}
-		lang := sites.DetectLang(text)
+		// The preview-link captioning below (router.captureSend) uses a
+		// fresh per-message detection, not the stored lang: it only
+		// decides a caption's language, same as internal/sites' own
+		// site_create turns, and is cheap enough to just always redetect.
+		msgLang := i18n.DetectLang(text)
 		for _, line := range replies {
-			a.mobile.router.captureSend(lang, capture, line)
+			a.mobile.router.captureSend(msgLang, capture, line)
 		}
 	}
 

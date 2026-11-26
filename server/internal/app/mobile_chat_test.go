@@ -236,7 +236,7 @@ func TestMobileSeatmapSurvivesJournalRoundTrip(t *testing.T) {
 		t.Fatalf("richFromMessage dropped Rows: %+v", rich)
 	}
 	entry := mobileapi.JournalEntry{Role: "assistant", Channel: "app", Text: "", At: time.Now(), Rich: rich}
-	got := journalMessages([]mobileapi.JournalEntry{entry})
+	got := journalMessages([]mobileapi.JournalEntry{entry}, "ru")
 	if len(got) != 1 || got[0].Type != "seatmap" || len(got[0].Rows) != 1 || len(got[0].Rows[0].Seats) != 2 {
 		t.Fatalf("seatmap did not survive the journal round trip: %+v", got)
 	}

@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // classroomPoll is how often connected Classroom accounts are checked for
@@ -76,7 +76,12 @@ func (a *app) scheduleClassroomReminder(handle, courseName string, w classroom.A
 	if remindAt.Before(now) {
 		remindAt = now.Add(2 * time.Minute) // deadline discovered less than a day out — still worth a prompt reminder
 	}
-	text := fmt.Sprintf("Задание «%s» по курсу «%s» нужно сдать до %s.", w.Title, courseName, w.DueAt.Format("2 January 15:04"))
+	// This reminder is delivered straight by the scheduler (scheduler.go:
+	// s.Sender.Send(ctx, r.Handle, r.Text)), never through the model — so,
+	// unlike a model-composed set_reminder text, it must be translated now,
+	// at creation time, not left for delivery to somehow localize later.
+	lang := a.userLang(handle)
+	text := i18n.T(lang, "classroom.assignment_due", w.Title, courseName, w.DueAt.Format("2 January 15:04"))
 	if _, err := a.store.AddReminder(handle, remindAt, text); err != nil {
 		a.log.Warn("classroom: add reminder", "handle", handle, "assignment", w.ID, "err", err)
 		return

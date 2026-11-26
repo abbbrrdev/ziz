@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/business"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/telegram"
 )
 
@@ -173,15 +174,16 @@ func businessSummary(drafts []business.Draft) string {
 }
 
 func (m *businessManager) sendDraftCard(ctx context.Context, ownerChat int64, d business.Draft) error {
+	lang := m.a.userLang(fmt.Sprintf("tg:%d", ownerChat))
 	name := strings.TrimSpace(d.PeerName)
 	if name == "" {
-		name = "Собеседник"
+		name = i18n.T(lang, "business.peer_fallback_name")
 	}
-	first := telegram.InlineButton{Text: "Отправить", Data: "biz:send:" + d.ID}
+	first := telegram.InlineButton{Text: i18n.T(lang, "business.btn_send"), Data: "biz:send:" + d.ID}
 	if !d.CanReply {
-		first = telegram.InlineButton{Text: "Скопировать", Data: "biz:copy:" + d.ID}
+		first = telegram.InlineButton{Text: i18n.T(lang, "business.btn_copy"), Data: "biz:copy:" + d.ID}
 	}
-	return m.tg.SendCard(ctx, ownerChat, fmt.Sprintf("%s\nЧерновик: %s", name, d.Text), [][]telegram.InlineButton{{first}, {{Text: "Изменить", Data: "biz:edit:" + d.ID}, {Text: "Пропустить", Data: "biz:skip:" + d.ID}}})
+	return m.tg.SendCard(ctx, ownerChat, i18n.T(lang, "business.draft_card", name, d.Text), [][]telegram.InlineButton{{first}, {{Text: i18n.T(lang, "business.btn_edit"), Data: "biz:edit:" + d.ID}, {Text: i18n.T(lang, "business.btn_skip"), Data: "biz:skip:" + d.ID}}})
 }
 
 func (m *businessManager) callback(ctx context.Context, msg telegram.Message) bool {
@@ -189,39 +191,40 @@ func (m *businessManager) callback(ctx context.Context, msg telegram.Message) bo
 	if len(parts) != 3 || parts[0] != "biz" || msg.UserID == 0 {
 		return false
 	}
+	lang := m.a.userLang(fmt.Sprintf("tg:%d", msg.UserID))
 	action, id := parts[1], parts[2]
 	switch action {
 	case "send":
 		if err := m.sendDraft(ctx, msg.UserID, id); err != nil {
 			m.a.log.Warn("telegram business: confirmed send failed", "owner", msg.UserID, "draft", id, "err", err)
-			_ = m.tg.AnswerCallbackAlert(ctx, msg.CallbackID, "Не получилось отправить. Черновик сохранён.")
+			_ = m.tg.AnswerCallbackAlert(ctx, msg.CallbackID, i18n.T(lang, "business.send_failed_draft_kept"))
 			return true
 		}
-		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Отправил")
+		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.sent"))
 	case "copy":
 		d, ok := m.store.Draft(id)
 		if !ok || d.OwnerID != msg.UserID {
-			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Черновик устарел")
+			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.draft_expired"))
 			return true
 		}
 		if err := m.tg.Send(ctx, msg.ChatID, d.Text); err == nil {
 			_ = m.store.SetDraftStatus(id, business.StatusSent)
-			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Текст отдельным сообщением")
+			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.text_as_separate_message"))
 		}
 	case "edit":
 		if err := m.store.SetEditing(msg.UserID, id); err != nil {
-			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Черновик устарел")
+			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.draft_expired"))
 			return true
 		}
-		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Пришли новый текст")
-		_ = m.tg.Send(ctx, msg.ChatID, "Пришли новый текст ответа — покажу его перед отправкой.")
+		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.send_new_text"))
+		_ = m.tg.Send(ctx, msg.ChatID, i18n.T(lang, "business.ask_new_reply_text"))
 	case "skip":
 		d, ok := m.store.Draft(id)
 		if !ok || d.OwnerID != msg.UserID || m.store.SetDraftStatus(id, business.StatusSkipped) != nil {
-			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Черновик устарел")
+			_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.draft_expired"))
 			return true
 		}
-		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Пропустил")
+		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(lang, "business.skipped"))
 	default:
 		return false
 	}
@@ -241,21 +244,27 @@ func (m *businessManager) ownerText(ctx context.Context, chatID, ownerID int64, 
 		}
 		return true
 	}
+	// businessExcludeRE/parseAway/explicitBusinessYes match exact Russian
+	// phrases only, deliberately — this flow is isolated from the model
+	// (see businessManager's own doc comment), so there is no tool
+	// fallback for another language the way my_data has one. Only the
+	// responses below are translated.
+	lang := m.a.userLang(fmt.Sprintf("tg:%d", ownerID))
 	if match := businessExcludeRE.FindStringSubmatch(text); match != nil {
 		name, ok, err := m.store.ExcludeByName(ownerID, match[1])
 		if err != nil {
 			return true
 		}
 		if ok {
-			_ = m.tg.Send(ctx, chatID, "Больше не трогаю чат с "+name+".")
+			_ = m.tg.Send(ctx, chatID, i18n.T(lang, "business.excluded_chat", name))
 		} else {
-			_ = m.tg.Send(ctx, chatID, "Не нашёл такой чат среди последних сообщений.")
+			_ = m.tg.Send(ctx, chatID, i18n.T(lang, "business.excluded_chat_not_found"))
 		}
 		return true
 	}
 	if until, ok := m.parseAway(text); ok {
 		if err := m.store.SetAway(ownerID, until); err == nil {
-			_ = m.tg.Send(ctx, chatID, "Окей, соберу сообщения и пришлю черновики к "+until.In(m.a.cfg.Location).Format("15:04")+".")
+			_ = m.tg.Send(ctx, chatID, i18n.T(lang, "business.away_set", until.In(m.a.cfg.Location).Format("15:04")))
 		}
 		return true
 	}
@@ -265,9 +274,9 @@ func (m *businessManager) ownerText(ctx context.Context, chatID, ownerID int64, 
 			return false
 		}
 		if err := m.sendDraft(ctx, ownerID, d.ID); err != nil {
-			_ = m.tg.Send(ctx, chatID, "Не получилось отправить — черновик сохранён.")
+			_ = m.tg.Send(ctx, chatID, i18n.T(lang, "business.send_failed_draft_kept_period"))
 		} else {
-			_ = m.tg.Send(ctx, chatID, "Отправил.")
+			_ = m.tg.Send(ctx, chatID, i18n.T(lang, "business.sent_period"))
 		}
 		return true
 	}

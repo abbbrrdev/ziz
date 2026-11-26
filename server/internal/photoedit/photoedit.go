@@ -12,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // Action is a closed, small vocabulary — a classifier must never invent a
@@ -141,11 +143,11 @@ var refusalPhrases = []string{
 // that crosses one of задача 38's explicit limits, or "" when it doesn't.
 // It only ever looks at text the person wrote, never the image itself —
 // Ziz has no face-recognition step to decide "whose photo is this".
-func RefusalReason(caption string) string {
+func RefusalReason(caption, lang string) string {
 	lower := strings.ToLower(caption)
 	for _, p := range refusalPhrases {
 		if strings.Contains(lower, p) {
-			return "Не могу так отредактировать фото: не меняю лицо до неузнаваемости, не делаю фото «на документы» с подменой человека, не раздеваю и не редактирую чужие фото без согласия."
+			return i18n.T(lang, "photoedit.refusal")
 		}
 	}
 	return ""

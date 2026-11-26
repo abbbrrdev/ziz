@@ -15,9 +15,14 @@ const IdleTimeout = 10 * time.Minute
 
 type Outcome struct {
 	ID, Owner, TaskID, URL, PaymentURL, Text string
-	HandoffReason                            string
-	Screenshot                               []byte
-	Err                                      error
+	// HandoffReason is empty, or one of RiskReason's/HandoffReason's own
+	// string values (e.g. "payment_url", "password") — a stable code, not
+	// a composed sentence. internal/app/cloudbrowser.go is the only
+	// consumer; it looks the code up in internal/i18n to build the
+	// sentence in the person's own language.
+	HandoffReason string
+	Screenshot    []byte
+	Err           error
 }
 type taskRun struct {
 	id, owner, taskID string
@@ -164,7 +169,7 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction, site 
 			var paymentBlocked *PaymentBlockedError
 			if errors.As(err, &paymentBlocked) {
 				outcome.PaymentURL = paymentBlocked.Risk.PaymentURL
-				outcome.HandoffReason = "Ziz остановился перед оплатой: " + paymentBlocked.Risk.Reason
+				outcome.HandoffReason = string(paymentBlocked.Risk.Reason)
 			}
 			m.finish(outcome)
 			return
@@ -184,14 +189,14 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction, site 
 	shot, _ := s.Screenshot(inspectCtx)
 	url, _ := s.URL(inspectCtx)
 	pageHTML, _ := s.HTML(inspectCtx)
-	handoff := DetectHumanInput(pageHTML)
+	handoff := string(DetectHumanInput(pageHTML))
 	risk, _ := s.PaymentRisk(inspectCtx)
 	var paymentBlocked *PaymentBlockedError
 	if errors.As(err, &paymentBlocked) {
 		risk = paymentBlocked.Risk
 	}
 	if risk.Blocked {
-		handoff = "Ziz остановился перед оплатой: " + risk.Reason
+		handoff = string(risk.Reason)
 	}
 	inspectCancel()
 	m.finish(Outcome{ID: id, Owner: owner, TaskID: taskID, URL: url, PaymentURL: risk.PaymentURL, Text: text, Screenshot: shot, Err: err, HandoffReason: handoff})

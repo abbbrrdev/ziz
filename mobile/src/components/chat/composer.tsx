@@ -7,6 +7,7 @@ import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'r
 import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
+import { useT } from '@/i18n';
 import { fonts } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
@@ -50,6 +51,7 @@ const sendBtnExit: EntryExitAnimationFunction = () => {
 
 export function Composer({ placeholder, onSend, bottomInset }: { placeholder: string; onSend: (d: Draft) => void; bottomInset: number }) {
   const c = useColors();
+  const t = useT();
   const [text, setText] = useState('');
   const [imageUri, setImageUri] = useState<string>();
   const [inputHeight, setInputHeight] = useState(MIN_HEIGHT);
@@ -75,13 +77,13 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
       {imageUri ? (
         <View style={{ marginLeft: 52, marginBottom: 8, flexDirection: 'row' }}>
           <Image source={{ uri: imageUri }} style={{ width: 72, height: 72, borderRadius: 12 }} contentFit="cover" />
-          <Tap onPress={() => setImageUri(undefined)} accessibilityLabel="Убрать фото" style={{ marginLeft: -12, marginTop: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center' }}>
+          <Tap onPress={() => setImageUri(undefined)} accessibilityLabel={t('composer.removePhotoA11y')} style={{ marginLeft: -12, marginTop: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="close" size={12} color={c.background} strokeWidth={2.6} />
           </Tap>
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-        <Tap onPress={pick} accessibilityLabel="Прикрепить фото">
+        <Tap onPress={pick} accessibilityLabel={t('composer.attachPhotoA11y')}>
           <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="plus" size={18} color={c.text} strokeWidth={2.2} />
           </Glass>
@@ -114,7 +116,7 @@ export function Composer({ placeholder, onSend, bottomInset }: { placeholder: st
           />
           {canSend ? (
             <Animated.View entering={sendBtnEnter} exiting={sendBtnExit} style={{ paddingBottom: 4 }}>
-              <Tap haptic onPress={send} accessibilityLabel="Отправить" style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Tap haptic onPress={send} accessibilityLabel={t('composer.sendA11y')} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="send" size={18} color="#FFFFFF" strokeWidth={2.4} />
               </Tap>
             </Animated.View>

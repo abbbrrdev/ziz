@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // Deps is everything Run needs beyond the Request itself. HTTP overrides
@@ -70,7 +72,7 @@ func (r *subResults) set(i int, sr SubReport) {
 
 // snapshot returns a copy of every report so far, plus whether every
 // subquestion actually finished (vs. still carrying its placeholder).
-func (r *subResults) snapshot() ([]SubReport, bool) {
+func (r *subResults) snapshot(lang string) ([]SubReport, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]SubReport, len(r.reports))
@@ -79,7 +81,7 @@ func (r *subResults) snapshot() ([]SubReport, bool) {
 	for i, filled := range r.filled {
 		if !filled {
 			allDone = false
-			out[i].Answer = "Не успел исследовать этот вопрос — закончился общий таймаут."
+			out[i].Answer = i18n.T(lang, "research.subquestion_timed_out")
 		}
 	}
 	return out, allDone
@@ -122,7 +124,7 @@ func Run(ctx context.Context, deps Deps, req Request) (Report, error) {
 		go func(i int, question string, queries []string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			sr := processSubquestion(ctx, deps, pc, bud, reg, req.Topic, question, queries)
+			sr := processSubquestion(ctx, deps, pc, bud, reg, req.Topic, question, queries, req.Lang)
 			results.set(i, sr)
 		}(i, sq.Question, sq.Queries)
 	}
@@ -136,7 +138,7 @@ func Run(ctx context.Context, deps Deps, req Request) (Report, error) {
 	// snapshot is safe even if some goroutines above are still running
 	// (abandoned after ctx.Done()): results is mutex-guarded, so a late
 	// write from an orphaned goroutine race-free, just not read again here.
-	subs, allDone := results.snapshot()
+	subs, allDone := results.snapshot(req.Lang)
 	partial := !allDone || ctx.Err() != nil
 
 	// The summary step gets its own short, independent deadline: a timed-
@@ -149,11 +151,12 @@ func Run(ctx context.Context, deps Deps, req Request) (Report, error) {
 	if err == nil {
 		_ = json.Unmarshal(sumRaw, &sum)
 	} else {
-		sum.Summary = "Не удалось дописать общий вывод — смотри разделы по подвопросам ниже."
+		sum.Summary = i18n.T(req.Lang, "research.summary_incomplete")
 	}
 
 	searches, pages := bud.counts()
 	report := Report{
+		Lang:  req.Lang,
 		Topic: req.Topic, Title: req.Topic, Summary: sum.Summary, ComparisonNote: sum.ComparisonNote,
 		Subreports: subs, Sources: usedSources(subs), Sensitive: IsSensitiveTopic(req.Topic, req.Details),
 		Partial: partial, SearchesUsed: searches, PagesFetched: pages,
@@ -188,7 +191,7 @@ func usedSources(subs []SubReport) []Source {
 // and writes the subquestion's answer from whatever text it got — never an
 // error on its own (a subquestion with no sources still gets an honest
 // "nothing found" answer, matching задача 34's quality rule).
-func processSubquestion(ctx context.Context, deps Deps, pc *pageClient, bud *budget, reg *sourceRegistry, topic, question string, queries []string) SubReport {
+func processSubquestion(ctx context.Context, deps Deps, pc *pageClient, bud *budget, reg *sourceRegistry, topic, question string, queries []string, lang string) SubReport {
 	var candidates []*Source
 	seen := map[string]bool{}
 	for _, q := range queries {
@@ -231,7 +234,7 @@ func processSubquestion(ctx context.Context, deps Deps, pc *pageClient, bud *bud
 	system, user := answerPrompt(topic, question, used, texts)
 	raw, err := askJSONRetry(ctx, deps.Model, system, user, "research_answer", answerSchema(), validateAnswer)
 	if err != nil {
-		return SubReport{Question: question, Answer: "Не удалось получить ответ по этому подвопросу: " + err.Error(), Sources: used}
+		return SubReport{Question: question, Answer: i18n.T(lang, "research.subquestion_answer_failed", err.Error()), Sources: used}
 	}
 	var a subanswer
 	_ = json.Unmarshal(raw, &a)

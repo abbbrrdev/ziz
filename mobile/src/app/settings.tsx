@@ -10,7 +10,8 @@ import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
-import { useSettings, type Appearance } from '@/store/settings';
+import { useT } from '@/i18n';
+import { useSettings, type Appearance, type LanguageSetting } from '@/store/settings';
 import { useColors } from '@/theme/use-theme';
 
 export default function SettingsScreen() {
@@ -18,6 +19,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const s = useSettings();
+  const t = useT();
 
   const connected = s.mode === 'server' && !!s.token;
   const sheet = Platform.OS === 'ios';
@@ -27,10 +29,10 @@ export default function SettingsScreen() {
       {sheet ? (
         <Stack.Screen
           options={{
-            headerTitle: 'Настройки',
+            headerTitle: t('settings.title'),
             headerLeft: () => null,
             headerRight: () => (
-              <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+              <Tap onPress={() => router.back()} accessibilityLabel={t('settings.close')}>
                 <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="close" size={14} color={c.text} strokeWidth={2.4} />
                 </Glass>
@@ -43,10 +45,10 @@ export default function SettingsScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: 6 }}>
           <View style={{ flex: 1 }} />
           <Text variant="headline" accessibilityRole="header">
-            Настройки
+            {t('settings.title')}
           </Text>
           <View style={{ flex: 1, alignItems: 'flex-end' }}>
-            <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+            <Tap onPress={() => router.back()} accessibilityLabel={t('settings.close')}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
               </Glass>
@@ -56,46 +58,61 @@ export default function SettingsScreen() {
       ) : null}
 
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
-        <SectionLabel>ОФОРМЛЕНИЕ</SectionLabel>
+        <SectionLabel>{t('settings.sectionAppearance')}</SectionLabel>
         <Segmented<Appearance>
           grouped
-          label="Тема"
+          label={t('settings.theme')}
           value={s.appearance}
           onChange={s.setAppearance}
           options={[
-            { value: 'system', label: 'Как в системе' },
-            { value: 'light', label: 'Светлая' },
-            { value: 'dark', label: 'Тёмная' },
+            { value: 'system', label: t('settings.themeSystem') },
+            { value: 'light', label: t('settings.themeLight') },
+            { value: 'dark', label: t('settings.themeDark') },
           ]}
           style={{ marginHorizontal: 16 }}
         />
 
-        <SectionLabel>СЕРВЕР ZIZ</SectionLabel>
+        <SectionLabel>{t('settings.sectionLanguage')}</SectionLabel>
+        <Segmented<LanguageSetting>
+          grouped
+          label={t('settings.language')}
+          value={s.language}
+          onChange={s.setLanguage}
+          options={[
+            { value: 'system', label: t('settings.languageSystem') },
+            { value: 'ru', label: t('settings.languageRu') },
+            { value: 'kk', label: t('settings.languageKk') },
+            { value: 'en', label: t('settings.languageEn') },
+          ]}
+          style={{ marginHorizontal: 16 }}
+        />
+
+        <SectionLabel>{t('settings.sectionServer')}</SectionLabel>
         {connected ? (
           <Group>
-            <Row title="Подключено" detail={s.serverUrl.replace(/^https?:\/\//, '')} />
-            <Tap scaleTo={1} onPress={() => { s.signOut(); qc.clear(); }} accessibilityLabel="Выйти">
+            <Row title={t('settings.connected')} detail={s.serverUrl.replace(/^https?:\/\//, '')} />
+            <Tap scaleTo={1} onPress={() => { s.signOut(); qc.clear(); }} accessibilityLabel={t('settings.signOut')}>
               <View style={{ minHeight: 46, paddingHorizontal: 16, justifyContent: 'center' }}>
-                <Text tone="danger">Выйти</Text>
+                <Text tone="danger">{t('settings.signOut')}</Text>
               </View>
             </Tap>
           </Group>
         ) : (
           <Link href="/sign-in" asChild>
             <Link.AppleZoom>
-              <Tap scaleTo={1} accessibilityLabel="Войти на свой сервер Ziz">
+              <Tap scaleTo={1} accessibilityLabel={t('settings.signInA11y')}>
                 <Group>
-                  <Row title="Войти на свой сервер" detail="Демо" right={<Icon name="chevron" size={14} color={c.textMuted} strokeWidth={2.2} />} last />
+                  <Row title={t('settings.signInTitle')} detail={t('settings.demo')} right={<Icon name="chevron" size={14} color={c.textMuted} strokeWidth={2.2} />} last />
                 </Group>
               </Tap>
             </Link.AppleZoom>
           </Link>
         )}
 
-        <SectionLabel>О ПРИЛОЖЕНИИ</SectionLabel>
+        <SectionLabel>{t('settings.sectionAbout')}</SectionLabel>
         <Group>
-          <Row title="Режим" detail={connected ? 'Свой сервер' : 'Демо'} />
-          <Row title="Версия" detail={Constants.expoConfig?.version ?? '—'} last />
+          <Row title={t('settings.mode')} detail={connected ? t('settings.modeServer') : t('settings.demo')} />
+          <Row title={t('settings.version')} detail={Constants.expoConfig?.version ?? '—'} last />
         </Group>
       </ScrollView>
     </View>

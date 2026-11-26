@@ -4,6 +4,7 @@ import { ActivityIndicator, LayoutAnimation, StyleSheet, View } from 'react-nati
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useT } from '@/i18n';
 import { useColors } from '@/theme/use-theme';
 
 import type { PickerStep } from './rows';
@@ -26,6 +27,7 @@ const H_PAD = 16;
 
 export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; onChoice: (text: string) => void; pending: boolean }) {
   const c = useColors();
+  const t = useT();
   const closed = steps.filter((s) => s.answer !== undefined);
   const openStep = steps[steps.length - 1];
   const open = openStep.answer === undefined ? openStep : undefined;
@@ -123,7 +125,7 @@ export function PickerCard({ steps, onChoice, pending }: { steps: PickerStep[]; 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: H_PAD, paddingVertical: 13 }}>
           <ActivityIndicator size="small" color={c.textTertiary} />
           <Text variant="subhead" tone="tertiary">
-            Думаю…
+            {t('picker.thinking')}
           </Text>
         </View>
       ) : null}

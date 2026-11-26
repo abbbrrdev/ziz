@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/photo"
 	"github.com/rauan/ziz/internal/photoedit"
 	"github.com/rauan/ziz/internal/usage"
@@ -60,8 +61,9 @@ func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, 
 }
 
 func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte, mime, caption string) {
+	lang := m.a.userLang(owner)
 	if photoIdentityRequest(caption) {
-		_ = m.r.Send(ctx, owner, "Я не помогаю опознавать людей по фото. Могу поискать одежду или предмет на нём — пришли их крупнее.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.no_person_id"))
 		return
 	}
 	result, ok := m.classify(ctx, owner, image, mime, caption)
@@ -69,11 +71,11 @@ func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte,
 		return
 	}
 	if result.Extracted.HasSensitive {
-		_ = m.r.Send(ctx, owner, "На фото есть чувствительные данные. Я их не храню — лучше пришли только нужный фрагмент без номера карты или ИИН.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.has_sensitive_data"))
 		return
 	}
 	if result.Kind == photo.Person {
-		_ = m.r.Send(ctx, owner, "Я не помогаю опознавать людей по фото. Могу поискать одежду или предмет на нём — пришли их крупнее.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.no_person_id"))
 		return
 	}
 	if m.a.cfg.PhotoShop && photoShopRequest(caption) {
@@ -91,24 +93,24 @@ func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte,
 			m.attachImage(id, image, mime)
 			if err := m.rich.ShowOptions(ctx, owner, nil, options); err != nil {
 				m.forget(id)
-				_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото. Пришли его ещё раз, пожалуйста.")
+				_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.show_actions_failed"))
 			}
 			return
 		}
 		m.forget(id)
-		_ = m.r.Send(ctx, owner, summaryFor(result))
+		_ = m.r.Send(ctx, owner, summaryFor(result, lang))
 		return
 	}
 	id := m.remember(owner, "", "", result)
-	options, ok := privatePhotoOptions(id, result)
+	options, ok := privatePhotoOptions(id, lang, result)
 	if !ok {
 		m.forget(id)
-		_ = m.r.Send(ctx, owner, summaryFor(result))
+		_ = m.r.Send(ctx, owner, summaryFor(result, lang))
 		return
 	}
 	if err := m.rich.ShowOptions(ctx, owner, nil, options); err != nil {
 		m.forget(id)
-		_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото. Пришли его ещё раз, пожалуйста.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.show_actions_failed"))
 	}
 }
 
@@ -126,10 +128,17 @@ func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
 		return
 	}
 	id := m.remember(msg.GroupID, msg.GroupID, msg.Author.ID, result)
-	options, ok := groupPhotoOptions(id, result)
+	// Group bill-splitting replies ("нас 3", "я 1,3", "итог") are matched
+	// deterministically, Russian-only, with no model fallback
+	// (internal/group/bill.go) — unlike the personal path, translating
+	// these button labels/prompts without also updating those matchers
+	// would silently break the flow for anyone else, so this stays
+	// Russian regardless of lang (which groups don't track anyway: see
+	// docs/tasks/52-i18n.md §3, groups aren't detected/classified).
+	options, ok := groupPhotoOptions(id, "", result)
 	if !ok {
 		m.forget(id)
-		m.replyGroup(ctx, msg, summaryFor(result))
+		m.replyGroup(ctx, msg, summaryFor(result, ""))
 		return
 	}
 	if err := m.rich.ShowOptions(ctx, msg.GroupID, &msg, options); err != nil {
@@ -140,9 +149,12 @@ func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
 
 func (m *photoManager) classify(ctx context.Context, owner string, image []byte, mime, caption string) (photo.Classification, bool) {
 	ctx = usage.With(ctx, owner, usage.FeaturePhoto)
+	// owner is msg.GroupID for a group photo — m.a.userLang then resolves
+	// to "" (ru), same as before, since groups aren't language-classified.
+	lang := m.a.userLang(owner)
 	normalized, err := photo.Normalize(photo.Input{Bytes: image, MIME: mime, Caption: caption})
 	if err != nil {
-		_ = m.r.Send(ctx, owner, "Не смог разобрать это изображение: "+err.Error()+". Пришли JPEG или PNG поменьше.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.cant_parse_image", err.Error()))
 		return photo.Classification{}, false
 	}
 	stop := showTyping(ctx, m.r, owner)
@@ -150,11 +162,11 @@ func (m *photoManager) classify(ctx context.Context, owner string, image []byte,
 	stop()
 	if err != nil {
 		m.a.log.Warn("photo: classify", "owner", owner, "err", err)
-		_ = m.r.Send(ctx, owner, "Фото вижу, но сейчас не смог его разобрать. Попробуй прислать чётче или с подписью.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.classify_failed"))
 		return photo.Classification{}, false
 	}
 	if result.Kind == photo.Unknown || result.Confidence < .5 {
-		_ = m.r.Send(ctx, owner, "Не уверен, что на фото. Напиши одним словом, что с ним сделать — помогу.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.unsure_what_it_is"))
 		return photo.Classification{}, false
 	}
 	return result, true
@@ -231,10 +243,11 @@ func photoAction(text string) (id, verb string, ok bool) {
 }
 
 func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) bool {
+	lang := m.a.userLang(owner)
 	if people, ok := parsePeople(text); ok {
 		if id, pending, found := m.awaiting(owner, "people"); found {
 			m.forget(id)
-			_ = m.r.Send(ctx, owner, fmt.Sprintf("Итого %.0f ₸ — по %.0f ₸ на человека.", pending.result.Extracted.Total, roundPhotoMoney(pending.result.Extracted.Total/float64(people))))
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.split_total", pending.result.Extracted.Total, roundPhotoMoney(pending.result.Extracted.Total/float64(people))))
 			return true
 		}
 	}
@@ -244,7 +257,7 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 	if id, pending, found := m.awaiting(owner, "caption_text"); found {
 		m.forget(id)
 		if m.a.photoEdit == nil {
-			_ = m.r.Send(ctx, owner, "Редактирование фото сейчас не настроено.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.edit_not_configured"))
 			return true
 		}
 		m.a.photoEdit.Run(ctx, owner, pending.rawImage, pending.rawMIME, photoedit.AddCaption, text, text)
@@ -257,7 +270,7 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 	keep := verb == "receipt_equal" || verb == "offer_edit" || verb == "edit_add_caption"
 	p, found := m.take(id, owner, "", "", keep)
 	if !found {
-		_ = m.r.Send(ctx, owner, "Эта карточка уже устарела. Пришли фото ещё раз, пожалуйста.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.card_expired"))
 		return true
 	}
 	switch verb {
@@ -268,24 +281,24 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 		p.await = "people"
 		m.pending[id] = p
 		m.mu.Unlock()
-		_ = m.r.Send(ctx, owner, "На сколько человек делим? Напиши число от 2 до 100.")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.ask_people_count"))
 	case "offer_shop":
 		m.shop(ctx, owner, p.result.Extracted.Product)
 	case "offer_calories":
 		if m.a.helperMeal == nil || !m.a.helperMealPhotoCheckIn(ctx, m.r, owner, p.rawImage, p.rawMIME, "") {
-			_ = m.r.Send(ctx, owner, "Сейчас не могу посчитать калории для этого фото.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.calories_unavailable"))
 		}
 	case "offer_edit":
 		m.mu.Lock()
 		p.await = "edit_choice"
 		m.pending[id] = p
 		m.mu.Unlock()
-		if err := m.rich.ShowOptions(ctx, owner, nil, photoEditActionOptions(id)); err != nil {
-			_ = m.r.Send(ctx, owner, "Не получилось показать действия для фото.")
+		if err := m.rich.ShowOptions(ctx, owner, nil, photoEditActionOptions(id, lang)); err != nil {
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.show_actions_failed_short"))
 		}
 	case "edit_remove_bg", "edit_white_bg", "edit_enhance", "edit_business_bg":
 		if m.a.photoEdit == nil {
-			_ = m.r.Send(ctx, owner, "Редактирование фото сейчас не настроено.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.edit_not_configured"))
 			break
 		}
 		m.a.photoEdit.Run(ctx, owner, p.rawImage, p.rawMIME, editActionFor(verb), "", "")
@@ -294,23 +307,23 @@ func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) b
 		p.await = "caption_text"
 		m.pending[id] = p
 		m.mu.Unlock()
-		_ = m.r.Send(ctx, owner, "Какой текст написать на фото?")
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.ask_caption_text"))
 	case "medicine_reminders":
 		m.addReminders(ctx, owner, p.result.Extracted.Reminders, true)
 	case "utility_reminder", "poster_reminder":
-		m.addReminder(ctx, owner, p.result.Extracted.DueAt, reminderText(p.result))
+		m.addReminder(ctx, owner, p.result.Extracted.DueAt, reminderText(p.result, lang))
 	case "poster_calendar":
 		m.addCalendar(ctx, owner, p.result)
 	case "poster_phone":
 		m.savePosterPhone(ctx, owner, p.result)
 	case "document_summary":
-		_ = m.r.Send(ctx, owner, summaryFor(p.result))
+		_ = m.r.Send(ctx, owner, summaryFor(p.result, lang))
 	case "chat_draft":
 		draft := strings.TrimSpace(p.result.Extracted.ReplyDraft)
 		if draft == "" {
-			draft = "Не вижу достаточно текста для черновика ответа."
+			draft = i18n.T(lang, "photo.no_draft_text")
 		}
-		_ = m.r.Send(ctx, owner, "Черновик ответа:\n"+draft)
+		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.reply_draft", draft))
 	default:
 		return false
 	}
@@ -415,7 +428,7 @@ func (m *photoManager) HandleGroup(ctx context.Context, msg group.Message) bool 
 		lines = append(lines, "Когда все отметятся — «Ziz, итог».")
 		m.replyGroup(ctx, msg, strings.Join(lines, "\n"))
 	case "poster_reminder":
-		m.addReminderGroup(ctx, msg, p.result.Extracted.StartsAt, reminderText(p.result))
+		m.addReminderGroup(ctx, msg, p.result.Extracted.StartsAt, reminderText(p.result, ""))
 	default:
 		return false
 	}

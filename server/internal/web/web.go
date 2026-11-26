@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/rauan/ziz/internal/httpx"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 const (
@@ -130,22 +131,26 @@ func writeText(w http.ResponseWriter, status int, body string) {
 	fmt.Fprint(w, body)
 }
 
-func writeHTML(w http.ResponseWriter, status int, title, body string) {
+func writeHTML(w http.ResponseWriter, status int, lang, title, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, `<!doctype html><html lang="ru"><head><meta charset="utf-8">
+	fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s</title></head>
 <body style="font-family:-apple-system,system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;line-height:1.5">
-<h1>%s</h1>%s</body></html>`, title, title, body)
+<h1>%s</h1>%s</body></html>`, lang, title, title, body)
 }
 
 // WriteHTML renders a one-off page for routes registered elsewhere (e.g. the
-// Google OAuth callback), using the same minimal styling as the built-in pages.
-func WriteHTML(w http.ResponseWriter, status int, title, body string) {
-	writeHTML(w, status, title, body)
+// Google OAuth callback, internal/app/connector.go), using the same minimal
+// styling as the built-in pages. lang is internal/i18n's code (e.g. from
+// store.User.Lang via the link's owner, or "ru" where a caller hasn't been
+// updated to resolve a real one yet — see docs/tasks/52-i18n.md's report).
+func WriteHTML(w http.ResponseWriter, status int, lang, title, body string) {
+	writeHTML(w, status, lang, title, body)
 }
 
-func homePage(w http.ResponseWriter, _ *http.Request) {
-	writeHTML(w, http.StatusOK, "Ziz", "<p>Ziz — персональный ИИ-помощник в Telegram и WhatsApp.</p><p><a href=\"/privacy\">Политика конфиденциальности</a></p>")
+func homePage(w http.ResponseWriter, r *http.Request) {
+	lang := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+	writeHTML(w, http.StatusOK, lang, "Ziz", i18n.T(lang, "web.home_body"))
 }

@@ -10,7 +10,7 @@ func TestCaptureContext(t *testing.T) {
 	if _, ok := CaptureFrom(context.Background()); ok {
 		t.Fatal("found a capture in a plain context")
 	}
-	c := NewCapture("tg:1")
+	c := NewCapture("tg:1", "ru")
 	ctx := WithCapture(context.Background(), c)
 	got, ok := CaptureFrom(ctx)
 	if !ok || got != c {
@@ -24,7 +24,7 @@ func idSeq() func() string {
 }
 
 func TestCaptureTranslatesEachKind(t *testing.T) {
-	c := NewCapture("tg:1")
+	c := NewCapture("tg:1", "ru")
 	c.AddText("Готово: поставил напоминаний — 2.")
 	c.AddOptions("Какой зал?", []OptionItem{{Title: "Зал А"}, {Title: "Зал Б"}})
 	c.AddOptions("Билет", []OptionItem{{Title: "Kino Park, 19:00", URL: "https://kino.kz/tickets/42"}})
@@ -64,7 +64,7 @@ func TestCaptureTranslatesEachKind(t *testing.T) {
 // show the distinguishing address and, worse, would send back the same
 // "Del Papa" text for whichever one was tapped.
 func TestCaptureOptionsCarryChoiceAsTheValue(t *testing.T) {
-	c := NewCapture("tg:1")
+	c := NewCapture("tg:1", "ru")
 	c.AddOptions("Филиалы Del Papa", []OptionItem{
 		{Title: "Del Papa", Choice: "Del Papa, ул. Кенесары 42"},
 		{Title: "Del Papa", Choice: "Del Papa, пр. Туран 15"},
@@ -87,7 +87,7 @@ func TestCaptureOptionsCarryChoiceAsTheValue(t *testing.T) {
 }
 
 func TestCapturePlainTextForJournal(t *testing.T) {
-	c := NewCapture("tg:1")
+	c := NewCapture("tg:1", "ru")
 	c.AddText("Привет")
 	c.AddOptions("Выбери", []OptionItem{{Title: "A"}, {Title: "B"}})
 	lines := c.PlainText()

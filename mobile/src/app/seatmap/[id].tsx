@@ -13,6 +13,7 @@ import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useT } from '@/i18n';
 import { useColors } from '@/theme/use-theme';
 
 const MIN_SCALE = 1;
@@ -28,6 +29,7 @@ const MAX_SCALE = 4;
 export default function SeatmapScreen() {
   const { id, chatId } = useLocalSearchParams<{ id: string; chatId: string }>();
   const c = useColors();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const mode = useSettings((s) => s.mode);
@@ -51,13 +53,13 @@ export default function SeatmapScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: insets.top + 8, paddingHorizontal: 14, paddingBottom: 10, gap: 10 }}>
-        <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+        <Tap onPress={() => router.back()} accessibilityLabel={t('seatmap.close')}>
           <Glass interactive style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="close" size={16} color={c.text} strokeWidth={2.2} />
           </Glass>
         </Tap>
         <Text variant="headline" weight="semibold" numberOfLines={1} style={{ flex: 1 }}>
-          {message?.type === 'seatmap' ? message.title : 'Карта мест'}
+          {message?.type === 'seatmap' ? message.title : t('seatmap.title')}
         </Text>
       </View>
 
@@ -66,7 +68,7 @@ export default function SeatmapScreen() {
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
-            Карта мест больше не доступна — вернись в чат и попроси показать места ещё раз.
+            {t('seatmap.stale')}
           </Text>
         </View>
       )}

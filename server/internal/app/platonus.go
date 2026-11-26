@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/browser"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/platonus"
 	"github.com/rauan/ziz/internal/store"
@@ -157,7 +158,7 @@ func (a *app) tickPlatonus(ctx context.Context, d *dispatcher) {
 		if !changed {
 			continue
 		}
-		text := "В Platonus что-то обновилось:\n" + summary
+		text := i18n.T(a.userLang(cred.Owner), "platonus.update_notice", summary)
 		if err := d.out.Send(ctx, cred.Owner, text); err != nil {
 			a.log.Warn("platonus: send", "owner", cred.Owner, "err", err)
 			continue

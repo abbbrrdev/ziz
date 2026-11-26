@@ -19,6 +19,7 @@ import type { Chat } from '@/api/types';
 import { Icon, ZizMark, type IconName } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useT } from '@/i18n';
 import { duration } from '@/lib/format';
 import { heroColor } from '@/theme/tokens';
 
@@ -41,14 +42,15 @@ const lines: Record<string, string[]> = {
 export default function CallScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const t = useT();
   const { data: chat } = useChat(id);
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(true);
 
   useEffect(() => {
-    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const tint = chatTint(chat);
@@ -79,17 +81,17 @@ export default function CallScreen() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ backgroundColor: INK, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 }}>
           <Text weight="semibold" color={tint} style={{ fontSize: 11, lineHeight: 14 }}>
-            ИИ
+            {t('common.ai')}
           </Text>
         </View>
-        <Text variant="headline" weight="regular" color={INK} accessibilityLabel={`Длительность ${duration(seconds)}`}>
+        <Text variant="headline" weight="regular" color={INK} accessibilityLabel={t('call.durationA11y', duration(seconds))}>
           {duration(seconds)}
         </Text>
       </View>
 
       <View style={{ marginTop: 44, width: '100%', backgroundColor: 'rgba(17,17,20,0.08)', borderRadius: 22, padding: 18, minHeight: 150 }}>
         <Text variant="footnote" weight="semibold" color="rgba(17,17,20,0.66)" style={{ marginBottom: 10 }}>
-          {first} говорит
+          {t('call.speaking', first)}
         </Text>
         <Animated.View key={line} entering={FadeInDown.duration(320)} exiting={FadeOutUp.duration(200)}>
           <Text weight="medium" color={INK} style={{ fontSize: 20, lineHeight: 27 }} accessibilityLiveRegion="polite">
@@ -98,22 +100,22 @@ export default function CallScreen() {
         </Animated.View>
       </View>
       <Text variant="footnote" color="rgba(17,17,20,0.7)" style={{ marginTop: 12, textAlign: 'center' }}>
-        Ziz не записывает звонок. Текст исчезнет после завершения.
+        {t('call.noRecording')}
       </Text>
 
       <View style={{ marginTop: 'auto', width: '100%', gap: 22 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-          <CallButton icon="mic" label={muted ? 'Без звука' : 'Микрофон'} active={muted} tint={tint} onPress={() => setMuted((m) => !m)} />
-          <CallButton icon="speaker" label="Динамик" active={speaker} tint={tint} onPress={() => setSpeaker((s) => !s)} />
-          <CallButton icon="addPerson" label="Добавить" tint={tint} onPress={() => {}} />
+          <CallButton icon="mic" label={muted ? t('call.muted') : t('call.mic')} active={muted} tint={tint} onPress={() => setMuted((m) => !m)} />
+          <CallButton icon="speaker" label={t('call.speaker')} active={speaker} tint={tint} onPress={() => setSpeaker((s) => !s)} />
+          <CallButton icon="addPerson" label={t('call.addPerson')} tint={tint} onPress={() => {}} />
         </View>
         <View style={{ alignItems: 'center' }}>
-          <Tap onPress={end} accessibilityLabel="Завершить звонок" style={{ alignItems: 'center', gap: 8 }}>
+          <Tap onPress={end} accessibilityLabel={t('call.endA11y')} style={{ alignItems: 'center', gap: 8 }}>
             <View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: '#E5484D', alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="phoneDown" size={28} color="#FFFFFF" fill />
             </View>
             <Text variant="footnote" color={INK}>
-              Завершить
+              {t('call.end')}
             </Text>
           </Tap>
         </View>

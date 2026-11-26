@@ -8,6 +8,7 @@ import (
 	"path"
 
 	"github.com/rauan/ziz/internal/docgen"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/ogimage"
 	"github.com/rauan/ziz/internal/web"
 )
@@ -49,18 +50,23 @@ func (a *app) handleDocDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("dl") != "1" {
-		label, image, ok := docPreviewInfo(doc.Kind)
+		// Anonymous download page, reached by anyone the owner shared the
+		// link with — not necessarily the owner's own browser — so the
+		// browser's own Accept-Language decides, like /privacy.
+		lang := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+		label, image, ok := docPreviewInfo(doc.Kind, lang)
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		web.WritePreview(w, web.Preview{
+			Lang:           lang,
 			Title:          doc.Filename,
-			Description:    fmt.Sprintf("%s · %s", label, formatDocSize(doc.SizeBytes)),
+			Description:    fmt.Sprintf("%s · %s", label, formatDocSize(doc.SizeBytes, lang)),
 			ImageURL:       a.web.URL("/og/" + image + ".png"),
 			ImageWidth:     ogimage.Width,
 			ImageHeight:    ogimage.Height,
-			ButtonLabel:    "Скачать",
+			ButtonLabel:    i18n.T(lang, "docs.download_button"),
 			TargetURL:      a.web.URL("/d/" + url.PathEscape(token) + "?dl=1"),
 			NoAutoRedirect: true,
 		})
@@ -72,27 +78,27 @@ func (a *app) handleDocDownload(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func docPreviewInfo(kind docgen.Kind) (label, image string, ok bool) {
+func docPreviewInfo(kind docgen.Kind, lang string) (label, image string, ok bool) {
 	switch kind {
 	case docgen.Xlsx:
-		return "Таблица Excel", "doc-xlsx", true
+		return i18n.T(lang, "docs.kind_xlsx"), "doc-xlsx", true
 	case docgen.Docx:
-		return "Документ Word", "doc-docx", true
+		return i18n.T(lang, "docs.kind_docx"), "doc-docx", true
 	case docgen.Pptx:
-		return "Презентация PowerPoint", "doc-pptx", true
+		return i18n.T(lang, "docs.kind_pptx"), "doc-pptx", true
 	default:
 		return "", "", false
 	}
 }
 
-func formatDocSize(size int) string {
+func formatDocSize(size int, lang string) string {
 	if size < 1024 {
-		return fmt.Sprintf("%d Б", size)
+		return i18n.T(lang, "docs.size_bytes", size)
 	}
 	if size < 1024*1024 {
-		return fmt.Sprintf("%d КБ", (size+1023)/1024)
+		return i18n.T(lang, "docs.size_kb", (size+1023)/1024)
 	}
-	return fmt.Sprintf("%.1f МБ", float64(size)/(1024*1024))
+	return i18n.T(lang, "docs.size_mb", float64(size)/(1024*1024))
 }
 
 func docMimeType(kind docgen.Kind) string {

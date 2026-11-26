@@ -9,6 +9,7 @@ import (
 
 	"github.com/rauan/ziz/internal/browserbase"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/rich"
 )
@@ -56,11 +57,12 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
 		OutreachMode: a.cfg.Outreach, Usage: a.usage,
 		AskConfirmation: func(ctx context.Context, owner, summary string) error {
-			if err := r.Send(ctx, owner, "Готово к отправке:\n"+summary); err != nil {
+			lang := a.userLang(owner)
+			if err := r.Send(ctx, owner, i18n.T(lang, "browserbase.ready_to_send", summary)); err != nil {
 				return err
 			}
-			return rm.AskChoice(ctx, owner, nil, rich.Choices{Title: "Отправить это?", Confirmation: true,
-				Buttons: []rich.Choice{{Label: "✅ Да", Value: "да"}, {Label: "✖️ Нет", Value: "нет"}}})
+			return rm.AskChoice(ctx, owner, nil, rich.Choices{Title: i18n.T(lang, "browserbase.send_this"), Confirmation: true,
+				Buttons: []rich.Choice{{Label: i18n.T(lang, "browserbase.yes"), Value: "да"}, {Label: i18n.T(lang, "browserbase.no"), Value: "нет"}}})
 		},
 	})
 	if err != nil {

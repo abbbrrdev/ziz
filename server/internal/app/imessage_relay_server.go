@@ -9,6 +9,7 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/imessage"
 )
 
@@ -61,16 +62,18 @@ func (a *app) routeIMessageRelay(d *dispatcher, r router, groups *groupManager, 
 	handle := config.NormalizeHandle(m.Handle)
 	switch {
 	case m.ImageMIME != "" && len(m.Image) == 0:
-		_ = r.Send(d.ctx, handle, "Не смог получить фото из iMessage. Попробуй прислать его ещё раз как JPEG или PNG.")
+		_ = r.Send(d.ctx, handle, i18n.T(a.userLang(handle), "imessage.photo_fetch_failed"))
 		return
 	case len(m.Image) > 0 && unsupportedPhotoMIME(m.ImageMIME):
 		// The relay can carry metadata for a failed HEIC conversion, but raw
 		// formats this server cannot decode never reach the vision model.
-		_ = r.Send(d.ctx, handle, "Этот формат фото пока не поддерживаю. Пришли JPEG или PNG; HEIC из iMessage обычно преобразуется на Mac автоматически.")
+		_ = r.Send(d.ctx, handle, i18n.T(a.userLang(handle), "imessage.unsupported_format"))
 		return
 	case len(m.Image) > 0:
+		a.detectLang(handle, m.Text)
 		a.incomingPhoto(d, r, handle, m.Image, m.ImageMIME, m.Text)
 	case m.Text != "":
+		a.detectLang(handle, m.Text)
 		a.incoming(d, r, handle, a.withDocumentReplyContext(m.Text, m.QuotedText))
 	default:
 		a.log.Info("imessage: skipped non-text message", "from", handle)

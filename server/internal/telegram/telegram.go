@@ -44,6 +44,9 @@ type Message struct {
 	ChatType     string
 	Username     string // without "@", may be empty
 	FirstName    string
+	// LanguageCode is Telegram's IETF tag for the sender's client language
+	// (e.g. "en", "kk", "ru-RU") — see tgUser.LanguageCode.
+	LanguageCode string
 	Text         string
 	ReplyText    string // text of replied-to message, for operator ticket routing
 	ReplyToID    int64

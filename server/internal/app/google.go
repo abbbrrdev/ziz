@@ -44,11 +44,12 @@ func (a *app) handleICSFeed(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	authURL, ok := a.google.ResolveStart(r.PathValue("state"))
 	if !ok {
-		web.WriteHTML(w, http.StatusNotFound, "Ссылка устарела",
+		web.WriteHTML(w, http.StatusNotFound, "ru", "Ссылка устарела",
 			"<p>Эта ссылка уже использована или устарела. Попроси Ziz прислать новую — напиши в чат, что хочешь подключить, ещё раз.</p>")
 		return
 	}
 	web.WritePreview(w, web.Preview{
+		Lang:        "ru",
 		Title:       "Подключить Google к Ziz",
 		Description: "Доступ к сервису Google, который ты запросил — почте, календарю, задачам или Classroom.",
 		ImageURL:    a.web.URL("/og/google.png"),
@@ -62,19 +63,19 @@ func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
 	q := r.URL.Query()
 	if msg := q.Get("error"); msg != "" {
-		web.WriteHTML(w, http.StatusOK, "Не получилось подключить Google", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
+		web.WriteHTML(w, http.StatusOK, "ru", "Не получилось подключить Google", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
 		return
 	}
 	reconnect := a.google.ReconnectPending(q.Get("state"))
 	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
 	if err != nil {
 		a.log.Warn("google oauth callback", "err", err)
-		web.WriteHTML(w, http.StatusBadRequest, "Не получилось подключить Google", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
+		web.WriteHTML(w, http.StatusBadRequest, "ru", "Не получилось подключить Google", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
 		return
 	}
 	if reconnect {
 		a.finishGoogleReconnect(r.Context(), d, handle, scopes)
-		web.WriteHTML(w, http.StatusOK, "Google подключён", "<p>Доступ восстановлен. Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+		web.WriteHTML(w, http.StatusOK, "ru", "Google подключён", "<p>Доступ восстановлен. Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
 		return
 	}
 
@@ -94,7 +95,7 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 		a.log.Info("classroom connected", "handle", handle)
 		d.dispatchSystem(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
 	}
-	web.WriteHTML(w, http.StatusOK, "Google подключён", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+	web.WriteHTML(w, http.StatusOK, "ru", "Google подключён", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
 }
 
 // finishMailConnect seeds the mail-polling cursor so the person isn't

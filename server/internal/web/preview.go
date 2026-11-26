@@ -3,6 +3,8 @@ package web
 import (
 	"html/template"
 	"net/http"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // Preview is a self-contained, OG-tagged landing page shown instead of an
@@ -11,6 +13,12 @@ import (
 // GET must render Ziz's own title/image rather than 302 straight to the
 // destination — see internal/app/google.go and connector.go.
 type Preview struct {
+	// Lang is internal/i18n's code for <html lang>. Empty (the zero value
+	// every pre-existing caller still gets) renders as "ru" — see
+	// internal/i18n.Render — exactly this page's behavior before Lang
+	// existed, so a caller that hasn't been updated to resolve a real one
+	// (see docs/tasks/52-i18n.md's report) is unaffected.
+	Lang           string
 	Title          string        // <title> and og:title
 	Description    string        // one line, og:description and visible text
 	ImageURL       string        // absolute URL, og:image
@@ -23,7 +31,7 @@ type Preview struct {
 }
 
 var previewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
-<html lang="ru">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -53,6 +61,7 @@ a.btn{display:inline-block;margin-top:24px;padding:13px 28px;border-radius:100px
 // WritePreview renders p. CSP matches the mini-sites pages (internal/sites):
 // no scripts, no externally-fetched resources, inline styles only.
 func WritePreview(w http.ResponseWriter, p Preview) {
+	p.Lang = i18n.Render(p.Lang)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")

@@ -234,7 +234,7 @@ func TestOptionsWithLinksAppendsMapURLLine(t *testing.T) {
 	opts := rich.Options{Title: "Кафе", Items: []rich.Option{
 		{Title: "Кафе без улицы", MapURL: "https://2gis.kz/geo/71.44,51.18"},
 	}}
-	text := optionsWithLinks(opts)
+	text := optionsWithLinks(opts, "ru")
 	if !strings.Contains(text, "1) [📍 На карте](https://2gis.kz/geo/71.44,51.18)") {
 		t.Fatalf("text = %q, missing the map link line", text)
 	}

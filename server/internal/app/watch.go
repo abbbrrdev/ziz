@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/netguard"
 	"github.com/rauan/ziz/internal/store"
@@ -132,8 +133,7 @@ func (a *app) watchListings(ctx context.Context, wm *watchManager) {
 func (wm *watchManager) tick(ctx context.Context) {
 	now := wm.a.now()
 	for _, exp := range wm.store.Sweep(now) {
-		text := fmt.Sprintf("Наблюдение «%s» истекло (прошло %d дней) — если всё ещё актуально, попроси завести его заново.",
-			exp.Query, wm.a.cfg.WatchExpiryDays)
+		text := i18n.T(wm.a.userLang(exp.Owner), "watch.expired", exp.Query, wm.a.cfg.WatchExpiryDays)
 		if err := wm.r.Send(ctx, exp.Owner, text); err == nil {
 			_ = wm.a.store.AppendHistory(exp.Owner, store.Turn{Role: "assistant", Text: text, At: now})
 		}
@@ -190,7 +190,7 @@ func (wm *watchManager) checkOne(ctx context.Context, w watch.Watch, now time.Ti
 		if !matched {
 			continue
 		}
-		text := notifyText(w, it, reason)
+		text := notifyText(w, it, reason, wm.a.userLang(w.Owner))
 		if err := wm.r.Send(ctx, w.Owner, text); err != nil {
 			wm.a.log.Warn("watch: notify", "id", w.ID, "err", err)
 			continue
@@ -246,7 +246,7 @@ func (wm *watchManager) checkThreshold(ctx context.Context, w watch.Watch, items
 		}
 		return
 	}
-	text := thresholdNotifyText(w, items[0])
+	text := thresholdNotifyText(w, items[0], wm.a.userLang(w.Owner))
 	if err := wm.r.Send(ctx, w.Owner, text); err != nil {
 		wm.a.log.Warn("watch: threshold notify", "id", w.ID, "err", err)
 		return // retain the prior state and retry on the next poll
@@ -257,22 +257,20 @@ func (wm *watchManager) checkThreshold(ctx context.Context, w watch.Watch, items
 	}
 }
 
-func thresholdNotifyText(w watch.Watch, it watch.Item) string {
+func thresholdNotifyText(w watch.Watch, it watch.Item, lang string) string {
 	if w.Source == watch.SourceFlights {
-		return fmt.Sprintf("🔔 Нашёл дешевле: %s\n%.0f ₸ — %s\n\nЦены из кэша Aviasales, точная цена — на сайте при покупке.\nСкажи «перестань следить за билетами», если больше не актуально.",
-			w.Query, it.Price, it.URL)
+		return i18n.T(lang, "watch.flight_cheaper", w.Query, it.Price, it.URL)
 	}
-	direction := "выше"
+	directionKey := "watch.direction_above"
 	if w.ThresholdDirection == "below" {
-		direction = "ниже"
+		directionKey = "watch.direction_below"
 	}
-	return fmt.Sprintf("🔔 Курс %s Нацбанка РК %s %.2f ₸\nСейчас: %.2f ₸ за 1 %s.\n\nСкажи «хватит следить за %s», если больше не актуально.",
-		w.Currency, direction, w.Threshold, it.Price, w.Currency, w.Query)
+	return i18n.T(lang, "watch.rate_threshold", w.Currency, i18n.T(lang, directionKey), w.Threshold, it.Price, w.Currency, w.Query)
 }
 
-func notifyText(w watch.Watch, it watch.Item, reason string) string {
+func notifyText(w watch.Watch, it watch.Item, reason, lang string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "🔔 Новое по «%s»\n**%s**", w.Query, strings.TrimSpace(it.Title))
+	b.WriteString(i18n.T(lang, "watch.new_match_title", w.Query, strings.TrimSpace(it.Title)))
 	if d := strings.TrimSpace(it.Description); d != "" {
 		if len(d) > 240 {
 			d = d[:240] + "…"
@@ -280,12 +278,12 @@ func notifyText(w watch.Watch, it watch.Item, reason string) string {
 		fmt.Fprintf(&b, "\n%s", d)
 	}
 	if it.Price > 0 {
-		fmt.Fprintf(&b, "\nЦена: %.0f ₸", it.Price)
+		b.WriteString(i18n.T(lang, "watch.price_line", it.Price))
 	}
 	if it.URL != "" {
-		fmt.Fprintf(&b, "\nОткрыть: %s", it.URL)
+		b.WriteString(i18n.T(lang, "watch.open_line", it.URL))
 	}
-	b.WriteString("\n\nСкажи «хватит следить за " + w.Query + "», если больше не актуально.")
+	b.WriteString(i18n.T(lang, "watch.stop_hint", w.Query))
 	return b.String()
 }
 

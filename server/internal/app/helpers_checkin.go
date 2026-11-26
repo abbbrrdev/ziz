@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/helpers"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/usage"
@@ -92,8 +93,9 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	if !found {
 		return false
 	}
+	lang := a.userLang(handle)
 	if helpers.ConcernSignal(caption) {
-		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] %s", active.Icon, active.Name, helpers.SupportReply("ru")))
+		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] %s", active.Icon, active.Name, helpers.SupportReply(lang)))
 		return true
 	}
 	if captionRequestsSomethingElse(caption) {
@@ -102,7 +104,7 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	est, err := a.helperMeal.Estimate(usage.With(ctx, handle, usage.FeaturePhoto), image, mime, caption)
 	if err != nil {
 		a.log.Warn("helpers: meal photo estimate", "owner", handle, "err", err)
-		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] Не получилось распознать фото — можешь написать пару слов текстом?", active.Icon, active.Name))
+		_ = r.Send(ctx, handle, fmt.Sprintf("[%s %s] %s", active.Icon, active.Name, i18n.T(lang, "helpers.photo_recognition_failed")))
 		return true
 	}
 	if !est.IsFood {
@@ -112,7 +114,7 @@ func (a *app) helperMealPhotoCheckIn(ctx context.Context, r router, handle strin
 	if _, err := a.helpers.AddEntry(handle, active.ID, est.Note, false, now); err != nil {
 		a.log.Warn("helpers: log meal entry", "owner", handle, "err", err)
 	}
-	text := fmt.Sprintf("[%s %s] Записал: %s", active.Icon, active.Name, est.Note)
+	text := fmt.Sprintf("[%s %s] %s", active.Icon, active.Name, i18n.T(lang, "helpers.logged_entry", est.Note))
 	_ = r.Send(ctx, handle, text)
 	_ = a.store.AppendHistory(handle, store.Turn{Role: "assistant", Text: text, At: now})
 	return true

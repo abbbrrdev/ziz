@@ -93,7 +93,7 @@ func (f *fakeSender) Send(_ context.Context, to, text string) error {
 	return nil
 }
 func (f *fakeSender) Typing(context.Context, string)        {}
-func (f *fakeSender) OfferLocation(context.Context, string) {}
+func (f *fakeSender) OfferLocation(context.Context, string, string, string) {}
 
 func (f *fakeSender) snapshot() []string {
 	f.mu.Lock()

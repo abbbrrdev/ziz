@@ -44,7 +44,7 @@ func TestConcernSignalBenignTextDoesNotTrigger(t *testing.T) {
 }
 
 func TestSupportReplyNeverMentionsNumbers(t *testing.T) {
-	for _, lang := range []string{"ru", "kk"} {
+	for _, lang := range []string{"ru", "kk", "en"} {
 		reply := SupportReply(lang)
 		if reply == "" {
 			t.Fatalf("empty reply for %s", lang)

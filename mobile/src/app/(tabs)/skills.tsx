@@ -10,18 +10,21 @@ import { Toggle } from '@/components/ui/controls';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useT, type TranslationKey } from '@/i18n';
 import { tabBarSpace, topInsetFor } from '@/lib/layout';
 import { personTints, radius } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
-const sections: { id: Skill['section']; title: string }[] = [
-  { id: 'enabled', title: 'Включены' },
-  { id: 'catalog', title: 'Добавить' },
-  { id: 'community', title: 'От друзей и сообщества' },
+const sectionTitleKeys: { id: Skill['section']; key: TranslationKey }[] = [
+  { id: 'enabled', key: 'skills.enabled' },
+  { id: 'catalog', key: 'skills.catalog' },
+  { id: 'community', key: 'skills.community' },
 ];
 
 export default function SkillsScreen() {
   const c = useColors();
+  const t = useT();
+  const sections = sectionTitleKeys.map((s) => ({ id: s.id, title: t(s.key) }));
   const insets = useSafeAreaInsets();
   const { data, isLoading, error, refetch } = useSkills();
   const toggle = useToggleSkill();
@@ -69,10 +72,10 @@ export default function SkillsScreen() {
       contentInsetAdjustmentBehavior="automatic"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textSecondary} />}>
       <Text variant="largeTitle" accessibilityRole="header" style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
-        Навыки
+        {t('skills.title')}
       </Text>
       <Text variant="callout" tone="secondary" style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-        Что умеет Ziz и ваши герои. Включите нужное — остальное не мешает.
+        {t('skills.subtitle')}
       </Text>
 
       {isLoading ? (
@@ -105,6 +108,7 @@ export default function SkillsScreen() {
 
 function SkillRow({ skill, last, onToggle }: { skill: Skill; last: boolean; onToggle: (v: boolean) => void }) {
   const c = useColors();
+  const t = useT();
   const tint = skill.author ? personTints[skill.author.tint % personTints.length] : null;
   return (
     <View
@@ -132,10 +136,10 @@ function SkillRow({ skill, last, onToggle }: { skill: Skill; last: boolean; onTo
         <Tap
           haptic
           onPress={() => onToggle(true)}
-          accessibilityLabel={`Добавить: ${skill.title}`}
+          accessibilityLabel={t('skills.addA11y', skill.title)}
           style={{ height: 30, paddingHorizontal: 14, borderRadius: 15, backgroundColor: c.accentSoft, justifyContent: 'center' }}>
           <Text variant="subhead" weight="semibold" tone="accent">
-            Добавить
+            {t('skills.add')}
           </Text>
         </Tap>
       )}

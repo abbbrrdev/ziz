@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // privacyMarkdown is the privacy policy's source of truth. go:embed cannot
@@ -16,7 +18,7 @@ import (
 //go:embed privacy.md
 var privacyMarkdown string
 
-const privacyPageTemplate = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
+const privacyPageTemplate = `<!doctype html><html lang="%s"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s</title>
 <style>
@@ -31,8 +33,13 @@ th{background:#f5f5f5}
 </style>
 </head><body>%s</body></html>`
 
-func (s *Server) handlePrivacy(w http.ResponseWriter, _ *http.Request) {
+// handlePrivacy translates only the page's own chrome (title, <html lang>)
+// by the browser's Accept-Language — privacy.md's actual legal text stays
+// Russian: translating a privacy policy accurately needs a qualified
+// human pass, not a mechanical one (see docs/tasks/52-i18n.md's report).
+func (s *Server) handlePrivacy(w http.ResponseWriter, r *http.Request) {
+	lang := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, privacyPageTemplate, "Политика конфиденциальности Ziz", renderMarkdown(privacyMarkdown))
+	fmt.Fprintf(w, privacyPageTemplate, lang, i18n.T(lang, "web.privacy_title"), renderMarkdown(privacyMarkdown))
 }

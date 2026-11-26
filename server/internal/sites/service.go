@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/sites/prompts"
 	"github.com/rauan/ziz/internal/sites/templates"
 	"github.com/rauan/ziz/internal/usage"
@@ -120,7 +121,7 @@ type Result struct {
 
 func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result, error) {
 	ctx = usage.With(ctx, owner, usage.FeatureSites)
-	ctx = withLang(ctx, DetectLang(text))
+	ctx = withLang(ctx, i18n.DetectLang(text))
 	if !s.unlimited[owner] && s.store.ActiveCount(owner) >= s.perUser {
 		return Result{}, fmt.Errorf("достигнут лимит: не больше %d активных сайтов; скрой старый через site_hide", s.perUser)
 	}
@@ -128,11 +129,11 @@ func (s *Service) Create(ctx context.Context, owner, kind, text string) (Result,
 	if !validKind(k) {
 		k = kindNamed("event")
 	}
-	s.notifyProgress(ctx, owner, progressCollecting(LangFrom(ctx)))
+	s.notifyProgress(ctx, owner, i18n.T(LangFrom(ctx), "sites.progress_collecting"))
 	c, missing, rejected, err := s.fill(ctx, k, text, templates.SiteContent{}, false)
 	if err != nil {
 		if errors.Is(err, ErrFillTimeout) {
-			s.notifyProgress(ctx, owner, progressTimeout(LangFrom(ctx)))
+			s.notifyProgress(ctx, owner, i18n.T(LangFrom(ctx), "sites.progress_timeout"))
 		}
 		return Result{}, err
 	}

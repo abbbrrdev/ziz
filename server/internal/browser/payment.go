@@ -9,9 +9,24 @@ import (
 	"strings"
 )
 
+// RiskReason is a stable code for why a page was blocked — never a free
+// string. internal/app/cloudbrowser.go (the only place this reaches a
+// human directly) looks it up in internal/i18n to compose a sentence in
+// the person's own language; before this type existed, the reason was a
+// hardcoded Russian phrase baked straight into the final message.
+type RiskReason string
+
+const (
+	ReasonNone          RiskReason = ""
+	ReasonPaymentURL    RiskReason = "payment_url"
+	ReasonPaymentIframe RiskReason = "payment_iframe"
+	ReasonCardField     RiskReason = "card_field"
+	ReasonCardText      RiskReason = "card_text"
+)
+
 type PaymentRisk struct {
 	Blocked    bool
-	Reason     string
+	Reason     RiskReason
 	PaymentURL string // HTTPS main-frame or payment-frame URL for the human handoff
 }
 
@@ -37,22 +52,22 @@ func DetectPayment(rawURL, html string) PaymentRisk {
 }
 
 func DetectPaymentPage(mainURL string, frameURLs []string, visibleText, html string) PaymentRisk {
-	if risk := paymentURLRisk(mainURL, "URL платежа или платёжного шлюза"); risk.Blocked {
+	if risk := paymentURLRisk(mainURL, ReasonPaymentURL); risk.Blocked {
 		return risk
 	}
 	for _, frameURL := range frameURLs {
-		if risk := paymentURLRisk(frameURL, "iframe платежа или платёжного шлюза"); risk.Blocked {
+		if risk := paymentURLRisk(frameURL, ReasonPaymentIframe); risk.Blocked {
 			return risk
 		}
 	}
 	for _, tag := range inputTag.FindAllString(html, -1) {
 		attrs := strings.ToLower(tag)
 		if cardField.MatchString(attrs) || (strings.Contains(attrs, "autocomplete=") && (strings.Contains(attrs, "cc-") || strings.Contains(attrs, "cc_"))) {
-			return paymentContentRisk("поле банковской карты", mainURL)
+			return paymentContentRisk(ReasonCardField, mainURL)
 		}
 	}
 	if cardText.MatchString(visibleText) {
-		return paymentContentRisk("текст страницы оплаты", mainURL)
+		return paymentContentRisk(ReasonCardText, mainURL)
 	}
 	base, _ := url.Parse(mainURL)
 	for _, tag := range iframeTag.FindAllString(html, -1) {
@@ -63,7 +78,7 @@ func DetectPaymentPage(mainURL string, frameURLs []string, visibleText, html str
 					frameURL = base.ResolveReference(ref).String()
 				}
 			}
-			if risk := paymentURLRisk(frameURL, "iframe платежа или платёжного шлюза"); risk.Blocked {
+			if risk := paymentURLRisk(frameURL, ReasonPaymentIframe); risk.Blocked {
 				return risk
 			}
 		}
@@ -71,7 +86,7 @@ func DetectPaymentPage(mainURL string, frameURLs []string, visibleText, html str
 	return PaymentRisk{}
 }
 
-func paymentURLRisk(rawURL, reason string) PaymentRisk {
+func paymentURLRisk(rawURL string, reason RiskReason) PaymentRisk {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" {
 		return PaymentRisk{}
@@ -83,7 +98,7 @@ func paymentURLRisk(rawURL, reason string) PaymentRisk {
 	return PaymentRisk{}
 }
 
-func paymentContentRisk(reason, mainURL string) PaymentRisk {
+func paymentContentRisk(reason RiskReason, mainURL string) PaymentRisk {
 	return PaymentRisk{Blocked: true, Reason: reason, PaymentURL: httpsPaymentURL(mainURL)}
 }
 
@@ -151,21 +166,33 @@ func (t frameTree) urls() []string {
 	return urls
 }
 
-func DetectHumanInput(html string) string {
+// HandoffReason is RiskReason's counterpart for a reason to hand the
+// browser to the person that isn't a payment page — also a stable code,
+// not prose, for the same reason (see RiskReason).
+type HandoffReason string
+
+const (
+	HandoffNone             HandoffReason = ""
+	HandoffPassword         HandoffReason = "password"
+	HandoffVerificationCode HandoffReason = "verification_code"
+	HandoffCaptcha          HandoffReason = "captcha"
+)
+
+func DetectHumanInput(html string) HandoffReason {
 	// Do not scan the entire document: many ordinary pages merely load a
 	// reCAPTCHA script or contain copy about a future code step. Only a real
 	// form/widget is a reason to hand the browser over to the person.
 	for _, tag := range humanInputTag.FindAllString(html, -1) {
 		attrs := strings.ToLower(tag)
 		if passwordField.MatchString(attrs) {
-			return "нужно ввести пароль"
+			return HandoffPassword
 		}
 		if codeField.MatchString(attrs) {
-			return "нужно ввести код подтверждения"
+			return HandoffVerificationCode
 		}
 		if captchaField.MatchString(attrs) {
-			return "нужно пройти CAPTCHA"
+			return HandoffCaptcha
 		}
 	}
-	return ""
+	return HandoffNone
 }

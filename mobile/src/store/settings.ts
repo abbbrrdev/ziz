@@ -6,6 +6,7 @@ import { kvStorage } from './storage';
 
 export type Mode = 'demo' | 'server';
 export type Appearance = 'system' | 'light' | 'dark';
+export type LanguageSetting = 'system' | 'ru' | 'kk' | 'en';
 
 // Prefills the server address in Settings (app.json → expo.extra.defaultServerUrl).
 const defaultServerUrl = (Constants.expoConfig?.extra?.defaultServerUrl as string | undefined) ?? '';
@@ -15,11 +16,13 @@ type SettingsState = {
   serverUrl: string;
   token: string | null;
   appearance: Appearance;
+  language: LanguageSetting;
   hydrated: boolean;
   setServer: (serverUrl: string) => void;
   setToken: (token: string | null) => void;
   setMode: (mode: Mode) => void;
   setAppearance: (appearance: Appearance) => void;
+  setLanguage: (language: LanguageSetting) => void;
   signOut: () => void;
 };
 
@@ -30,17 +33,19 @@ export const useSettings = create<SettingsState>()(
       serverUrl: defaultServerUrl,
       token: null,
       appearance: 'system',
+      language: 'system',
       hydrated: false,
       setServer: (serverUrl) => set({ serverUrl: serverUrl.trim().replace(/\/+$/, '') }),
       setToken: (token) => set({ token, mode: token ? 'server' : 'demo' }),
       setMode: (mode) => set({ mode }),
       setAppearance: (appearance) => set({ appearance }),
+      setLanguage: (language) => set({ language }),
       signOut: () => set({ token: null, mode: 'demo' }),
     }),
     {
       name: 'ziz-settings',
       storage: createJSONStorage(() => kvStorage),
-      partialize: ({ mode, serverUrl, token, appearance }) => ({ mode, serverUrl, token, appearance }),
+      partialize: ({ mode, serverUrl, token, appearance, language }) => ({ mode, serverUrl, token, appearance, language }),
     },
   ),
 );

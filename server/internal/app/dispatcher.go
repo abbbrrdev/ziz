@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -16,7 +17,11 @@ import (
 type sender interface {
 	Send(ctx context.Context, to, text string) error
 	Typing(ctx context.Context, to string)
-	OfferLocation(ctx context.Context, to string)
+	// OfferLocation shows a one-tap "share location" button, where the
+	// channel supports it. text/button are already resolved to the
+	// person's language (internal/i18n) — the sender itself (router) has
+	// no access to store.User.Lang, only to transport clients.
+	OfferLocation(ctx context.Context, to, text, button string)
 }
 
 // typer is the part of sender needed to show "typing…" while something
@@ -240,7 +245,8 @@ func (d *dispatcher) worker(replyTo, handle string, q <-chan dispatchMsg) {
 		// Offer the button only if Ziz still doesn't know the city after this reply.
 		if _, offer := d.offerLocation.LoadAndDelete(replyTo); offer && d.a.store.User(handle, 0).City == 0 {
 			time.Sleep(700 * time.Millisecond)
-			d.out.OfferLocation(d.ctx, replyTo)
+			lang := d.a.userLang(handle)
+			d.out.OfferLocation(d.ctx, replyTo, i18n.T(lang, "router.offer_location_text"), i18n.T(lang, "router.offer_location_button"))
 		}
 	}
 }

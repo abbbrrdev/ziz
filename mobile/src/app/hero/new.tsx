@@ -12,15 +12,24 @@ import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
+import { useT, type TranslationKey } from '@/i18n';
 import { fonts, heroColors, type HeroColorId } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
 const icons: HeroIcon[] = ['rocket', 'bolt', 'steppe', 'flask', 'pot'];
+// Trait/voice choices become part of the hero's persona sent to the
+// server (see create.mutate below) — a model-facing descriptor, not pure
+// interface chrome, so (like server/internal/agent's tool descriptions)
+// these stay Russian rather than being split from what's actually stored.
 const traits = ['Весёлый', 'Любопытный', 'Мудрый', 'С сарказмом', 'Строгий'];
 const voices = ['Звонкий, быстрый', 'Бодрый, громкий', 'Низкий, спокойный', 'Тёплый', 'Неторопливый'];
+const heroColorNameKeys: Record<HeroColorId, TranslationKey> = {
+  blue: 'hero.color.blue', yellow: 'hero.color.yellow', sand: 'hero.color.sand', mint: 'hero.color.mint', pink: 'hero.color.pink',
+};
 
 export default function NewHeroScreen() {
   const c = useColors();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const create = useCreateHero();
 
@@ -60,16 +69,16 @@ export default function NewHeroScreen() {
       {sheet ? (
         <Stack.Screen
           options={{
-            headerTitle: 'Новый герой',
+            headerTitle: t('hero.newHero'),
             headerLeft: () => (
-              <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
+              <Tap onPress={() => router.back()} accessibilityLabel={t('hero.cancel')}>
                 <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="close" size={14} color={c.text} strokeWidth={2.4} />
                 </Glass>
               </Tap>
             ),
             headerRight: () => (
-              <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
+              <Tap onPress={save} disabled={!ready} accessibilityLabel={t('hero.done')} accessibilityState={{ disabled: !ready }} haptic>
                 <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="check" size={16} color="#FFFFFF" strokeWidth={2.6} />
                 </Glass>
@@ -81,17 +90,17 @@ export default function NewHeroScreen() {
       {!sheet ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: 6 }}>
           <View style={{ flex: 1 }}>
-            <Tap onPress={() => router.back()} accessibilityLabel="Отмена">
+            <Tap onPress={() => router.back()} accessibilityLabel={t('hero.cancel')}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
               </Glass>
             </Tap>
           </View>
           <Text variant="headline" accessibilityRole="header">
-            Новый герой
+            {t('hero.newHero')}
           </Text>
           <View style={{ flex: 1, alignItems: 'flex-end' }}>
-            <Tap onPress={save} disabled={!ready} accessibilityLabel="Готово" accessibilityState={{ disabled: !ready }} haptic>
+            <Tap onPress={save} disabled={!ready} accessibilityLabel={t('hero.done')} accessibilityState={{ disabled: !ready }} haptic>
               <Glass interactive tint={ready ? c.accent : c.border} style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="check" size={18} color="#FFFFFF" strokeWidth={2.6} />
               </Glass>
@@ -103,10 +112,10 @@ export default function NewHeroScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
           <View style={{ alignItems: 'center', gap: 12, paddingTop: 10, paddingBottom: 16 }}>
-            <Tap onPress={nextIcon} haptic accessibilityLabel="Сменить значок героя">
+            <Tap onPress={nextIcon} haptic accessibilityLabel={t('hero.changeIconA11y')}>
               <Avatar avatar={{ kind: 'hero', icon, color }} size={96} />
             </Tap>
-            <View accessibilityRole="radiogroup" accessibilityLabel="Цвет героя" style={{ flexDirection: 'row', gap: 10 }}>
+            <View accessibilityRole="radiogroup" accessibilityLabel={t('hero.colorA11y')} style={{ flexDirection: 'row', gap: 10 }}>
               {heroColors.map((hc) => {
                 const on = hc.id === color;
                 return (
@@ -114,7 +123,7 @@ export default function NewHeroScreen() {
                     key={hc.id}
                     haptic
                     accessibilityRole="radio"
-                    accessibilityLabel={hc.name}
+                    accessibilityLabel={t(heroColorNameKeys[hc.id])}
                     accessibilityState={{ checked: on }}
                     onPress={() => setColor(hc.id)}
                     style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: hc.bg, borderWidth: 2, borderColor: on ? c.text : c.card }}
@@ -123,39 +132,39 @@ export default function NewHeroScreen() {
               })}
             </View>
             <Text variant="caption" tone="secondary">
-              Нажмите на героя, чтобы сменить значок
+              {t('hero.tapHint')}
             </Text>
           </View>
 
           <Group>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 46, borderBottomWidth: 1, borderBottomColor: c.separator }}>
-              <Text style={{ width: 64 }}>Имя</Text>
+              <Text style={{ width: 64 }}>{t('hero.nameLabel')}</Text>
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="Астронавт Ая"
+                placeholder={t('hero.namePlaceholder')}
                 placeholderTextColor={c.textMuted}
-                accessibilityLabel="Имя героя"
+                accessibilityLabel={t('hero.nameA11y')}
                 maxLength={32}
                 style={{ flex: 1, fontFamily: fonts.regular, fontSize: 16, color: c.text, paddingVertical: 12 }}
               />
             </View>
             <View style={{ paddingHorizontal: 16, paddingVertical: 10, gap: 4 }}>
-              <Text>Кто это?</Text>
+              <Text>{t('hero.whoLabel')}</Text>
               <TextInput
                 value={bio}
                 onChangeText={setBio}
                 multiline
-                placeholder="Первая казахстанская девушка-космонавт с орбитальной станции «Байтерек». Скучает по баурсакам."
+                placeholder={t('hero.bioPlaceholder')}
                 placeholderTextColor={c.textMuted}
-                accessibilityLabel="Описание героя"
+                accessibilityLabel={t('hero.bioA11y')}
                 maxLength={400}
                 style={{ minHeight: 66, fontFamily: fonts.regular, fontSize: 15, lineHeight: 20, color: c.textTertiary, textAlignVertical: 'top', padding: 0 }}
               />
             </View>
           </Group>
 
-          <SectionLabel>ХАРАКТЕР</SectionLabel>
+          <SectionLabel>{t('hero.sectionCharacter')}</SectionLabel>
           <View style={{ marginHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {traits.map((t) => {
               const on = picked.includes(t);
@@ -165,7 +174,7 @@ export default function NewHeroScreen() {
 
           <View style={{ height: 18 }} />
           <Group>
-            <Row title="Голос" detail={voice} onPress={() => setVoiceOpen((v) => !v)} />
+            <Row title={t('hero.voiceLabel')} detail={voice} onPress={() => setVoiceOpen((v) => !v)} />
             {voiceOpen ? (
               <View>
                 {voices.map((v) => (
@@ -182,25 +191,25 @@ export default function NewHeroScreen() {
                 ))}
               </View>
             ) : null}
-            <Row title="Пишет первым" right={<Toggle label="Пишет первым" value={writesFirst} onValueChange={setWritesFirst} />} />
-            <Row title="Можно звонить" right={<Toggle label="Можно звонить" value={canCall} onValueChange={setCanCall} />} last />
+            <Row title={t('hero.writesFirst')} right={<Toggle label={t('hero.writesFirst')} value={writesFirst} onValueChange={setWritesFirst} />} />
+            <Row title={t('hero.canCall')} right={<Toggle label={t('hero.canCall')} value={canCall} onValueChange={setCanCall} />} last />
           </Group>
 
-          <SectionLabel>КТО ВИДИТ</SectionLabel>
+          <SectionLabel>{t('hero.sectionWhoSees')}</SectionLabel>
           <Segmented
             grouped
-            label="Кто видит героя"
+            label={t('hero.whoSeesLabel')}
             value={visibility}
             onChange={setVisibility}
             options={[
-              { value: 'me', label: 'Только я' },
-              { value: 'friends', label: 'Друзья' },
-              { value: 'all', label: 'Все' },
+              { value: 'me', label: t('hero.visMe') },
+              { value: 'friends', label: t('hero.visFriends') },
+              { value: 'all', label: t('hero.visAll') },
             ]}
             style={{ marginHorizontal: 16 }}
           />
           <Text variant="footnote" tone="secondary" style={{ marginTop: 12, marginHorizontal: 32 }}>
-            Герой должен быть вашим персонажем: нельзя выдавать его за реального человека или чужого героя из фильмов и комиксов.
+            {t('hero.disclaimer')}
           </Text>
           {create.error ? (
             <Text variant="footnote" tone="danger" style={{ marginTop: 12, marginHorizontal: 32 }}>

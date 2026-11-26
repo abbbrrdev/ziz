@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/web"
@@ -48,7 +49,7 @@ func (a *app) tickRecipes(ctx context.Context, d *dispatcher) {
 		if err != nil {
 			a.log.Warn("recipe: wake", "id", r.ID, "err", err)
 			if finished.Fails >= 3 && !finished.Enabled {
-				_ = d.out.Send(ctx, r.Owner, "Автоматизация «"+r.Title+"» выключена после трёх ошибок подряд.")
+				_ = d.out.Send(ctx, r.Owner, i18n.T(a.userLang(r.Owner), "recipe.disabled_after_failures", r.Title))
 			}
 			continue
 		}
@@ -83,7 +84,7 @@ func (a *app) triggerRecipes(ctx context.Context, d *dispatcher, owner, event, f
 		finished, _ := a.recipes.Finish(r.ID, a.now(), err)
 		if err != nil {
 			if finished.Fails >= 3 && !finished.Enabled {
-				_ = d.out.Send(ctx, owner, "Автоматизация «"+r.Title+"» выключена после трёх ошибок подряд.")
+				_ = d.out.Send(ctx, owner, i18n.T(a.userLang(owner), "recipe.disabled_after_failures", r.Title))
 			}
 			continue
 		}
@@ -95,12 +96,12 @@ func (a *app) triggerRecipes(ctx context.Context, d *dispatcher, owner, event, f
 
 func (a *app) handleRecipeShare(w http.ResponseWriter, r *http.Request) {
 	if a.recipes == nil {
-		web.WriteHTML(w, http.StatusNotFound, "Рецепт не найден", "<p>Эта ссылка недоступна.</p>")
+		web.WriteHTML(w, http.StatusNotFound, "ru", "Рецепт не найден", "<p>Эта ссылка недоступна.</p>")
 		return
 	}
 	x, err := a.recipes.ByCode(r.PathValue("code"))
 	if err != nil {
-		web.WriteHTML(w, http.StatusNotFound, "Рецепт не найден", "<p>Проверьте код ссылки.</p>")
+		web.WriteHTML(w, http.StatusNotFound, "ru", "Рецепт не найден", "<p>Проверьте код ссылки.</p>")
 		return
 	}
 	code := strings.ToUpper(strings.TrimSpace(r.PathValue("code")))
@@ -110,5 +111,5 @@ func (a *app) handleRecipeShare(w http.ResponseWriter, r *http.Request) {
 	}
 	whatsapp := "https://wa.me/?text=" + url.QueryEscape("Рецепт "+code)
 	body := fmt.Sprintf("<p><strong>%s</strong></p><p>%s</p><p>Напишите своему Ziz: <code>рецепт %s</code>.</p><p><a href=\"%s\">Открыть в Telegram</a> · <a href=\"%s\">Открыть в WhatsApp</a></p>", html.EscapeString(x.Title), html.EscapeString(x.Instruction), html.EscapeString(code), telegram, whatsapp)
-	web.WriteHTML(w, http.StatusOK, "Рецепт Ziz", body)
+	web.WriteHTML(w, http.StatusOK, "ru", "Рецепт Ziz", body)
 }

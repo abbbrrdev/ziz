@@ -88,19 +88,19 @@ func TestPaymentHandoffURLIsHTTPSMainFrameOrPaymentFrame(t *testing.T) {
 }
 
 func TestDetectHumanInput(t *testing.T) {
-	if got := DetectHumanInput(`<input type="password" autocomplete="current-password">`); got != "нужно ввести пароль" {
-		t.Fatal("password field not detected")
+	if got := DetectHumanInput(`<input type="password" autocomplete="current-password">`); got != HandoffPassword {
+		t.Fatalf("password field not detected: %q", got)
 	}
-	if got := DetectHumanInput(`<div class="g-recaptcha">`); got != "нужно пройти CAPTCHA" {
-		t.Fatal("captcha not detected")
+	if got := DetectHumanInput(`<div class="g-recaptcha">`); got != HandoffCaptcha {
+		t.Fatalf("captcha not detected: %q", got)
 	}
-	if got := DetectHumanInput(`<input autocomplete="one-time-code">`); got != "нужно ввести код подтверждения" {
-		t.Fatal("one-time code field not detected")
+	if got := DetectHumanInput(`<input autocomplete="one-time-code">`); got != HandoffVerificationCode {
+		t.Fatalf("one-time code field not detected: %q", got)
 	}
-	if got := DetectHumanInput(`<input name="email">`); got != "" {
+	if got := DetectHumanInput(`<input name="email">`); got != HandoffNone {
 		t.Fatalf("normal field flagged: %q", got)
 	}
-	if got := DetectHumanInput(`<script src="https://www.google.com/recaptcha/api.js"></script><p>Войти по почте</p>`); got != "" {
+	if got := DetectHumanInput(`<script src="https://www.google.com/recaptcha/api.js"></script><p>Войти по почте</p>`); got != HandoffNone {
 		t.Fatalf("captcha script without a widget flagged: %q", got)
 	}
 }

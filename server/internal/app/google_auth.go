@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // setGoogleInvalidGrant stops repeated OAuth refresh attempts in google.Service
@@ -24,7 +24,7 @@ func (a *app) sendGoogleReauthNotice(ctx context.Context, r router, handle strin
 		a.log.Warn("google reauth link unavailable", "handle", handle, "err", err)
 		return
 	}
-	if err := r.Send(ctx, handle, fmt.Sprintf("Доступ к Google истёк — подключи заново: %s", link)); err != nil {
+	if err := r.Send(ctx, handle, i18n.T(a.userLang(handle), "google.reauth_notice", link)); err != nil {
 		a.log.Warn("google reauth notice failed", "handle", handle, "err", err)
 	}
 }

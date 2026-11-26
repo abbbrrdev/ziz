@@ -421,7 +421,7 @@ func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store
 		}
 	}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools()) {
+	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools(), languageTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

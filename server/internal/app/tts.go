@@ -25,9 +25,9 @@ func newSpeechClient(cfg *config.Config) *speech.Client {
 
 func voiceReplyCommand(text string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(text)) {
-	case "отвечай голосом", "отвечай мне голосом", "дауыспен жауап бер":
+	case "отвечай голосом", "отвечай мне голосом", "дауыспен жауап бер", "reply with voice", "reply by voice":
 		return "on", true
-	case "отвечай текстом", "отвечай мне текстом", "мәтінмен жауап бер":
+	case "отвечай текстом", "отвечай мне текстом", "мәтінмен жауап бер", "reply with text", "reply by text":
 		return "off", true
 	default:
 		return "", false

@@ -6,16 +6,20 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // RenderProgressPage renders the public, read-only /h/<slug> page: a
 // self-contained HTML document (inline CSS, no external requests, no JS),
 // an SVG bar chart of the last 14 days and the most recent journal entries.
 // imageURL (og:image, see OGImageName/internal/ogimage — built by the
-// caller, which knows the public host) may be empty, e.g. in a test.
-func RenderProgressPage(w io.Writer, h Helper, now time.Time, imageURL string) error {
+// caller, which knows the public host) may be empty, e.g. in a test. lang
+// is the helper owner's store.User.Lang (see docs/tasks/52-i18n.md) — this
+// page has no model in the loop, so it can't translate itself.
+func RenderProgressPage(w io.Writer, h Helper, now time.Time, imageURL, lang string) error {
 	style := styleFor(h.Kind)
-	bars := last14Days(h, now)
+	bars := last14Days(h, now, lang)
 	hasEntries := false
 	for _, b := range bars {
 		if b.Count > 0 {
@@ -25,41 +29,42 @@ func RenderProgressPage(w io.Writer, h Helper, now time.Time, imageURL string) e
 	}
 	streak := Streak(h, now)
 	data := pageData{
-		Name: h.Name, Icon: h.Icon, Goal: h.Goal, Paused: h.Paused, KindClass: style.class,
-		ImageURL: imageURL, Streak: streak, StreakWord: dayWord(streak),
-		HasEntries: hasEntries, EmptyHint: style.emptyHint,
-		Chart: renderChartSVG(bars), Labels: barLabels(bars), Entries: recentEntries(h, 10),
+		HTMLLang: lang, Name: h.Name, Icon: h.Icon, Goal: h.Goal, Paused: h.Paused, KindClass: style.class,
+		ImageURL: imageURL, Streak: streak, StreakWord: i18n.TN(lang, "helpers.day_word", streak),
+		InARow: i18n.T(lang, "helpers.in_a_row"), PausedBadge: i18n.T(lang, "helpers.paused_badge"),
+		HasEntries: hasEntries, EmptyHint: emptyHintFor(h.Kind, lang), EmptyNotice: i18n.T(lang, "helpers.empty_entries"),
+		Footer: i18n.T(lang, "helpers.footer"),
+		Chart:  renderChartSVG(bars), Labels: barLabels(bars), Entries: recentEntries(h, 10),
 	}
 	return progressTmpl.Execute(w, data)
 }
 
 type pageData struct {
-	Name, Icon, Goal, KindClass, ImageURL string
-	Paused, HasEntries                    bool
-	Streak                                int
-	StreakWord                            string
-	EmptyHint                             string
-	Chart                                 template.HTML
-	Labels                                []string
-	Entries                               []entryView
+	HTMLLang, Name, Icon, Goal, KindClass, ImageURL string
+	Paused, HasEntries                              bool
+	Streak                                          int
+	StreakWord, InARow, PausedBadge                  string
+	EmptyHint, EmptyNotice, Footer                   string
+	Chart                                            template.HTML
+	Labels                                           []string
+	Entries                                          []entryView
 }
 
 type kindStyle struct {
-	class     string // CSS hook, see the <body> class in progressTmpl
-	ogImage   string // internal/ogimage asset name, see internal/app's /og/{name} route
-	emptyHint string // shown instead of the chart when there isn't a single entry yet
+	class   string // CSS hook, see the <body> class in progressTmpl
+	ogImage string // internal/ogimage asset name, see internal/app's /og/{name} route
 }
 
 func styleFor(k Kind) kindStyle {
 	switch k {
 	case Meal:
-		return kindStyle{"k-meal", "helper-meal.png", "Пришли фото тарелки или просто напиши, что съел, — отметка появится здесь."}
+		return kindStyle{"k-meal", "helper-meal.png"}
 	case Gym:
-		return kindStyle{"k-gym", "helper-gym.png", "Напиши «сходил» после тренировки — здесь появится твоя серия дней."}
+		return kindStyle{"k-gym", "helper-gym.png"}
 	case Focus:
-		return kindStyle{"k-focus", "helper-focus.png", "Отметь первый спринт — графику будет что показать."}
+		return kindStyle{"k-focus", "helper-focus.png"}
 	default:
-		return kindStyle{"k-custom", "helper-custom.png", "Начни с одной записи — дальше Ziz сам напомнит в своё время."}
+		return kindStyle{"k-custom", "helper-custom.png"}
 	}
 }
 
@@ -68,17 +73,18 @@ func styleFor(k Kind) kindStyle {
 // og:title/og:description instead, same as every other OG-preview page.
 func OGImageName(k Kind) string { return styleFor(k).ogImage }
 
-// dayWord declines "день" for a streak count — 0/5/11 дней, 1/21 день, 2/3/4/22 дня.
-func dayWord(n int) string {
-	switch {
-	case n%100 >= 11 && n%100 <= 14:
-		return "дней"
-	case n%10 == 1:
-		return "день"
-	case n%10 >= 2 && n%10 <= 4:
-		return "дня"
+// emptyHintFor is shown instead of the chart when there isn't a single
+// entry yet — one hint per kind, translated via internal/i18n.
+func emptyHintFor(k Kind, lang string) string {
+	switch k {
+	case Meal:
+		return i18n.T(lang, "helpers.kind_hint_meal")
+	case Gym:
+		return i18n.T(lang, "helpers.kind_hint_gym")
+	case Focus:
+		return i18n.T(lang, "helpers.kind_hint_focus")
 	default:
-		return "дней"
+		return i18n.T(lang, "helpers.kind_hint_custom")
 	}
 }
 
@@ -94,7 +100,7 @@ type entryView struct {
 
 const chartHeight = 48
 
-func last14Days(h Helper, now time.Time) []bar {
+func last14Days(h Helper, now time.Time, lang string) []bar {
 	counts := map[string]int{}
 	for _, e := range h.Entries {
 		counts[e.At.Format(time.DateOnly)]++
@@ -102,7 +108,7 @@ func last14Days(h Helper, now time.Time) []bar {
 	bars := make([]bar, 14)
 	for i := range bars {
 		day := now.AddDate(0, 0, i-13)
-		bars[i] = bar{Label: weekdayRu(day.Weekday()), Count: counts[day.Format(time.DateOnly)]}
+		bars[i] = bar{Label: weekdayLabel(day.Weekday(), lang), Count: counts[day.Format(time.DateOnly)]}
 	}
 	return bars
 }
@@ -150,8 +156,13 @@ func renderChartSVG(bars []bar) template.HTML {
 	return template.HTML(sb.String())
 }
 
-func weekdayRu(d time.Weekday) string {
-	return [...]string{"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"}[d]
+var weekdayKeys = [...]string{
+	"helpers.weekday_sun", "helpers.weekday_mon", "helpers.weekday_tue", "helpers.weekday_wed",
+	"helpers.weekday_thu", "helpers.weekday_fri", "helpers.weekday_sat",
+}
+
+func weekdayLabel(d time.Weekday, lang string) string {
+	return i18n.T(lang, weekdayKeys[d])
 }
 
 func recentEntries(h Helper, limit int) []entryView {
@@ -169,7 +180,7 @@ func recentEntries(h Helper, limit int) []entryView {
 }
 
 var progressTmpl = template.Must(template.New("progress").Parse(`<!doctype html>
-<html lang="ru">
+<html lang="{{.HTMLLang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -187,7 +198,7 @@ var progressTmpl = template.Must(template.New("progress").Parse(`<!doctype html>
 </head>
 <body class="{{.KindClass}}">
 <main>
-{{if .Paused}}<div class="paused">⏸ на паузе</div>{{end}}
+{{if .Paused}}<div class="paused">{{.PausedBadge}}</div>{{end}}
 <div class="head">
   <div class="icon-badge">{{.Icon}}</div>
   <div>
@@ -197,7 +208,7 @@ var progressTmpl = template.Must(template.New("progress").Parse(`<!doctype html>
 </div>
 <div class="streak">
   <div class="streak-num">{{.Streak}}</div>
-  <div class="streak-label">{{.StreakWord}}<br><span>подряд</span></div>
+  <div class="streak-label">{{.StreakWord}}<br><span>{{.InARow}}</span></div>
 </div>
 {{if .HasEntries}}
 <div class="chart">{{.Chart}}</div>
@@ -205,11 +216,11 @@ var progressTmpl = template.Must(template.New("progress").Parse(`<!doctype html>
 <ul class="entries">{{range .Entries}}<li><time>{{.When}}</time>{{.Text}}</li>{{end}}</ul>
 {{else}}
 <div class="empty">
-  <p>Пока нет ни одной записи.</p>
+  <p>{{.EmptyNotice}}</p>
   <p class="hint">{{.EmptyHint}}</p>
 </div>
 {{end}}
-<footer><span class="mark" aria-hidden="true"></span>Ziz · мини-помощник</footer>
+<footer><span class="mark" aria-hidden="true"></span>{{.Footer}}</footer>
 </main>
 </body>
 </html>
@@ -264,17 +275,30 @@ footer{margin-top:32px;font-size:12px;color:var(--muted);display:flex;align-item
 
 // RenderDeletedPage renders the pretty 404 shown for an unknown or deleted
 // /h/<slug> — "наш стиль" instead of a bare "404 page not found" (see
-// internal/sites for the mini-site equivalent).
-func RenderDeletedPage(w io.Writer) error {
-	return deletedTmpl.Execute(w, nil)
+// internal/sites for the mini-site equivalent). There's no owner to read a
+// Lang from here (the slug didn't resolve) — the caller passes a language
+// guessed from the request's Accept-Language header instead.
+func RenderDeletedPage(w io.Writer, lang string) error {
+	data := deletedPageData{
+		HTMLLang: lang,
+		Title:    i18n.T(lang, "helpers.deleted_title"),
+		Heading:  i18n.T(lang, "helpers.deleted_heading"),
+		Body:     i18n.T(lang, "helpers.deleted_body"),
+		Footer:   i18n.T(lang, "helpers.footer"),
+	}
+	return deletedTmpl.Execute(w, data)
+}
+
+type deletedPageData struct {
+	HTMLLang, Title, Heading, Body, Footer string
 }
 
 var deletedTmpl = template.Must(template.New("deleted").Parse(`<!doctype html>
-<html lang="ru">
+<html lang="{{.HTMLLang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Помощник удалён</title>
+<title>{{.Title}}</title>
 <style>
 ` + progressCSS + `
 .gone{background:var(--card);border-radius:14px;padding:40px 24px;text-align:center;margin-top:12px}
@@ -286,10 +310,10 @@ var deletedTmpl = template.Must(template.New("deleted").Parse(`<!doctype html>
 <main>
 <div class="gone">
   <div class="big">🗑️</div>
-  <h1>Этот помощник удалён</h1>
-  <p>Ссылка больше не ведёт на страницу прогресса — скорее всего, его удалили в чате с Ziz.</p>
+  <h1>{{.Heading}}</h1>
+  <p>{{.Body}}</p>
 </div>
-<footer><span class="mark" aria-hidden="true"></span>Ziz · мини-помощник</footer>
+<footer><span class="mark" aria-hidden="true"></span>{{.Footer}}</footer>
 </main>
 </body>
 </html>

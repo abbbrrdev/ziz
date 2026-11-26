@@ -5,6 +5,8 @@ import type { SeatmapRow, SeatStatus } from '@/api/types';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { t as translate, useLanguage, useT } from '@/i18n';
+import type { Language } from '@/i18n';
 import { heroColor, type ThemeColors } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
 
@@ -24,10 +26,12 @@ export function seatLook(status: SeatStatus, c: ThemeColors) {
   }
 }
 
-const statusLabel: Record<SeatStatus, string> = { free: 'Свободно', other: 'Другой тариф', taken: 'Занято' };
+function statusLabel(status: SeatStatus, lang: Language): string {
+  return { free: translate(lang, 'seatmap.free'), other: translate(lang, 'seatmap.otherTariff'), taken: translate(lang, 'seatmap.taken') }[status];
+}
 
-export function seatLabel(row: string, place: string) {
-  return `Ряд ${row}, место ${place}`;
+export function seatLabel(row: string, place: string, lang: Language) {
+  return translate(lang, 'seatmap.rowPlace', row, place);
 }
 
 // SeatGrid illustrates a full kino.kz hall grid (movie_seats' deterministic
@@ -59,6 +63,8 @@ export function SeatGrid({
   onChoice: (t: string) => void;
 }) {
   const c = useColors();
+  const t = useT();
+  const lang = useLanguage();
   const xs = rows.flatMap((r) => r.seats.map((s) => s.x));
   const minX = Math.min(...xs, 0);
   const maxX = Math.max(...xs, 0);
@@ -77,7 +83,7 @@ export function SeatGrid({
               const seat = byX.get(x);
               if (!seat) return <View key={x} style={{ width: cellSize, height: cellSize }} />;
               const look = seatLook(seat.status, c);
-              const label = seatLabel(row.label, seat.place);
+              const label = seatLabel(row.label, seat.place, lang);
               const cell = (
                 <View style={{ width: cellSize, height: cellSize, borderRadius: 6, backgroundColor: look.bg, alignItems: 'center', justifyContent: 'center' }}>
                   <Text variant="caption" color={look.fg} style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1}>
@@ -87,13 +93,13 @@ export function SeatGrid({
               );
               if (seat.status === 'taken') {
                 return (
-                  <View key={x} accessibilityLabel={`${label}, занято`}>
+                  <View key={x} accessibilityLabel={t('seatmap.takenA11y', label)}>
                     {cell}
                   </View>
                 );
               }
               return (
-                <Tap key={x} haptic onPress={() => onChoice(label)} accessibilityLabel={`${label}, свободно`}>
+                <Tap key={x} haptic onPress={() => onChoice(label)} accessibilityLabel={t('seatmap.freeA11y', label)}>
                   {cell}
                 </Tap>
               );
@@ -131,7 +137,7 @@ export function SeatGrid({
         <View style={{ flex: 1, alignItems: 'center', gap: 4 }}>
           <View style={{ width: Math.min(columns.length * (cellSize + gap) * 0.7, cellSize * 10), height: 8, borderRadius: 4, backgroundColor: c.fill }} />
           <Text variant="caption" tone="tertiary">
-            Экран
+            {t('seatmap.screen')}
           </Text>
         </View>
       </View>
@@ -144,7 +150,7 @@ export function SeatGrid({
               <View key={s} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                 <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: look.bg }} />
                 <Text variant="caption" tone="secondary">
-                  {statusLabel[s]}
+                  {statusLabel(s, lang)}
                 </Text>
               </View>
             );
@@ -173,6 +179,7 @@ export function SeatMapCard({
   messageId: string;
 }) {
   const c = useColors();
+  const t = useT();
   // rows can be missing on a message journaled before this card existed, or
   // while an older server build hasn't round-tripped it yet — fall back to a
   // plain note instead of crashing the whole message list over one stale card.
@@ -191,7 +198,7 @@ export function SeatMapCard({
           marginBottom: 6,
         }}>
         <Text variant="subhead" tone="secondary">
-          Карта мест устарела — попроси показать места ещё раз.
+          {t('seatmap.outdated')}
         </Text>
       </View>
     );
@@ -223,7 +230,7 @@ export function SeatMapCard({
         <Link href={{ pathname: '/seatmap/[id]', params: { id: messageId, chatId } }} asChild>
           <Tap
             haptic
-            accessibilityLabel="Открыть карту мест во весь экран"
+            accessibilityLabel={t('seatmap.openFullA11y')}
             style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: c.fill, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="expand" size={14} color={c.textSecondary} strokeWidth={2.2} />
           </Tap>

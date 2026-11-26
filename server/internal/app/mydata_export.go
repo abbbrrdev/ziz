@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mydata"
 )
 
@@ -27,7 +28,7 @@ func (m *myDataManager) Export(ctx context.Context, owner string) error {
 	if err := m.r.SendDocument(ctx, owner, name, data); err != nil {
 		return err
 	}
-	return m.r.Send(ctx, owner, "Архив готов. Ссылка действует 24 часа:\n"+m.a.web.URL("/my-data/"+token))
+	return m.r.Send(ctx, owner, i18n.T(m.a.userLang(owner), "mydata.export_ready", m.a.web.URL("/my-data/"+token)))
 }
 
 func (m *myDataManager) exportBundle(owner string) (mydata.Bundle, error) {

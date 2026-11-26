@@ -38,7 +38,7 @@ var recipeCatalogTemplate = template.Must(template.New("recipe-catalog").Parse(`
 
 func (a *app) handleRecipeCatalog(w http.ResponseWriter, r *http.Request) {
 	if a.recipes == nil {
-		web.WriteHTML(w, http.StatusNotFound, "Каталог недоступен", "<p>Каталог рецептов выключен.</p>")
+		web.WriteHTML(w, http.StatusNotFound, "ru", "Каталог недоступен", "<p>Каталог рецептов выключен.</p>")
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -156,11 +156,11 @@ func (a *app) handleRecipeModeration(ctx context.Context, r router, operator, ca
 func (a *app) handleRecipeReport(w http.ResponseWriter, req *http.Request, r router) {
 	item, err := a.recipes.PublicByCode(req.PathValue("code"))
 	if err != nil {
-		web.WriteHTML(w, http.StatusNotFound, "Рецепт не найден", "<p>Эта карточка больше недоступна.</p>")
+		web.WriteHTML(w, http.StatusNotFound, "ru", "Рецепт не найден", "<p>Эта карточка больше недоступна.</p>")
 		return
 	}
 	if a.cfg.OperatorChat != "" {
 		_ = r.Send(req.Context(), a.cfg.OperatorChat, "⚠️ Жалоба на рецепт «"+item.Title+"» ("+item.ShareCode+"). Проверьте его в каталоге.")
 	}
-	web.WriteHTML(w, http.StatusOK, "Спасибо", "<p>Жалоба отправлена на проверку.</p>")
+	web.WriteHTML(w, http.StatusOK, "ru", "Спасибо", "<p>Жалоба отправлена на проверку.</p>")
 }

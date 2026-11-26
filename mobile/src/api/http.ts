@@ -1,5 +1,7 @@
 // Real Ziz server client. Endpoints are specified in
 // docs/tasks/48-mobile-api.md; keep both in sync.
+import { currentLanguage, t } from '@/i18n';
+
 import { ApiError, type Chat, type Hero, type Message, type NewHero, type SendResult, type Skill, type ZizApi } from './types';
 
 const TIMEOUT_MS = 60_000; // Ziz may call tools before replying
@@ -21,14 +23,16 @@ async function request<T>(base: string, path: string, init: RequestInit & { toke
     });
     const body = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
-      const message = (body && typeof body.error === 'string' && body.error) || `Сервер ответил ${res.status}`;
+      const lang = currentLanguage();
+      const message = (body && typeof body.error === 'string' && body.error) || t(lang, 'http.serverStatus', res.status);
       throw new ApiError(message, res.status);
     }
     return body as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    if ((e as Error).name === 'AbortError') throw new ApiError('Сервер не ответил вовремя');
-    throw new ApiError('Нет связи с сервером Ziz');
+    const lang = currentLanguage();
+    if ((e as Error).name === 'AbortError') throw new ApiError(t(lang, 'http.timeout'));
+    throw new ApiError(t(lang, 'http.noConnection'));
   } finally {
     clearTimeout(timer);
   }

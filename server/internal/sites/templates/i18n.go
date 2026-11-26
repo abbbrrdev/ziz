@@ -1,5 +1,7 @@
 package templates
 
+import "github.com/rauan/ziz/internal/i18n"
+
 // UI holds the static page chrome (section headers, RSVP button text, …)
 // in whatever language(s) SiteContent.Lang asks for. Free text the person
 // dictated (title, story, program items, …) is never translated here.
@@ -38,52 +40,55 @@ type UI struct {
 	WithLove   string
 }
 
-// pick resolves one label for lang: kk alone for LangKK, "ru / kk" for
+// pick resolves one label for lang from internal/i18n's shared catalog (key
+// under "sites.ui.*", ru and kk only — there's no English mode here: a
+// mini-site's language is the host's own choice, not detected per guest,
+// see docs/tasks/52-i18n.md §1.8): kk alone for LangKK, "ru / kk" for
 // LangBoth, ru for everything else (including the empty default).
-func pick(ru, kk string, lang Lang) string {
+func pick(key string, lang Lang) string {
 	switch lang {
 	case LangKK:
-		return kk
+		return i18n.T("kk", key)
 	case LangBoth:
-		return ru + " / " + kk
+		return i18n.T("ru", key) + " / " + i18n.T("kk", key)
 	default:
-		return ru
+		return i18n.T("ru", key)
 	}
 }
 
 func newUI(lang Lang) UI {
 	return UI{
-		When:       pick("Когда", "Қашан", lang),
-		Venue:      pick("Место", "Орын", lang),
-		Address:    pick("Адрес", "Мекенжай", lang),
-		DressCode:  pick("Дресс-код", "Киім үлгісі", lang),
-		MapLink:    pick("Посмотреть на карте", "Картадан қарау", lang),
-		Program:    pick("Программа вечера", "Кеш бағдарламасы", lang),
-		Gallery:    pick("Фото", "Фотолар", lang),
-		Contact:    pick("Контакты", "Байланыс", lang),
-		RSVPHeader: pick("Вы придёте?", "Келесіз бе?", lang),
-		RSVPYes:    pick("Приду", "Келемін", lang),
-		RSVPMaybe:  pick("Пока не знаю", "Білмеймін", lang),
-		RSVPNo:     pick("Не смогу", "Келе алмаймын", lang),
-		RSVPName:   pick("Ваше имя", "Атыңыз", lang),
-		RSVPGuests: pick("Сколько гостей (с вами)", "Қанша қонақ", lang),
-		RSVPWish:   pick("Пожелание (необязательно)", "Тілек (міндетті емес)", lang),
-		RSVPSubmit: pick("Отправить ответ", "Жауап жіберу", lang),
-		Where:      pick("Где", "Қайда", lang),
+		When:       pick("sites.ui.when", lang),
+		Venue:      pick("sites.ui.venue", lang),
+		Address:    pick("sites.ui.address", lang),
+		DressCode:  pick("sites.ui.dress_code", lang),
+		MapLink:    pick("sites.ui.map_link", lang),
+		Program:    pick("sites.ui.program", lang),
+		Gallery:    pick("sites.ui.gallery", lang),
+		Contact:    pick("sites.ui.contact", lang),
+		RSVPHeader: pick("sites.ui.rsvp_header", lang),
+		RSVPYes:    pick("sites.ui.rsvp_yes", lang),
+		RSVPMaybe:  pick("sites.ui.rsvp_maybe", lang),
+		RSVPNo:     pick("sites.ui.rsvp_no", lang),
+		RSVPName:   pick("sites.ui.rsvp_name", lang),
+		RSVPGuests: pick("sites.ui.rsvp_guests", lang),
+		RSVPWish:   pick("sites.ui.rsvp_wish", lang),
+		RSVPSubmit: pick("sites.ui.rsvp_submit", lang),
+		Where:      pick("sites.ui.where", lang),
 		GoogleMaps: "Google Maps",
-		TwoGIS:     pick("2ГИС", "2GIS", lang),
-		MadeWith:   pick("Сайт сделан в Ziz", "Сайтты Ziz жасады", lang),
-		Call:       pick("Позвонить", "Қоңырау шалу", lang),
-		Countdown:  pick("До праздника осталось", "Тойға дейін қалды", lang),
-		Days:       pick("дней", "күн", lang),
-		Hours:      pick("часов", "сағат", lang),
-		Minutes:    pick("минут", "минут", lang),
-		Seconds:    pick("секунд", "секунд", lang),
-		Colors:     pick("Палитра для гостей", "Қонақтарға арналған түстер", lang),
-		Open:       pick("Нажмите, чтобы открыть", "Ашу үшін басыңыз", lang),
-		Waiting:    pick("Ждём вас!", "Сіздерді күтеміз!", lang),
-		DearGuests: pick("Дорогие родные и друзья!", "Құрметті ағайын, дос-жаран!", lang),
-		WithLove:   pick("С любовью,", "Ізгі тілекпен,", lang),
-		RSVPNote:   pick("Ответьте, пожалуйста, — так мы всё подготовим заранее", "Жауап беріңізші — бәрін алдын ала дайындаймыз", lang),
+		TwoGIS:     pick("sites.ui.twogis", lang),
+		MadeWith:   pick("sites.ui.made_with", lang),
+		Call:       pick("sites.ui.call", lang),
+		Countdown:  pick("sites.ui.countdown", lang),
+		Days:       pick("sites.ui.days", lang),
+		Hours:      pick("sites.ui.hours", lang),
+		Minutes:    pick("sites.ui.minutes", lang),
+		Seconds:    pick("sites.ui.seconds", lang),
+		Colors:     pick("sites.ui.colors", lang),
+		Open:       pick("sites.ui.open", lang),
+		Waiting:    pick("sites.ui.waiting", lang),
+		DearGuests: pick("sites.ui.dear_guests", lang),
+		WithLove:   pick("sites.ui.with_love", lang),
+		RSVPNote:   pick("sites.ui.rsvp_note", lang),
 	}
 }

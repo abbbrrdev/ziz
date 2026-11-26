@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useT } from '@/i18n';
 import { useSettings } from '@/store/settings';
 
 import { useApi } from './index';
@@ -54,13 +55,14 @@ export function useSendMessage(chatId: string) {
   const api = useApi();
   const scope = useScope();
   const qc = useQueryClient();
+  const t = useT();
   const key = keys.messages(scope, chatId);
 
   return useMutation({
     mutationFn: ({ text, imageUri }: { text: string; imageUri?: string; tempId: string }) => api.sendMessage(chatId, { text, imageUri }),
     onMutate: async ({ text, imageUri, tempId }) => {
       await qc.cancelQueries({ queryKey: key });
-      const base = { id: tempId, clientId: tempId, chatId, createdAt: new Date().toISOString(), pending: true as const, author: { id: 'me', name: 'Вы', isMe: true, isAI: false } };
+      const base = { id: tempId, clientId: tempId, chatId, createdAt: new Date().toISOString(), pending: true as const, author: { id: 'me', name: t('common.you'), isMe: true, isAI: false } };
       const optimistic: PendingMessage = imageUri
         ? { ...base, type: 'image', uri: imageUri, text: text || undefined }
         : { ...base, type: 'text', text };

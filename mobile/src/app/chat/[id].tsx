@@ -17,6 +17,7 @@ import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useLanguage, useT } from '@/i18n';
 import { useColors } from '@/theme/use-theme';
 
 const HEADER = 96;
@@ -24,6 +25,8 @@ const HEADER = 96;
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const c = useColors();
+  const t = useT();
+  const lang = useLanguage();
   const insets = useSafeAreaInsets();
   const chat = useChat(id);
   const messages = useMessages(id);
@@ -51,7 +54,7 @@ export default function ChatScreen() {
   }
 
   const isGroup = chat.data?.kind === 'group';
-  const rows = useMemo(() => buildRows((messages.data ?? []) as PendingMessage[], isGroup), [messages.data, isGroup]);
+  const rows = useMemo(() => buildRows((messages.data ?? []) as PendingMessage[], isGroup, lang), [messages.data, isGroup, lang]);
   const inverted = useMemo(() => [...rows].reverse(), [rows]);
 
   const lastText = send.variables?.text ?? '';
@@ -65,12 +68,12 @@ export default function ChatScreen() {
   }
 
   function onClear() {
-    Alert.alert('Очистить переписку?', 'Сообщения с Ziz в этом чате удалятся без возможности восстановить.', [
-      { text: 'Отмена', style: 'cancel' },
+    Alert.alert(t('chat.clearTitle'), t('chat.clearBody'), [
+      { text: t('chat.cancel'), style: 'cancel' },
       {
-        text: 'Очистить',
+        text: t('chat.clear'),
         style: 'destructive',
-        onPress: () => clearMessages.mutate(undefined, { onError: (e) => Alert.alert('Не получилось очистить', e.message) }),
+        onPress: () => clearMessages.mutate(undefined, { onError: (e) => Alert.alert(t('chat.clearFailedTitle'), e.message) }),
       },
     ]);
   }
@@ -126,7 +129,7 @@ export default function ChatScreen() {
             <Link href={`/call/${chat.data.id}`} asChild>
               <Link.AppleZoom>
                 <Tap style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
-                  <Text variant="subhead">Позвонить: {chat.data.title}</Text>
+                  <Text variant="subhead">{t('chat.callWith', chat.data.title)}</Text>
                 </Tap>
               </Link.AppleZoom>
             </Link>
@@ -135,7 +138,7 @@ export default function ChatScreen() {
         <Composer
           bottomInset={insets.bottom}
           onSend={onSend}
-          placeholder={chat.data?.kind === 'ziz' ? 'Сообщение для Ziz' : isGroup ? '@Ziz или @герой — чтобы позвать ИИ' : 'Сообщение'}
+          placeholder={chat.data?.kind === 'ziz' ? t('chat.placeholderZiz') : isGroup ? t('chat.placeholderGroup') : t('chat.placeholderDefault')}
         />
       </KeyboardAvoidingView>
       <Header chat={chat.data} top={insets.top} onHeight={setHeaderHeight} onClear={chat.data?.kind === 'ziz' ? onClear : undefined} />
@@ -151,6 +154,7 @@ function replier(chat: Chat, text: string): string | null {
 
 function Header({ chat, top, onHeight, onClear }: { chat?: Chat; top: number; onHeight: (h: number) => void; onClear?: () => void }) {
   const c = useColors();
+  const t = useT();
   const callable = chat && chat.kind !== 'person';
   const pill = chat ? (
     <Glass style={{ alignItems: 'center', gap: 3, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 7, borderRadius: 26, maxWidth: 240 }}>
@@ -168,14 +172,14 @@ function Header({ chat, top, onHeight, onClear }: { chat?: Chat; top: number; on
       style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: top + 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}
       pointerEvents="box-none"
       onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
-      <Tap onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel="Назад к чатам">
+      <Tap onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel={t('chat.backA11y')}>
         <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="back" color={c.text} strokeWidth={2.2} />
         </Glass>
       </Tap>
       {pill ? (
         onClear ? (
-          <Tap onPress={onClear} haptic accessibilityLabel="Очистить переписку">
+          <Tap onPress={onClear} haptic accessibilityLabel={t('chat.clearA11y')}>
             {pill}
           </Tap>
         ) : (
@@ -187,7 +191,7 @@ function Header({ chat, top, onHeight, onClear }: { chat?: Chat; top: number; on
       {callable ? (
         <Link href={`/call/${chat.id}`} asChild>
           <Link.AppleZoom>
-            <Tap accessibilityLabel={`Позвонить: ${chat.title}`}>
+            <Tap accessibilityLabel={t('chat.callWith', chat.title)}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="phone" color={c.text} />
               </Glass>

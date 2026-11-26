@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/rauan/ziz/internal/flights"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/watch"
 )
 
@@ -71,7 +72,11 @@ func (wm *watchManager) CreateFlightWatch(_ context.Context, owner, origin, dest
 		return watch.Watch{}, err
 	}
 	now := wm.a.now()
-	query := fmt.Sprintf("билеты %s → %s дешевле %.0f ₸", origin, destination, threshold)
+	// Baked in now, in the owner's language, not translated later: it's
+	// reused verbatim in every future notification (watch.go) and in
+	// watch_list, both delivered straight by the scheduler/poller, never
+	// through the model.
+	query := i18n.T(wm.a.userLang(owner), "watch.flight_query", origin, destination, threshold)
 	return wm.store.Create(watch.Watch{
 		Owner: owner, Query: query, Source: watch.SourceFlights,
 		URL:                  flights.SearchURL(origin, destination, departureAt, returnAt, wm.a.cfg.FlightsMarker),

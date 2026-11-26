@@ -12,6 +12,7 @@ import (
 
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/imessage"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/sites"
@@ -83,22 +84,22 @@ func (r router) captureSend(lang string, cap *mobileapi.Capture, text string) {
 // previewLinkMeta picks a plausible title/kicker for an OG-preview link from
 // its path alone — the real title (an invitation's event name, a document's
 // filename) lives in whatever store issued the link, not in the URL itself.
-// Only the invitation case is translated by lang — the model never writes
-// these cards itself, so an invite shared in English stayed Russian here.
+// Translated by lang (internal/i18n) — the model never writes these cards
+// itself, so without this a card stayed Russian even in an English chat.
 func previewLinkMeta(url, lang string) (title, kicker string) {
 	switch {
 	case strings.Contains(url, "/i/"):
-		return sites.InviteLinkMeta(lang)
+		return i18n.T(lang, "sites.invite_title"), i18n.T(lang, "sites.invite_kicker")
 	case strings.Contains(url, "/d/"):
-		return "Скачать документ", "ДОКУМЕНТ"
+		return i18n.T(lang, "router.preview_document"), i18n.T(lang, "router.preview_document_kicker")
 	case strings.Contains(url, "/h/"):
-		return "Посмотреть прогресс", "ПРОГРЕСС"
+		return i18n.T(lang, "router.preview_progress"), i18n.T(lang, "router.preview_progress_kicker")
 	case strings.Contains(url, "/oauth/"):
-		return "Подключить", "ПОДКЛЮЧЕНИЕ"
+		return i18n.T(lang, "router.preview_connect"), i18n.T(lang, "router.preview_connect_kicker")
 	case strings.Contains(url, "/s/"):
-		return "Живой вид браузера", "ВХОД"
+		return i18n.T(lang, "router.preview_browser"), i18n.T(lang, "router.preview_browser_kicker")
 	default:
-		return "Открыть ссылку", "ССЫЛКА"
+		return i18n.T(lang, "router.preview_link"), i18n.T(lang, "router.preview_link_kicker")
 	}
 }
 
@@ -368,16 +369,16 @@ func (r router) Typing(ctx context.Context, to string) {
 }
 
 // OfferLocation shows a one-tap "share location" button where the channel
-// supports it (Telegram). Elsewhere it does nothing.
-func (r router) OfferLocation(ctx context.Context, to string) {
+// supports it (Telegram). Elsewhere it does nothing. text/button are
+// already resolved to the person's language by the caller (dispatcher.go)
+// — router has no access to store.User.Lang itself.
+func (r router) OfferLocation(ctx context.Context, to, text, button string) {
 	id, ok := strings.CutPrefix(to, "tg:")
 	if !ok || r.tg == nil {
 		return
 	}
 	if chatID, err := strconv.ParseInt(id, 10, 64); err == nil {
-		_ = r.tg.AskLocation(ctx, chatID,
-			"Кстати, чтобы я подбирал всё рядом с тобой — можешь одним нажатием отправить геолокацию 👇 Запомню только город.",
-			"📍 Отправить мой город")
+		_ = r.tg.AskLocation(ctx, chatID, text, button)
 	}
 }
 
@@ -392,6 +393,7 @@ func (h *host) Config() *config.Config { return h.a.cfg }
 func (h *host) Log() *slog.Logger      { return h.a.log }
 
 func (h *host) Incoming(handle, text string, identities ...string) {
+	h.a.detectLang(handle, text)
 	h.a.incoming(h.d, h.r, handle, text, identities...)
 }
 
@@ -404,6 +406,7 @@ func (h *host) IncomingVoice(handle string, audio []byte, mime string, identitie
 }
 
 func (h *host) IncomingPhoto(handle string, image []byte, mime, caption string, identities ...string) {
+	h.a.detectLang(handle, caption)
 	h.a.incomingPhoto(h.d, h.r, handle, image, mime, caption, identities...)
 }
 

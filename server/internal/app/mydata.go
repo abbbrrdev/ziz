@@ -13,6 +13,7 @@ import (
 
 	"github.com/rauan/ziz/internal/browserbase"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/rich"
 )
 
@@ -111,8 +112,15 @@ func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string
 	if m.rich == nil {
 		return "", errors.New("[internal note — do not quote, reply in the user's language] deletion confirmation is not available right now")
 	}
+	// plan is Russian regardless of owner's language on purpose: it's also
+	// the tool-result the model sees when it calls my_data(delete_all) —
+	// see internal/agent/mydata.go — and the model is told not to repeat
+	// it (the direct send below already shows the real message). The
+	// direct send itself uses sentPlan, in the owner's own language.
 	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage, вход и история в мобильном приложении. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
-	if err := m.r.Send(ctx, owner, plan); err != nil {
+	lang := m.a.userLang(owner)
+	sentPlan := i18n.T(lang, "mydata.delete_plan")
+	if err := m.r.Send(ctx, owner, sentPlan); err != nil {
 		return "", err
 	}
 	token, err := newMyDataConfirmToken()
@@ -122,7 +130,11 @@ func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string
 	m.mu.Lock()
 	m.pending[owner] = dataDeletePending{token: token, expires: m.now().Add(myDataConfirmWindow)}
 	m.mu.Unlock()
-	if err := m.rich.AskChoice(ctx, owner, nil, rich.Choices{Title: "Удалить все мои данные навсегда?", Confirmation: true, Buttons: []rich.Choice{{Label: "✅ Удалить", Value: "mydata_delete:" + token}, {Label: "✖️ Отмена", Value: "mydata_cancel:" + token}}}); err != nil {
+	choices := rich.Choices{Title: i18n.T(lang, "mydata.delete_confirm_title"), Confirmation: true, Buttons: []rich.Choice{
+		{Label: i18n.T(lang, "mydata.delete_confirm_yes"), Value: "mydata_delete:" + token},
+		{Label: i18n.T(lang, "mydata.delete_confirm_no"), Value: "mydata_cancel:" + token},
+	}}
+	if err := m.rich.AskChoice(ctx, owner, nil, choices); err != nil {
 		m.mu.Lock()
 		delete(m.pending, owner)
 		m.mu.Unlock()
@@ -169,55 +181,58 @@ func (m *myDataManager) cancelConfirmation(owner, token string) bool {
 // HandleText makes the named privacy commands reliable without requiring a
 // model call. A destructive operation accepts only a resolved server button.
 func (m *myDataManager) HandleText(ctx context.Context, owner, text string) bool {
+	// normalized is matched against these exact Russian phrases only —
+	// deliberately not translated, per instructions: the same actions
+	// exist as the my_data model tool (internal/agent/mydata.go), so a
+	// request in any other language still works, just without this fast
+	// path. Only the responses below are translated.
 	normalized := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	lang := m.a.userLang(owner)
 	if token, approved, ok := myDataConfirmation(text); ok {
 		if !approved && m.cancelConfirmation(owner, token) {
-			_ = m.r.Send(ctx, owner, "Хорошо, ничего не удаляю.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.cancelled"))
 			return true
 		}
 		if approved && m.takeConfirmation(owner, token) {
-			result, err := m.erase(ctx, owner)
-			if err != nil {
-				_ = m.r.Send(ctx, owner, "Не удалось удалить все данные. Ничего нового не сохраню; попробуй ещё раз чуть позже.")
+			if _, err := m.erase(ctx, owner); err != nil {
+				_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_failed"))
 				return true
 			}
-			_ = m.r.Send(ctx, owner, result)
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_done"))
 			return true
 		}
 	}
 	switch normalized {
 	case "мои данные", "что ты обо мне знаешь":
-		summary, err := m.Summary(ctx, owner)
-		if err != nil {
-			_ = m.r.Send(ctx, owner, "Не смог собрать сводку данных. Попробуй ещё раз чуть позже.")
-		} else {
-			_ = m.r.Send(ctx, owner, summary)
-		}
+		// Not m.Summary(ctx, owner): that one is model-facing (tagged
+		// "[internal note...]" for the my_data tool, internal/agent/mydata.go)
+		// — sending it straight to the person would leak the tag itself.
+		_ = m.r.Send(ctx, owner, m.directSummary(owner, lang))
 		return true
 	case "выгрузи мои данные":
 		if err := m.Export(ctx, owner); err != nil {
-			_ = m.r.Send(ctx, owner, "Не смог подготовить архив. Попробуй ещё раз чуть позже.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.export_failed"))
 		}
 		return true
 	case "удали все мои данные":
 		if _, err := m.RequestDelete(ctx, owner); err != nil {
-			_ = m.r.Send(ctx, owner, "Не смог показать подтверждение удаления. Попробуй ещё раз чуть позже.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_confirm_failed"))
 		}
 		return true
 	case "удали мои документы":
 		n, err := m.DeleteDocuments(ctx, owner)
 		if err != nil {
-			_ = m.r.Send(ctx, owner, "Не смог удалить документы. Попробуй ещё раз чуть позже.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.documents_delete_failed"))
 		} else {
-			_ = m.r.Send(ctx, owner, fmt.Sprintf("Удалено документов: %d.", n))
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.documents_deleted", n))
 		}
 		return true
 	case "удали мои сайты":
 		n, err := m.DeleteSites(ctx, owner)
 		if err != nil {
-			_ = m.r.Send(ctx, owner, "Не смог удалить сайты. Попробуй ещё раз чуть позже.")
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.sites_delete_failed"))
 		} else {
-			_ = m.r.Send(ctx, owner, fmt.Sprintf("Удалено сайтов: %d.", n))
+			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.sites_deleted", n))
 		}
 		return true
 	default:

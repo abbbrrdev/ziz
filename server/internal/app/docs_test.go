@@ -263,7 +263,7 @@ func TestHandleDocDownloadRendersOGPreviewAndDownloadButton(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`property="og:title" content="` + doc.Filename + `"`,
-		`property="og:description" content="Таблица Excel · ` + formatDocSize(doc.SizeBytes) + `"`,
+		`property="og:description" content="Таблица Excel · ` + formatDocSize(doc.SizeBytes, "ru") + `"`,
 		`property="og:image" content="https://ziz.example.kz/og/doc-xlsx.png"`,
 		`href="https://ziz.example.kz/d/` + doc.Token + `?dl=1">Скачать</a>`,
 	} {
@@ -282,7 +282,7 @@ func TestDocPreviewUsesDistinctTypeCards(t *testing.T) {
 		docgen.Docx: "doc-docx",
 		docgen.Pptx: "doc-pptx",
 	} {
-		if _, image, ok := docPreviewInfo(kind); !ok || image != wantImage {
+		if _, image, ok := docPreviewInfo(kind, "ru"); !ok || image != wantImage {
 			t.Errorf("docPreviewInfo(%q) image=%q ok=%t", kind, image, ok)
 		}
 	}

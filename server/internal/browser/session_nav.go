@@ -27,7 +27,7 @@ func (s *Session) Navigate(ctx context.Context, target string) error {
 // rejects payment URLs before opening them, then checks the rendered page for
 // payment prompts and a genuinely loaded document.
 func (s *Session) OpenURL(ctx context.Context, target string) error {
-	if risk := paymentURLRisk(target, "URL платежа или платёжного шлюза"); risk.Blocked {
+	if risk := paymentURLRisk(target, ReasonPaymentURL); risk.Blocked {
 		return &PaymentBlockedError{Risk: risk}
 	}
 	if err := s.Navigate(ctx, target); err != nil {

@@ -114,7 +114,7 @@ func TestPhotoEditManagerAddCaptionWithoutTextAsksAgain(t *testing.T) {
 	if len(ch.docsData) != 0 {
 		t.Fatal("must not deliver a file with no caption text")
 	}
-	if len(ch.sent) == 0 || !strings.Contains(ch.sent[len(ch.sent)-1], "не понял") {
+	if len(ch.sent) == 0 || !strings.Contains(ch.sent[len(ch.sent)-1], "Не понял") {
 		t.Fatalf("sent=%v, want a clear ask for the missing text", ch.sent)
 	}
 }

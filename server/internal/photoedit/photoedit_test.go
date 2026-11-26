@@ -53,7 +53,7 @@ func TestRefusalReasonCatchesExplicitLimits(t *testing.T) {
 		"отредактируй без спроса фото коллеги",
 	}
 	for _, caption := range refused {
-		if RefusalReason(caption) == "" {
+		if RefusalReason(caption, "ru") == "" {
 			t.Errorf("RefusalReason(%q) = \"\", want a refusal", caption)
 		}
 	}
@@ -62,7 +62,7 @@ func TestRefusalReasonCatchesExplicitLimits(t *testing.T) {
 func TestRefusalReasonAllowsOrdinaryRequests(t *testing.T) {
 	allowed := []string{"убери фон", "сделай фото для резюме", "улучши качество", ""}
 	for _, caption := range allowed {
-		if got := RefusalReason(caption); got != "" {
+		if got := RefusalReason(caption, "ru"); got != "" {
 			t.Errorf("RefusalReason(%q) = %q, want no refusal", caption, got)
 		}
 	}

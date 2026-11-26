@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/telegram"
@@ -219,14 +220,15 @@ func (a *app) handleKinoSeatmapTap(ctx context.Context, r router, m telegram.Mes
 	if !ok {
 		return
 	}
+	lang := a.userLang(info.Owner)
 	seat, ok := info.Plan.Seat(row, place)
 	if !ok || !seat.Free() {
-		_ = r.Send(ctx, info.Owner, "Это место уже заняли, пока ты выбирал — попроси показать карту мест ещё раз.")
+		_ = r.Send(ctx, info.Owner, i18n.T(lang, "kino.seat_taken"))
 		return
 	}
 	discounts := info.Plan.DiscountsFor(seat)
 	if len(discounts) == 0 {
-		_ = r.Send(ctx, info.Owner, "Не нашёл цену для этого места — выбери другое.")
+		_ = r.Send(ctx, info.Owner, i18n.T(lang, "kino.seat_price_not_found"))
 		return
 	}
 	buttons := make([]rich.Choice, len(discounts))

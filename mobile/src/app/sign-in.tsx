@@ -10,6 +10,7 @@ import { Glass } from '@/components/ui/glass';
 import { Icon } from '@/components/ui/icon';
 import { Tap } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useT } from '@/i18n';
 import { useSettings } from '@/store/settings';
 import { fonts } from '@/theme/tokens';
 import { useColors } from '@/theme/use-theme';
@@ -42,6 +43,7 @@ export default function SignInScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const s = useSettings();
+  const t = useT();
 
   const [url, setUrl] = useState(s.serverUrl);
   const [showAddress, setShowAddress] = useState(false);
@@ -100,9 +102,7 @@ export default function SignInScreen() {
       const base = url.trim().replace(/\/+$/, '');
       const res = await auth.start(base, normalizeHandleInput(handle));
       setInfo(
-        res.channel
-          ? `Код отправлен в ${channelName(res.channel)}. Он действует 10 минут.`
-          : 'Если вы уже общаетесь с Ziz, код придёт в ваш мессенджер в течение минуты.',
+        res.channel ? t('signIn.codeSentTo', channelName(res.channel)) : t('signIn.codeWillArrive'),
       );
       setStep('code');
       setResendAt(Date.now() + RESEND_COOLDOWN_MS);
@@ -130,10 +130,10 @@ export default function SignInScreen() {
       {sheet ? (
         <Stack.Screen
           options={{
-            headerTitle: 'Войти',
+            headerTitle: t('signIn.title'),
             headerLeft: () => null,
             headerRight: () => (
-              <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+              <Tap onPress={() => router.back()} accessibilityLabel={t('signIn.close')}>
                 <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="close" size={14} color={c.text} strokeWidth={2.4} />
                 </Glass>
@@ -146,10 +146,10 @@ export default function SignInScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: insets.top + 8, paddingBottom: 6 }}>
           <View style={{ flex: 1 }} />
           <Text variant="headline" accessibilityRole="header">
-            Войти
+            {t('signIn.title')}
           </Text>
           <View style={{ flex: 1, alignItems: 'flex-end' }}>
-            <Tap onPress={() => router.back()} accessibilityLabel="Закрыть">
+            <Tap onPress={() => router.back()} accessibilityLabel={t('signIn.close')}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="close" size={16} color={c.text} strokeWidth={2.4} />
               </Glass>
@@ -161,10 +161,10 @@ export default function SignInScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled">
           <Text variant="largeTitle" style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 }} accessibilityRole="header">
-            Подключите свой Ziz
+            {t('signIn.heading')}
           </Text>
           <Text variant="callout" tone="secondary" style={{ paddingHorizontal: 16, paddingBottom: 18 }}>
-            Номер или логин в Telegram — и мы пришлём код туда, где вы уже переписываетесь с Ziz.
+            {t('signIn.subheading')}
           </Text>
 
           <Group>
@@ -172,29 +172,29 @@ export default function SignInScreen() {
               <TextInput
                 value={handle}
                 onChangeText={onHandleChange}
-                placeholder="+7 777… или @username"
+                placeholder={t('signIn.contactPlaceholder')}
                 placeholderTextColor={c.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoFocus
-                accessibilityLabel="Ваш номер, почта iMessage или Telegram"
+                accessibilityLabel={t('signIn.contactA11y')}
                 style={[field, { fontSize: 20, paddingVertical: 16 }]}
               />
             </View>
             {step === 'code' ? (
               <>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 }}>
-                  <Text style={{ width: 82 }}>Код</Text>
+                  <Text style={{ width: 82 }}>{t('signIn.codeLabel')}</Text>
                   <TextInput
                     value={code}
                     onChangeText={setCode}
-                    placeholder="6 цифр"
+                    placeholder={t('signIn.codePlaceholder')}
                     placeholderTextColor={c.textMuted}
                     keyboardType="number-pad"
                     textContentType="oneTimeCode"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    accessibilityLabel="Код из сообщения Ziz"
+                    accessibilityLabel={t('signIn.codeA11y')}
                     style={[field, { letterSpacing: 4 }]}
                   />
                 </View>
@@ -202,26 +202,26 @@ export default function SignInScreen() {
                   haptic
                   disabled={busy || !canResend}
                   onPress={sendCode}
-                  accessibilityLabel="Отправить код ещё раз"
+                  accessibilityLabel={t('signIn.resendA11y')}
                   accessibilityState={{ disabled: busy || !canResend }}
                   style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 12 }}>
                   <Text variant="footnote" tone={canResend ? 'accent' : 'secondary'} weight={canResend ? 'medium' : 'regular'}>
-                    {canResend ? 'Отправить код ещё раз' : `Отправить код ещё раз через ${secondsLeft} с`}
+                    {canResend ? t('signIn.resend') : t('signIn.resendIn', secondsLeft)}
                   </Text>
                 </Tap>
               </>
             ) : null}
           </Group>
 
-          <Tap scaleTo={1} onPress={() => setShowAddress((v) => !v)} accessibilityLabel="Адрес сервера" style={{ marginTop: 12, marginHorizontal: 16 }}>
+          <Tap scaleTo={1} onPress={() => setShowAddress((v) => !v)} accessibilityLabel={t('signIn.serverAddressA11y')} style={{ marginTop: 12, marginHorizontal: 16 }}>
             <Text variant="footnote" tone="secondary">
-              Сервер: {url.replace(/^https?:\/\//, '')} · изменить
+              {t('signIn.serverLine', url.replace(/^https?:\/\//, ''))}
             </Text>
           </Tap>
           {showAddress ? (
             <Group>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 }}>
-                <Text style={{ width: 82 }}>Адрес</Text>
+                <Text style={{ width: 82 }}>{t('signIn.addressLabel')}</Text>
                 <TextInput
                   value={url}
                   onChangeText={setUrl}
@@ -230,7 +230,7 @@ export default function SignInScreen() {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
-                  accessibilityLabel="Адрес сервера Ziz"
+                  accessibilityLabel={t('signIn.addressA11y')}
                   style={field}
                 />
               </View>
@@ -249,7 +249,7 @@ export default function SignInScreen() {
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <Text weight="semibold" tone="inverse">
-                {step === 'code' ? 'Войти' : 'Получить код'}
+                {step === 'code' ? t('signIn.submitLogin') : t('signIn.submitGetCode')}
               </Text>
             )}
           </Tap>
@@ -265,19 +265,19 @@ export default function SignInScreen() {
             </Text>
           ) : null}
           <Text variant="footnote" tone="secondary" style={{ marginTop: 10, marginHorizontal: 32 }}>
-            Код придёт туда, где вы уже переписываетесь с Ziz: в Telegram, WhatsApp или iMessage. Пароль не нужен.
+            {t('signIn.footerHint')}
           </Text>
 
           <View style={{ marginTop: 28, marginHorizontal: 16, borderTopWidth: 1, borderTopColor: c.separator, paddingTop: 20 }}>
             <Tap
               scaleTo={0.98}
               onPress={stayInDemo}
-              accessibilityLabel="Остаться в демо-режиме"
+              accessibilityLabel={t('signIn.stayDemoA11y')}
               style={{ height: 50, borderRadius: 14, backgroundColor: c.fill, alignItems: 'center', justifyContent: 'center' }}>
-              <Text weight="semibold">Демо-режим</Text>
+              <Text weight="semibold">{t('signIn.demoMode')}</Text>
             </Tap>
             <Text variant="footnote" tone="secondary" style={{ textAlign: 'center', marginTop: 8, marginHorizontal: 16 }}>
-              Можно посмотреть приложение без подключения и войти позже в настройках.
+              {t('signIn.demoHint')}
             </Text>
           </View>
         </ScrollView>
