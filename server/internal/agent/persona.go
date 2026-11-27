@@ -90,6 +90,8 @@ var promptModules = []promptModule{
 		tools: []string{"web_task", "web_task_stop"}},
 	{id: "boardgames", file: "boardgames.md", enabled: func(a *Agent) bool { return a.boardgames != nil },
 		tools: []string{"boardgame_meetup_create", "boardgame_meetup_summary", "boardgame_meetup_choose"}},
+	{id: "communities", file: "communities.md", enabled: func(a *Agent) bool { return a.communities != nil },
+		tools: []string{"community_create", "community_find", "community_report"}},
 }
 
 // moduleText caches each module's (and core's) markdown content, trimmed of

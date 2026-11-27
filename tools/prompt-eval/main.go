@@ -211,6 +211,7 @@ func main() {
 	ag.SetWatchActions(&evalWatches{items: map[string][]watch.Watch{}})
 	ag.SetGroupActions(evalGroups{})
 	ag.SetBoardgameActions(evalBoardgames{})
+	ag.SetCommunityActions(evalCommunities{}, []string{"футбол", "падел-теннис", "настолки", "бег"})
 	groupHistory, err := grouphistory.Open(mustTempDir("eval-group-history"), []byte("01234567890123456789012345678901"), 48)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

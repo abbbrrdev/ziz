@@ -250,6 +250,13 @@ type Config struct {
 	// poll and/or (needs ZIZ_SITES=on) a short link page to gather evening
 	// availability, plus a venue search/RFQ follow-up (ZIZ_RFQ).
 	Boardgames bool // ZIZ_BOARDGAMES=on
+	// Communities enables задача 53 ("сообщества по интересам"): registering
+	// an existing Telegram group as a public/private catalog entry by topic
+	// and city, with a complaint-driven hide-from-catalog threshold.
+	// CommunityTopics is the fixed allow-list a community's topic must match.
+	Communities              bool     // ZIZ_COMMUNITIES=on
+	CommunityTopics          []string // ZIZ_COMMUNITY_TOPICS, comma-separated
+	CommunityReportThreshold int      // ZIZ_COMMUNITY_REPORT_THRESHOLD, distinct complaints that hide a community
 	// RecipeGallery enables the public, operator-moderated recipe catalog.
 	RecipeGallery bool // ZIZ_RECIPE_GALLERY=on
 	// CodeAgents enables code_agents/code_task and friends (задача 28):

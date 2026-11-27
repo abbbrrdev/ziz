@@ -9,6 +9,7 @@ import (
 
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/boardgames"
+	"github.com/rauan/ziz/internal/communities"
 	"github.com/rauan/ziz/internal/docgen"
 	"github.com/rauan/ziz/internal/docstore"
 	"github.com/rauan/ziz/internal/group"
@@ -54,6 +55,7 @@ func (d *evalDocs) Create(_ context.Context, owner, title string, s docgen.Spec)
 	d.specs[owner+"/"+id] = s
 	return v, nil
 }
+
 // seed pre-creates a plausible xlsx table for owner, bypassing the model —
 // for scenarios whose premise ("add a column to my last table") only makes
 // sense once a previous document already exists.
@@ -208,6 +210,31 @@ func (evalBoardgames) Summary(context.Context, string, string) (boardgames.Summa
 func (evalBoardgames) Choose(context.Context, string, *group.Message, string, string) (boardgames.Meetup, error) {
 	return boardgames.Meetup{}, nil
 }
+
+type evalCommunities struct{}
+
+// Create/Find echo a plausible registered community back with a real-shaped
+// invite link, same reasoning as evalBoardgames above: an empty result reads
+// as failure to the model and it apologizes instead of inviting the person.
+func (evalCommunities) Create(_ context.Context, _ string, _ *group.Message, topic, city, title, description, rules string, public bool) (communities.Community, error) {
+	return communities.Community{ID: "comm1", Topic: topic, City: city, Title: title, Description: description, Rules: rules, Public: public, InviteLink: "https://t.me/+testlink123"}, nil
+}
+// Find returns exactly one match. This harness never wires
+// agent.SetRichActions (see docs/architecture/prompt-eval.md), so
+// community_find's a.rich is always nil here and even a 2+-result Find
+// would just take the same plain-link fallback (internal/agent/communities.go) —
+// one result keeps the eval scenario's expected shape simple without
+// exercising anything the card path (its own unit test,
+// TestCommunityFindMultipleResultsShowCard...) doesn't already cover.
+func (evalCommunities) Find(_ context.Context, topic, city string) []communities.Community {
+	return []communities.Community{
+		{ID: "comm1", Topic: topic, City: city, Title: "Тестовое сообщество", Rules: "18+, уважайте друг друга", InviteLink: "https://t.me/+testlink123"},
+	}
+}
+func (evalCommunities) ByGroup(context.Context, string) (communities.Community, bool) {
+	return communities.Community{ID: "comm1", Title: "Тестовое сообщество"}, true
+}
+func (evalCommunities) Report(context.Context, string, string, string) error { return nil }
 
 type evalMyData struct{}
 
