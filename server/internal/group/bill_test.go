@@ -8,7 +8,7 @@ import (
 var testTime = time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 
 func TestItemBillClaimsAndSummary(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestItemBillClaimsAndSummary(t *testing.T) {
 }
 
 func TestEqualBill(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

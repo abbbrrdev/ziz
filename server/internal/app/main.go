@@ -269,7 +269,7 @@ func setup() (*app, error) {
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)
 	}
-	groupStore, err := group.Open(cfg.DataDir)
+	groupStore, err := group.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("groups: %w", err)
 	}

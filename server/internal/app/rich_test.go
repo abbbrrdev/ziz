@@ -516,7 +516,7 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gs, err := group.Open(t.TempDir())
+	gs, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

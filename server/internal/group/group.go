@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 // Author identifies the individual who wrote a group message. ID is always
@@ -109,23 +110,21 @@ type GroupState struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "groups.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "groups.json")}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	s := &Store{path: filepath.Join(dir, "groups.json"), key: append([]byte(nil), key...)}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+		return nil, fmt.Errorf("groups.json: %w", err)
 	}
 	if s.disk.Groups == nil {
 		s.disk.Groups = map[string]GroupState{}
@@ -174,15 +173,7 @@ func (s *Store) MarkTestWarned(groupID string) (bool, error) {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, s.disk)
 }
 
 func newID() string {

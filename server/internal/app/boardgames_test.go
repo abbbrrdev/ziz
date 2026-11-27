@@ -31,7 +31,7 @@ func newBoardgameTestSetup(t *testing.T) (*boardgameManager, *app) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs, err := group.Open(t.TempDir())
+	gs, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func newGroupTestManager(t *testing.T, mode string) (*groupManager, *fakeGroupCh
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs, err := group.Open(t.TempDir())
+	gs, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

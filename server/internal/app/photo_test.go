@@ -112,7 +112,7 @@ func TestPhotoCardKeepsImageAndExtractedDataOutOfActions(t *testing.T) {
 
 func TestGroupDocumentPhotoIsRejectedWithoutAction(t *testing.T) {
 	a, r, _, _, actionDir, _ := newPhotoTestApp(t)
-	groupStore, err := group.Open(t.TempDir())
+	groupStore, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestGroupDocumentPhotoIsRejectedWithoutAction(t *testing.T) {
 
 func TestGroupReceiptPhotoCanBeSplitByItems(t *testing.T) {
 	a, r, _, actions, _, _ := newPhotoTestApp(t)
-	groupStore, err := group.Open(t.TempDir())
+	groupStore, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
