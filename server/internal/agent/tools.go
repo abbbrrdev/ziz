@@ -50,6 +50,16 @@ type toolCtx struct {
 type tool struct {
 	def claude.Tool
 	run func(ctx context.Context, a *Agent, tc toolCtx, input json.RawMessage) (any, error)
+	// confirmSummary, when set, makes this tool pending-gated (see
+	// internal/agent/confirm.go, docs/security-audit-2026-11.md #9): a call
+	// never reaches run directly — the server records the exact arguments
+	// and shows its own confirmation card built from the returned summary,
+	// and run only executes later, once a verified "Да" tap consumes the
+	// matching pending.Action. Returning ("", nil) means this particular
+	// call isn't actually external this time (e.g. order_flowers still in
+	// search mode, with no business/phone chosen yet) — run proceeds as
+	// normal. A non-nil error is a plain validation failure, same as run's.
+	confirmSummary func(a *Agent, tc toolCtx, input json.RawMessage) (string, error)
 }
 
 func schema(s string) json.RawMessage { return json.RawMessage(s) }

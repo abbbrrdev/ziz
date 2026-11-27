@@ -110,6 +110,7 @@ type Agent struct {
 	memory                *memory.Store
 	memoryToolsRegistered bool
 	rich                  RichActions
+	confirmGate           ConfirmGate // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
 	briefingSender        BriefingSender
 	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)
 	rfqs                  RFQActions // nil: parallel requests for proposals disabled
