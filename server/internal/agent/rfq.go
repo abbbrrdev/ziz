@@ -31,7 +31,8 @@ func rfqTools() []tool {
 			def: claude.Tool{
 				Name: "request_quotes",
 				Description: "Разослать один и тот же запрос предложений 2–8 заведениям: WhatsApp тем, у кого он есть, остальным — звонок в рабочие часы. " +
-					"Вызывай ТОЛЬКО после явного «да» человека на вопрос «пишу им?». Бриф должен быть окончательным: изменение даты, бюджета или предоплаты потом согласуется с человеком.",
+					"Зови с готовым брифом и местами — сервер сам покажет карточку подтверждения со списком и разошлёт только после «Да». " +
+					"Бриф должен быть окончательным: изменение даты, бюджета или предоплаты потом согласуется с человеком.",
 				InputSchema: schema(`{"type":"object","required":["brief","venues"],"properties":{
 					"brief":{"type":"object","required":["date","time","people"],"properties":{"date":{"type":"string","description":"YYYY-MM-DD"},"time":{"type":"string","description":"HH:MM"},"people":{"type":"integer","minimum":1},"budget":{"type":"integer","description":"общий бюджет в тенге"},"area":{"type":"string"},"wishes":{"type":"string"}}},
 					"venues":{"type":"array","minItems":2,"maxItems":8,"items":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"address":{"type":"string"},"phone":{"type":"string"},"whatsapp":{"type":"string"},"rating":{"type":"number"},"url":{"type":"string"},"map_url":{"type":"string"},"hours":{"type":"string"}}}}

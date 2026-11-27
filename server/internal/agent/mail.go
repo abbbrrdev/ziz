@@ -97,8 +97,8 @@ func mailTools() []tool {
 			def: claude.Tool{
 				Name: "email_draft_reply",
 				Description: "Подготовить ответ на письмо (черновик, пока НЕ отправляется). message_id — то письмо, на которое отвечаем (из email_search/email_read); " +
-					"ответ уйдёт в тот же тред тому же адресату, если не указать to. Покажи человеку получателя, тему и текст и дождись явного «да», " +
-					"потом вызови email_send_draft — без этого письмо не уходит никуда.",
+					"ответ уйдёт в тот же тред тому же адресату, если не указать to. Сразу вызови email_send_draft с полученным draft_id — " +
+					"сервер сам покажет получателя и текст в карточке подтверждения и отправит только после настоящего «Да».",
 				InputSchema: schema(`{"type":"object","required":["message_id","body"],"properties":{
 					"message_id":{"type":"string"},
 					"body":{"type":"string","description":"текст ответа"},
@@ -109,8 +109,7 @@ func mailTools() []tool {
 		{
 			def: claude.Tool{
 				Name: "email_send_draft",
-				Description: "Отправить ранее подготовленный черновик (email_draft_reply). ВЫЗЫВАЙ ТОЛЬКО после того, как человек явно согласился " +
-					"(«да», «отправляй», «ок») увидев получателя и текст — без этого ничего отправлять нельзя.",
+				Description: "Отправить ранее подготовленный черновик (email_draft_reply). Зови сразу — сервер сам покажет карточку подтверждения с получателем и текстом и отправит только после «Да».",
 				InputSchema: schema(`{"type":"object","required":["draft_id"],"properties":{"draft_id":{"type":"string"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {

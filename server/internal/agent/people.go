@@ -73,7 +73,7 @@ func peopleTools() []tool {
 			def: claude.Tool{
 				Name: "order_flowers",
 				Description: "Заказать цветы к дню рождения. Без business и phone верни запрос для find_places и сначала покажи флористов карточкой. " +
-					"Когда выбран business/phone, это действие пишет флористу: вызывай ТОЛЬКО после отдельного явного «да» человека на выбранный магазин и условия. " +
+					"Когда магазин выбран, зови с business/phone сразу — сервер сам покажет карточку подтверждения и напишет флористу только после «Да». " +
 					"Запроси наличие, цену и доставку; оплату никогда не обещай и не принимай.",
 				InputSchema: schema(`{"type":"object","required":["person"],"properties":{
 					"person":{"type":"string"},"date":{"type":"string","description":"YYYY-MM-DD; пусто — ближайший сохранённый день рождения"},"time":{"type":"string","description":"HH:MM"},

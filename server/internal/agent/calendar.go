@@ -108,7 +108,7 @@ func calendarTools() []tool {
 		{
 			def: claude.Tool{
 				Name:        "calendar_delete_event",
-				Description: "Удалить событие из календаря. ВЫЗЫВАЙ ТОЛЬКО после явного подтверждения человека — покажи, что удаляешь (название, время), дождись «да».",
+				Description: "Удалить событие из календаря по id. Сервер сам покажет карточку подтверждения с названием и временем — зови прямо так, без своего вопроса «да?».",
 				InputSchema: schema(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
