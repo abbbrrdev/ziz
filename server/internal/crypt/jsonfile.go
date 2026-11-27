@@ -1,0 +1,189 @@
+package crypt
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// EncryptedFile is the on-disk envelope every encrypted store in this repo
+// uses (the same shape internal/business, internal/memory etc. already
+// wrote by hand before this helper existed): Version pins the format,
+// Ciphertext is base64(nonce||ciphertext) from Encrypt.
+type EncryptedFile struct {
+	Version    int    `json:"version"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// SaveJSON encrypts v as JSON and atomically writes the envelope to path
+// (temp file + rename, same pattern as every unencrypted store already
+// uses). 0600 — only the service's own user can read it even without the key.
+func SaveJSON(path string, key []byte, v any) error {
+	plain, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return SaveBytes(path, key, plain)
+}
+
+// SaveBytes is SaveJSON for data that is already a byte slice (photos,
+// documents) — it skips JSON-marshaling (and the base64 that would add to
+// []byte) the payload a second time; the envelope itself still base64s the
+// ciphertext once, same as SaveJSON.
+func SaveBytes(path string, key, plain []byte) error {
+	ciphertext, err := Encrypt(key, plain)
+	if err != nil {
+		return err
+	}
+	envelope, err := json.MarshalIndent(EncryptedFile{Version: 1, Ciphertext: ciphertext}, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, envelope, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// LoadJSON reads path's encrypted envelope and decrypts it into v. A
+// missing file returns the underlying os.ErrNotExist (errors.Is works),
+// matching os.ReadFile's convention so callers keep their existing
+// "no state yet" branch unchanged.
+func LoadJSON(path string, key []byte, v any) error {
+	plain, err := LoadBytes(path, key)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(plain, v)
+}
+
+// LoadBytes is LoadJSON without the final JSON decode — for photos/documents
+// stored as raw encrypted bytes.
+func LoadBytes(path string, key []byte) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	env, ok := parseEnvelope(raw)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a recognized encrypted file", path)
+	}
+	plain, err := Decrypt(key, env.Ciphertext)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt %s: %w", path, err)
+	}
+	return plain, nil
+}
+
+func parseEnvelope(raw []byte) (EncryptedFile, bool) {
+	var env EncryptedFile
+	if json.Unmarshal(raw, &env) != nil || env.Version != 1 || env.Ciphertext == "" {
+		return EncryptedFile{}, false
+	}
+	return env, true
+}
+
+// LoadOrMigrateJSON loads path into v, transparently migrating a legacy
+// plaintext JSON file to the encrypted envelope SaveJSON/LoadJSON use. See
+// LoadOrMigrateBytes for the exact migration sequence (copy → encrypt →
+// verify → atomic replace) — this is that same sequence with a JSON decode
+// on both ends, so v ends up populated either way.
+func LoadOrMigrateJSON(path string, key []byte, backupDir string, v any) (migrated bool, err error) {
+	plain, migrated, err := LoadOrMigrateBytes(path, key, backupDir, json.Valid)
+	if err != nil {
+		return false, err
+	}
+	if plain == nil {
+		return false, nil // path didn't exist
+	}
+	if err := json.Unmarshal(plain, v); err != nil {
+		return false, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return migrated, nil
+}
+
+// LoadOrMigrateBytes is the primitive behind LoadOrMigrateJSON, usable
+// directly for non-JSON payloads (docstore's photo bytes): validate decides
+// whether raw bytes that aren't our encrypted envelope look like a genuine
+// legacy plaintext file worth migrating (json.Valid for JSON stores; photos
+// pass a validator that just checks the bytes are non-empty).
+//
+// Flow, never destructive until proven safe:
+//  1. path doesn't exist → (nil, false, nil).
+//  2. path already holds the encrypted envelope → decrypt, done, not migrated.
+//  3. Otherwise, validate(raw) must hold — a validation failure means a
+//     genuinely corrupt file, reported as an error without touching
+//     anything on disk.
+//  4. Copy the plaintext raw bytes into backupDir/<basename(path)> (0600).
+//  5. Encrypt raw into path+".migrate.tmp".
+//  6. Re-read and decrypt that tmp file; it must reproduce raw byte-for-byte
+//     — only then is it renamed over path, replacing the plaintext in one
+//     atomic step. Any failure before this point leaves path's plaintext
+//     untouched; the backup copy already made in step 4 is left for the
+//     caller's retention policy to clean up later.
+func LoadOrMigrateBytes(path string, key []byte, backupDir string, validate func([]byte) bool) (plain []byte, migrated bool, err error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if env, ok := parseEnvelope(raw); ok {
+		plain, err := Decrypt(key, env.Ciphertext)
+		if err != nil {
+			return nil, false, fmt.Errorf("decrypt %s: %w", path, err)
+		}
+		return plain, false, nil
+	}
+	if !validate(raw) {
+		return nil, false, fmt.Errorf("%s is neither a valid encrypted file nor valid plaintext — refusing to touch it", path)
+	}
+	if err := migrateToEncrypted(path, key, backupDir, raw); err != nil {
+		return nil, false, err
+	}
+	return raw, true, nil
+}
+
+// migrateToEncrypted implements steps 4–6 of LoadOrMigrateBytes' flow.
+func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) error {
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return fmt.Errorf("backup dir for migrating %s: %w", path, err)
+	}
+	backupPath := filepath.Join(backupDir, filepath.Base(path))
+	if err := os.WriteFile(backupPath, raw, 0o600); err != nil {
+		return fmt.Errorf("backup %s before encrypting: %w", path, err)
+	}
+	ciphertext, err := Encrypt(key, raw)
+	if err != nil {
+		return fmt.Errorf("encrypt %s: %w", path, err)
+	}
+	envelope, err := json.MarshalIndent(EncryptedFile{Version: 1, Ciphertext: ciphertext}, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".migrate.tmp"
+	if err := os.WriteFile(tmp, envelope, 0o600); err != nil {
+		return fmt.Errorf("write migrated %s: %w", path, err)
+	}
+	verifyRaw, err := os.ReadFile(tmp)
+	if err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("verify migrated %s: %w", path, err)
+	}
+	verifyEnv, ok := parseEnvelope(verifyRaw)
+	if !ok {
+		os.Remove(tmp)
+		return fmt.Errorf("verify migrated %s: wrote an invalid envelope", path)
+	}
+	verifyPlain, err := Decrypt(key, verifyEnv.Ciphertext)
+	if err != nil || !bytes.Equal(verifyPlain, raw) {
+		os.Remove(tmp)
+		return fmt.Errorf("verify migrated %s: round-trip mismatch, aborting", path)
+	}
+	return os.Rename(tmp, path)
+}
