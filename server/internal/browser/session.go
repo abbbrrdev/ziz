@@ -46,6 +46,7 @@ type Session struct {
 	profileDir     string
 	profileFile    string
 	profileKey     []byte
+	profileUnlock  func()
 	profileMu      sync.Mutex
 	discardProfile bool
 	proxy          *ForwardProxy
@@ -100,6 +101,14 @@ func Start(ctx context.Context, binary, dataDir, owner string, key []byte) (*Ses
 // StartWithLogger launches Chromium and gives its private proxy a destination-
 // only logger. Request paths and query strings are intentionally never logged.
 func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []byte, log *slog.Logger) (*Session, error) {
+	workDir, err := resolveWorkDir(filepath.Join(dataDir, "browser"), log)
+	if err != nil {
+		return nil, err
+	}
+	return startWithWorkDir(ctx, binary, dataDir, workDir, owner, key, log)
+}
+
+func startWithWorkDir(ctx context.Context, binary, dataDir, workDir, owner string, key []byte, log *slog.Logger) (*Session, error) {
 	if binary == "" {
 		binary = "chromium"
 	}
@@ -108,12 +117,23 @@ func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []b
 	}
 	ownerHash := sha256.Sum256([]byte(owner))
 	baseDir := filepath.Join(dataDir, "browser")
-	homeDir, err := browserHome(baseDir)
+	profileName := hex.EncodeToString(ownerHash[:])
+	unlock, err := lockProfile(baseDir, profileName)
 	if err != nil {
+		return nil, fmt.Errorf("browser: lock profile: %w", err)
+	}
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
+	profile := filepath.Join(workDir, profileName)
+	if _, err := os.Lstat(profile); err == nil {
+		return nil, errors.New("browser: working profile already exists; recovery required")
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	profileName := hex.EncodeToString(ownerHash[:])
-	profile := filepath.Join(baseDir, profileName)
 	profileFile := filepath.Join(baseDir, profileName+".profile.enc")
 	if err := restoreProfile(profile, profileFile, key); err != nil {
 		return nil, fmt.Errorf("browser: restore encrypted profile: %w", err)
@@ -121,10 +141,17 @@ func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []b
 	if err := os.MkdirAll(profile, 0700); err != nil {
 		return nil, err
 	}
+	homeDir, err := browserHome(profile)
+	if err != nil {
+		return nil, err
+	}
 	proxy, err := StartForwardProxyWithLogger(log)
 	if err != nil {
-		_ = saveEncryptedProfile(profile, profileFile, key)
-		_ = os.RemoveAll(profile)
+		if saveErr := saveEncryptedProfile(profile, profileFile, key); saveErr == nil {
+			_ = os.RemoveAll(profile)
+		} else {
+			return nil, errors.Join(err, fmt.Errorf("browser: save profile; working profile retained: %w", saveErr))
+		}
 		return nil, err
 	}
 	cmd := exec.Command(chromiumBinary(binary), "--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--no-pings", "--disable-features=OptimizationHints,MediaRouter,Translate,AutofillServerCommunication", "--disable-extensions", "--disable-quic", "--disable-crash-reporter", "--disable-breakpad", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--proxy-server=127.0.0.1:"+strings.TrimPrefix(proxy.Addr(), "127.0.0.1:"), "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--user-data-dir="+profile, "--window-size=1280,800", "--lang=ru-KZ", "about:blank")
@@ -134,11 +161,15 @@ func StartWithLogger(ctx context.Context, binary, dataDir, owner string, key []b
 	cmd.Env = chromiumEnv(homeDir)
 	if err := cmd.Start(); err != nil {
 		_ = proxy.Close()
-		_ = saveEncryptedProfile(profile, profileFile, key)
-		_ = os.RemoveAll(profile)
+		if saveErr := saveEncryptedProfile(profile, profileFile, key); saveErr == nil {
+			_ = os.RemoveAll(profile)
+		} else {
+			return nil, errors.Join(err, fmt.Errorf("browser: save profile; working profile retained: %w", saveErr))
+		}
 		return nil, fmt.Errorf("browser: start chromium: %w", err)
 	}
-	s := &Session{Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy, stderr: stderr, processDone: make(chan struct{}), activeNet: map[string]struct{}{}}
+	s := &Session{profileUnlock: unlock, Owner: owner, cmd: cmd, pending: map[int64]chan cdpResponse{}, profileDir: profile, profileFile: profileFile, profileKey: append([]byte(nil), key...), proxy: proxy, stderr: stderr, processDone: make(chan struct{}), activeNet: map[string]struct{}{}}
+	locked = false
 	go s.waitProcess()
 	wsURL, err := s.waitTarget(ctx)
 	if err != nil {
@@ -229,6 +260,9 @@ func (s *Session) Close() error {
 		}
 		if s.proxy != nil {
 			s.closeErr = errors.Join(s.closeErr, s.proxy.Close())
+		}
+		if s.profileUnlock != nil {
+			defer s.profileUnlock()
 		}
 		s.profileMu.Lock()
 		defer s.profileMu.Unlock()

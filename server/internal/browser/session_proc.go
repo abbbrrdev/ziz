@@ -24,7 +24,7 @@ func normalUserAgent(reported string) string {
 	return candidate
 }
 
-// browserHome gives Chromium a directory owned by the service's data tree,
+// browserHome gives Chromium a directory inside the private working profile,
 // never the systemd account's unwritable HOME.
 func browserHome(baseDir string) (string, error) {
 	home := filepath.Join(baseDir, "home")

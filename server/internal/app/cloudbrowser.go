@@ -13,7 +13,7 @@ import (
 	"github.com/rauan/ziz/internal/task"
 )
 
-func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup) {
+func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *sync.WaitGroup, workDir string) {
 	if a.cfg.Browserbase {
 		// Browserbase owns the public web_task boundary when explicitly enabled;
 		// never silently fall back to a different automation provider.
@@ -38,6 +38,7 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		}
 		return a.google.Email(owner)
 	}
+	m.WorkDir = workDir
 	m.SecretKey = append([]byte(nil), a.cfg.SecretKey...)
 	m.Log = a.log
 	// Startup errors include a filtered tail of Chrome stderr; keep it in the
