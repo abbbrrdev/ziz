@@ -23,6 +23,8 @@ const (
 )
 
 type Config struct {
+	Heroes bool // ZIZ_HEROES enables original AI characters
+
 	Provider       string // anthropic | openai
 	APIKey         string // key of the chosen provider
 	Model          string

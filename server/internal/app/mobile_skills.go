@@ -102,12 +102,3 @@ func (a *app) handleMobileSkillPatch(w http.ResponseWriter, r *http.Request, han
 	}
 	writeMobileJSON(w, http.StatusOK, skill)
 }
-
-// Heroes don't exist yet — docs/tasks/48-mobile-api.md point 6.
-func (a *app) handleMobileHeroesList(w http.ResponseWriter, _ *http.Request, _ string) {
-	writeMobileJSON(w, http.StatusOK, map[string]any{"heroes": []any{}})
-}
-
-func (a *app) handleMobileHeroesCreate(w http.ResponseWriter, _ *http.Request, handle string) {
-	writeMobileError(w, http.StatusNotImplemented, i18n.T(a.userLang(handle), "mobile.heroes_coming_soon"))
-}

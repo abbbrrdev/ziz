@@ -271,6 +271,9 @@ func main() {
 	for _, sc := range runSet {
 		rec.calls = nil
 		res := func() (res Result) {
+			if sc.Category == "heroes" {
+				return runHeroScenario(sc, rec)
+			}
 			var turnCalls [][]toolCall
 			activeStart := -1
 			defer func() {

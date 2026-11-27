@@ -115,7 +115,8 @@ type Message struct {
 	CreatedAt string `json:"createdAt"`
 	Reaction  string `json:"reaction,omitempty"`
 
-	Type string `json:"type"`
+	Type    string `json:"type"`
+	Seconds int    `json:"seconds,omitempty"`
 
 	Text string `json:"text,omitempty"` // text, image caption
 
