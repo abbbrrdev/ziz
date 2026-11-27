@@ -39,7 +39,7 @@ func newBoardgameTestSetup(t *testing.T) (*boardgameManager, *app) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bgStore, err := boardgames.Open(t.TempDir())
+	bgStore, err := boardgames.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

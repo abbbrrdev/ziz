@@ -411,7 +411,7 @@ func setup() (*app, error) {
 		return nil, err
 	}
 	if cfg.Boardgames {
-		bgStore, err := boardgames.Open(cfg.DataDir)
+		bgStore, err := boardgames.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("boardgames: %w", err)
 		}
