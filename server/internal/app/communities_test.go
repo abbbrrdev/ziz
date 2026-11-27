@@ -27,7 +27,7 @@ func newCommunityTestSetup(t *testing.T, tgHandler http.HandlerFunc) (*community
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticketStore, err := ticket.Open(t.TempDir())
+	ticketStore, err := ticket.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

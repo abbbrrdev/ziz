@@ -5,7 +5,6 @@ package onboarding
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const (
@@ -78,12 +79,16 @@ type Store struct {
 	mu       sync.Mutex
 	path     string
 	waitPath string
+	key      []byte
 	disk     admissionDisk
 	wait     waitlistDisk
 	now      func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "onboarding.json and waitlist.json"); err != nil {
+		return nil, err
+	}
 	if dir == "" {
 		dir = "data"
 	}
@@ -91,13 +96,13 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		path: filepath.Join(dir, "onboarding.json"), waitPath: filepath.Join(dir, "waitlist.json"), now: time.Now,
+		path: filepath.Join(dir, "onboarding.json"), waitPath: filepath.Join(dir, "waitlist.json"), now: time.Now, key: append([]byte(nil), key...),
 		disk: admissionDisk{Users: map[string]User{}, Invites: map[string]Invite{}},
 	}
-	if err := readJSON(s.path, &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, fmt.Errorf("onboarding: %w", err)
 	}
-	if err := readJSON(s.waitPath, &s.wait); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.waitPath, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.wait); err != nil {
 		return nil, fmt.Errorf("waitlist: %w", err)
 	}
 	if s.disk.Users == nil {
@@ -110,17 +115,6 @@ func Open(dir string) (*Store, error) {
 		s.wait.Next = 1
 	}
 	return s, nil
-}
-
-func readJSON(path string, into any) error {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, into)
 }
 
 func (s *Store) User(handle string) (User, bool) {
@@ -358,20 +352,8 @@ func (s *Store) DeleteUser(handle string) error {
 	return s.saveWaitlistLocked()
 }
 
-func (s *Store) saveAdmissionsLocked() error { return writeJSON(s.path, s.disk) }
-func (s *Store) saveWaitlistLocked() error   { return writeJSON(s.waitPath, s.wait) }
-
-func writeJSON(path string, value any) error {
-	b, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
+func (s *Store) saveAdmissionsLocked() error { return crypt.SaveJSON(s.path, s.key, s.disk) }
+func (s *Store) saveWaitlistLocked() error   { return crypt.SaveJSON(s.waitPath, s.key, s.wait) }
 
 func newCode() (string, error) {
 	b := make([]byte, 8)

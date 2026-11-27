@@ -23,7 +23,7 @@ import (
 // through a fakeChannel so a code "send" is observable without Telegram.
 func newMobileAuthTestApp(t *testing.T) (*app, *fakeChannel) {
 	t.Helper()
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

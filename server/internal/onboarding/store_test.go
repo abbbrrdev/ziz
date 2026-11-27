@@ -9,7 +9,7 @@ import (
 )
 
 func TestInviteIsOneTimeAndInvalidCodesFail(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestInviteIsOneTimeAndInvalidCodesFail(t *testing.T) {
 
 func TestWaitlistApprovesOnceAndUsesRequiredFile(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestWaitlistApprovesOnceAndUsesRequiredFile(t *testing.T) {
 }
 
 func TestOpenAdmissionCapsOneLocalDay(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestOpenAdmissionCapsOneLocalDay(t *testing.T) {
 }
 
 func TestPrivacyAndLegacyLifecycle(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

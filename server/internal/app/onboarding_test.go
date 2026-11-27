@@ -33,7 +33,7 @@ func newOnboardingTestApp(t *testing.T, cfg *config.Config) (*app, router, *fake
 	if cfg.PrivacyVersion == "" {
 		cfg.PrivacyVersion = "v1"
 	}
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

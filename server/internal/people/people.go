@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 // Person is one person remembered by an owner. Birthday is always MM-DD;
@@ -49,19 +51,16 @@ type disk struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "people.json")}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "people.json"); err != nil {
 		return nil, err
 	}
-	if err := jsonUnmarshal(b, &s.disk); err != nil {
+	s := &Store{path: filepath.Join(dir, "people.json"), key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, fmt.Errorf("people.json: %w", err)
 	}
 	if s.disk.GoogleImports == nil {
@@ -71,18 +70,10 @@ func Open(dir string) (*Store, error) {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := jsonMarshalIndent(s.disk)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, s.disk)
 }
 
 // Upsert stores a person without duplicating the same owner/name pair.

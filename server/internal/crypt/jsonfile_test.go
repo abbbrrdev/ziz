@@ -356,3 +356,29 @@ func TestMigrationReusesMatchingBackup(t *testing.T) {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
 }
+
+func TestMigrationRelativeDataPath(t *testing.T) {
+	dir := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relDir, err := filepath.Rel(cwd, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(relDir, "nested", "state.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"ok":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(relDir, "backup")
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+		t.Fatalf("migrated=%v err=%v", migrated, err)
+	}
+	if _, err := os.Stat(filepath.Join(backup, "nested", "state.json")); err != nil {
+		t.Fatal(err)
+	}
+}

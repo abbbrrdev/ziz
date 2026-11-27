@@ -12,7 +12,7 @@ import (
 )
 
 func TestOperatorDisplayNameNeverLeaksHandleToOwner(t *testing.T) {
-	tickets, err := ticket.Open(t.TempDir())
+	tickets, err := ticket.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

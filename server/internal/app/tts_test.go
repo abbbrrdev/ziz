@@ -68,7 +68,7 @@ func TestVoiceSettingsIncomingMessagePreferenceAndElder(t *testing.T) {
 		t.Fatal("explicit text preference was ignored")
 	}
 
-	es, err := elder.Open(t.TempDir())
+	es, err := elder.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

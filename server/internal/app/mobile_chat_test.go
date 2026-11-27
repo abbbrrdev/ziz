@@ -52,7 +52,7 @@ func newMobileChatTestApp(t *testing.T, llm agent.LLM) (*app, *fakeChannel) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

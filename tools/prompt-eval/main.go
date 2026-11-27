@@ -222,7 +222,7 @@ func main() {
 	confirmGate := newEvalConfirmGate()
 	ag.SetConfirmGate(confirmGate)
 	ag.SetBrowser(evalBrowser{})
-	peopleStore, err := people.Open(mustTempDir("eval-people"))
+	peopleStore, err := people.Open(mustTempDir("eval-people"), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

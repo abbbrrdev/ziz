@@ -12,7 +12,7 @@ import (
 
 func TestGovDocumentRemindersThirtySevenAndOneDayOnce(t *testing.T) {
 	a, _, _, d, sender := newTaskTestApp(t, &taskScriptedLLM{})
-	s, err := gov.Open(t.TempDir())
+	s, err := gov.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

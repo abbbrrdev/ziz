@@ -294,7 +294,7 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("pending actions: %w", err)
 	}
 	a.pending = pendingStore
-	onboardingStore, err := onboarding.Open(cfg.DataDir)
+	onboardingStore, err := onboarding.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("onboarding: %w", err)
 	}
@@ -354,7 +354,7 @@ func setup() (*app, error) {
 		}
 		ag.SetRecipeGallery(true)
 	}
-	ticketStore, err := ticket.Open(cfg.DataDir)
+	ticketStore, err := ticket.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("tickets: %w", err)
 	}
@@ -372,7 +372,7 @@ func setup() (*app, error) {
 	a.shortlinks = shortlinks
 	ag.SetShortLinker(a)
 	if cfg.Birthdays {
-		peopleStore, err := people.Open(cfg.DataDir)
+		peopleStore, err := people.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("people: %w", err)
 		}
@@ -380,7 +380,7 @@ func setup() (*app, error) {
 		ag.SetPeople(peopleStore)
 	}
 	if cfg.Gov {
-		govStore, err := gov.Open(cfg.DataDir)
+		govStore, err := gov.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("gov: %w", err)
 		}
@@ -403,7 +403,7 @@ func setup() (*app, error) {
 	}
 	setupTicketonBooking(a, ag, cfg)
 	if cfg.Statements {
-		statementStore, err := statements.Open(cfg.DataDir)
+		statementStore, err := statements.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("statements: %w", err)
 		}

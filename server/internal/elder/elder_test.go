@@ -14,7 +14,7 @@ func testElder(phone string) Elder {
 }
 
 func TestAddStartsWithAllThreeConsentsFalse(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	e, err := s.Add(testElder("+7 701 111-11-11"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestAddStartsWithAllThreeConsentsFalse(t *testing.T) {
 }
 
 func TestAddRejectsMissingHelper(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	e := testElder("+77011111111")
 	e.Helpers = nil
 	if _, err := s.Add(e); err == nil {
@@ -37,7 +37,7 @@ func TestAddRejectsMissingHelper(t *testing.T) {
 }
 
 func TestAddRejectsDuplicatePhone(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestAddRejectsDuplicatePhone(t *testing.T) {
 }
 
 func TestSetConsentAreaIndependentPerArea(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSetConsentAreaIndependentPerArea(t *testing.T) {
 }
 
 func TestSetConsentAreaRejectsUnknownArea(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestSetConsentAreaRejectsUnknownArea(t *testing.T) {
 }
 
 func TestListOnlyReturnsOwnHelper(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	rosa := testElder("+77011111111")
 	rosa.Helpers = []Helper{{Handle: "tg:1", Name: "Рауан"}}
 	if _, err := s.Add(rosa); err != nil {
@@ -136,7 +136,7 @@ func TestInQuietHours(t *testing.T) {
 }
 
 func TestAddReminderRejectsQuietHours(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestAddReminderRejectsQuietHours(t *testing.T) {
 }
 
 func TestReminderScheduleAndDue(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestReminderScheduleAndDue(t *testing.T) {
 }
 
 func TestReminderWithoutHelpConsentNeverDue(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestReminderWithoutHelpConsentNeverDue(t *testing.T) {
 }
 
 func TestDueNeverFiresDuringQuietHours(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestDueNeverFiresDuringQuietHours(t *testing.T) {
 }
 
 func TestMissedCallEscalatesAndAutoPauses(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestMissedCallEscalatesAndAutoPauses(t *testing.T) {
 }
 
 func TestResumeReminderClearsPauseAndMissedStreak(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestResumeReminderClearsPauseAndMissedStreak(t *testing.T) {
 }
 
 func TestResumeReminderUnknownIDFails(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestResumeReminderUnknownIDFails(t *testing.T) {
 }
 
 func TestRemoveReminder(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestRemoveReminder(t *testing.T) {
 
 func TestPersistsAcrossOpen(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestPersistsAcrossOpen(t *testing.T) {
 	if err := s.SetConsentArea("+77011111111", AreaHelp, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := Open(dir)
+	s2, err := Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestPersistsAcrossOpen(t *testing.T) {
 }
 
 func TestDailySummariesOnlyTodayAndDigestConsent(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestDailySummariesOnlyTodayAndDigestConsent(t *testing.T) {
 }
 
 func TestDailySummariesShowMissedReminder(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/elders.json"}
+	s := &Store{path: t.TempDir() + "/elders.json", key: make([]byte, 32)}
 	if _, err := s.Add(testElder("+77011111111")); err != nil {
 		t.Fatal(err)
 	}

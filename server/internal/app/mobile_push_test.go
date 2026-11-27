@@ -37,7 +37,7 @@ func (f *fakePushSender) Send(_ context.Context, messages []mobileapi.ExpoMessag
 // routes "wa:*" handles to.
 func newMobilePushTestApp(t *testing.T) (a *app, wa *fakeChannel, sender *fakePushSender) {
 	t.Helper()
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

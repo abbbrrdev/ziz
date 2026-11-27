@@ -23,7 +23,7 @@ func setupWatchersElderHelpers(a *app, ag *agent.Agent, cfg *config.Config, usag
 		a.watches = watchStore
 	}
 	if cfg.Elder {
-		elderStore, err := elder.Open(cfg.DataDir)
+		elderStore, err := elder.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return fmt.Errorf("elders: %w", err)
 		}

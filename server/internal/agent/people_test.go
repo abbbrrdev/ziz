@@ -15,7 +15,7 @@ import (
 
 func newTestPeople(t *testing.T, a *Agent) *people.Store {
 	t.Helper()
-	p, err := people.Open(t.TempDir())
+	p, err := people.Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

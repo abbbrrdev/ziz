@@ -14,7 +14,7 @@ import (
 
 func TestStatementManagerStoresOnlyAfterExplicitConsent(t *testing.T) {
 	dir := t.TempDir()
-	store, err := statements.Open(dir)
+	store, err := statements.Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

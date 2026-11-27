@@ -6,7 +6,7 @@ import (
 )
 
 func TestLifecycle(t *testing.T) {
-	s, e := Open(t.TempDir())
+	s, e := Open(t.TempDir(), make([]byte, 32))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -31,7 +31,7 @@ func TestLifecycle(t *testing.T) {
 	}
 }
 func TestReminderOnlyOnce(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), make([]byte, 32))
 	r, _ := s.Create(Ticket{Owner: "u", Summary: "x"})
 	if got := s.UnclaimedBefore(time.Now()); len(got) != 1 || got[0].ID != r.ID {
 		t.Fatal(got)
