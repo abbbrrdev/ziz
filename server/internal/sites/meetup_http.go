@@ -13,14 +13,10 @@ import (
 // this is called. It reads the checkbox/host fields meetup.html's
 // "rsvp-meetup" form posts instead of the usual answer/guests radio+number.
 func (h *Handler) submitMeetup(w http.ResponseWriter, r *http.Request, site Site) {
-	token := r.PostForm.Get("token")
-	// A second, per-device bucket on top of the per-slug one: the slug bucket
-	// alone caps the whole page at 30/hour, which a handful of friends could
-	// exhaust for everyone else by resubmitting; this keys on the same
-	// localStorage token used for de-dup, so one browser can't eat the
-	// shared budget by itself. No token (storage disabled) falls back to the
-	// shared per-slug bucket alone, same as every other Kind.
-	if token != "" && !h.allow(site.Slug+":"+token, 10) {
+	// The device bucket uses only a server-issued cookie; legacy form tokens
+	// never identify a guest and cannot select a rate bucket.
+	token := rsvpCookie(r)
+	if validRSVPToken(token) && !h.allow("device:"+site.Slug+":"+rsvpHash(site.Slug, token), 10) {
 		w.Header().Set("Retry-After", "120")
 		h.statusPage(w, http.StatusTooManyRequests, "Попробуйте позже", "Слишком много ответов за этот час. Попробуйте чуть позже.")
 		return
@@ -44,8 +40,8 @@ func (h *Handler) submitMeetup(w http.ResponseWriter, r *http.Request, site Site
 		http.Error(w, "без ссылок в комментарии", http.StatusBadRequest)
 		return
 	}
-	rsvp := RSVP{Name: name, Options: options, CanHost: canHost, HostNote: hostNote, Wish: wish, Token: token}
-	_, saved, err := h.service.Submit(site.Slug, rsvp)
+	rsvp := RSVP{Name: name, Options: options, CanHost: canHost, HostNote: hostNote, Wish: wish}
+	_, saved, editToken, expires, err := h.service.store.saveRSVP(site.Slug, rsvp, token)
 	if IsNotFound(err) {
 		http.NotFound(w, r)
 		return
@@ -61,6 +57,7 @@ func (h *Handler) submitMeetup(w http.ResponseWriter, r *http.Request, site Site
 		http.Error(w, "не удалось сохранить ответ", http.StatusInternalServerError)
 		return
 	}
+	setRSVPCookie(w, site.Slug, editToken, expires)
 	h.notifyMeetupRSVP(r.Context(), site, saved)
 	thankYou(w)
 }

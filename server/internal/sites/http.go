@@ -139,6 +139,24 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
+	if origin := r.Header.Get("Origin"); origin != "" && !h.sameRSVPOrigin(origin) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if fetch := r.Header.Get("Sec-Fetch-Site"); fetch != "" && fetch != "same-origin" && fetch != "none" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	// A bearer cookie must never authorize a cross-origin form submission,
+	// including older browsers without fetch metadata or an Origin header.
+	if rsvpCookie(r) != "" && r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if r.PostForm.Get("rsvp_reset") == "1" {
+		h.resetRSVPCookie(w, r, site)
+		return
+	}
 	if r.PostForm.Get("website") != "" {
 		thankYou(w)
 		return
@@ -158,7 +176,7 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		http.Error(w, "проверьте ответ", http.StatusBadRequest)
 		return
 	}
-	_, saved, err := h.service.Submit(site.Slug, RSVP{Name: clip(name, 80), Answer: answer, Guests: guests, Wish: clip(wish, 600)})
+	_, saved, token, expires, err := h.service.store.saveRSVP(site.Slug, RSVP{Name: clip(name, 80), Answer: answer, Guests: guests, Wish: clip(wish, 600)}, rsvpCookie(r))
 	if IsNotFound(err) {
 		http.NotFound(w, r)
 		return
@@ -174,6 +192,7 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		http.Error(w, "не удалось сохранить ответ", http.StatusInternalServerError)
 		return
 	}
+	setRSVPCookie(w, site.Slug, token, expires)
 	h.notifyRSVP(r.Context(), site, saved)
 	thankYou(w)
 }

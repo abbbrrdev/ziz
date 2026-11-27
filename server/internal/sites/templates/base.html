@@ -38,7 +38,10 @@
 <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button type="submit">{{.UI.RSVPSubmit}}</button>
 </form>
+{{template "rsvp-reset" .}}
 </section>{{end}}{{end}}
+
+{{define "rsvp-reset"}}<form method="post"><input type="hidden" name="rsvp_reset" value="1"><button type="submit">{{.UI.RSVPAnother}}</button></form>{{end}}
 
 {{define "footer"}}<footer class="made">{{.UI.MadeWith}}</footer>{{end}}
 

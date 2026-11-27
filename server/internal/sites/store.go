@@ -57,10 +57,7 @@ type RSVP struct {
 	Guests    int       `json:"guests"`
 	Wish      string    `json:"wish"`
 	CreatedAt time.Time `json:"created_at"`
-	// Token identifies a returning browser (localStorage, see meetup.html) so
-	// an edited reply updates in place even if the guest also changed their
-	// typed name. Meetup only (задача 50) — empty, and ignored, for the other
-	// six Kinds, which keep deduping by name alone.
+	// Token is retained only to discard pre-migration localStorage values.
 	Token string `json:"token,omitempty"`
 	// Options/CanHost/HostNote are Meetup-only (задача 50): which of the
 	// organizer's evening options this guest can make, and whether they
@@ -71,8 +68,9 @@ type RSVP struct {
 }
 
 type disk struct {
-	Sites []Site            `json:"sites"`
-	RSVPs map[string][]RSVP `json:"rsvps"`
+	Sites      []Site                              `json:"sites"`
+	RSVPs      map[string][]RSVP                   `json:"rsvps"`
+	EditGrants map[string]map[string]rsvpEditGrant `json:"rsvp_edit_grants,omitempty"`
 }
 
 // ExportedSite is a private owner export. RSVP data belongs to the person
@@ -132,6 +130,23 @@ func Open(dir string) (*Store, error) {
 	}
 	for i := range s.disk.Sites {
 		s.disk.Sites[i].Content = normalizeContent(s.disk.Sites[i].Content, s.disk.Sites[i].Content.Kind)
+	}
+	// Legacy meetup localStorage values are not proof of ownership. Erase them
+	// on load, preserving the replies themselves.
+	legacy := false
+	for slug, rows := range s.disk.RSVPs {
+		for i := range rows {
+			if rows[i].Token != "" {
+				rows[i].Token = ""
+				legacy = true
+			}
+		}
+		s.disk.RSVPs[slug] = rows
+	}
+	if legacy {
+		if err := s.saveLocked(s.disk); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -236,6 +251,7 @@ func (s *Store) DeleteAll(owner string) (int, error) {
 		if site.Owner == owner {
 			removed = append(removed, site)
 			delete(next.RSVPs, site.Slug)
+			delete(next.EditGrants, site.Slug)
 			continue
 		}
 		next.Sites = append(next.Sites, site)
@@ -297,53 +313,10 @@ func (s *Store) Hide(owner, slug string) (Site, error) {
 	return cloneSite(next.Sites[i]), nil
 }
 
+// AddRSVP creates a distinct reply. Browser updates use saveRSVP with a cookie.
 func (s *Store) AddRSVP(slug string, r RSVP) (Site, RSVP, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.bySlugLocked(slug)
-	if i < 0 || !s.disk.Sites[i].Published {
-		return Site{}, RSVP{}, ErrNotFound
-	}
-	content := s.disk.Sites[i].Content
-	if err := validateRSVP(r, content); err != nil {
-		return Site{}, RSVP{}, err
-	}
-	r.Name, r.Wish, r.HostNote = strings.TrimSpace(r.Name), strings.TrimSpace(r.Wish), strings.TrimSpace(r.HostNote)
-	id, err := randomID(12)
-	if err != nil {
-		return Site{}, RSVP{}, err
-	}
-	r.ID, r.CreatedAt = id, s.now().UTC()
-	next := cloneDisk(s.disk)
-	key := normalizedRSVPName(r.Name)
-	for j := range next.RSVPs[slug] {
-		// A Token match (meetup.html's localStorage id) identifies the same
-		// guest even if they also edited their typed name; without a token
-		// (every other Kind, or a guest with storage disabled) the name match
-		// below is the only signal, exactly as before this field existed.
-		sameGuest := r.Token != "" && next.RSVPs[slug][j].Token == r.Token
-		sameGuest = sameGuest || (r.Token == "" && normalizedRSVPName(next.RSVPs[slug][j].Name) == key)
-		if sameGuest {
-			// The stable ID and original timestamp make a repeated form submit an
-			// update, not a second guest.
-			r.ID, r.CreatedAt = next.RSVPs[slug][j].ID, next.RSVPs[slug][j].CreatedAt
-			next.RSVPs[slug][j] = r
-			if err := s.saveLocked(next); err != nil {
-				return Site{}, RSVP{}, err
-			}
-			s.disk = next
-			return cloneSite(next.Sites[i]), r, nil
-		}
-	}
-	if len(next.RSVPs[slug]) >= 500 {
-		return Site{}, RSVP{}, ErrRSVPFull
-	}
-	next.RSVPs[slug] = append(next.RSVPs[slug], r)
-	if err := s.saveLocked(next); err != nil {
-		return Site{}, RSVP{}, err
-	}
-	s.disk = next
-	return cloneSite(next.Sites[i]), r, nil
+	site, saved, _, _, err := s.saveRSVP(slug, r, "")
+	return site, saved, err
 }
 
 // MarkRSVPFullNotified returns true exactly once per site, even over a
@@ -465,8 +438,6 @@ func (s *Store) saveLocked(value disk) error {
 	}
 	return s.rename(tmp, s.path)
 }
-
-func normalizedRSVPName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 // RecoveredCorrupt reports whether Open isolated a broken sites.json. App
 // uses it to notify configured operators after a router is available.
