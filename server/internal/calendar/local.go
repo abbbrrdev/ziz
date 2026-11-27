@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 // handleCal is one person's slice of the built-in calendar.
@@ -21,41 +22,33 @@ type handleCal struct {
 }
 
 // Store is Ziz's own calendar for people without Google Calendar
-// (data/calendar.json), atomic-write like internal/store and internal/outreach.
+// (data/calendar.json, encrypted — events and the ICS subscription token
+// are both personal, docs/security-audit-2026-11.md №12).
 type Store struct {
 	mu   sync.Mutex
 	path string
+	dir  string
+	key  []byte
 	s    map[string]*handleCal
 }
 
-func OpenStore(dir string) (*Store, error) {
-	st := &Store{path: filepath.Join(dir, "calendar.json"), s: map[string]*handleCal{}}
-	b, err := os.ReadFile(st.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return st, nil
-	case err != nil:
+func OpenStore(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "calendar.json"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &st.s); err != nil {
+	st := &Store{path: filepath.Join(dir, "calendar.json"), dir: dir, key: append([]byte(nil), key...), s: map[string]*handleCal{}}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, backupDir, &st.s); err != nil {
 		return nil, fmt.Errorf("calendar.json: %w", err)
 	}
 	return st, nil
 }
 
 func (st *Store) save() error {
-	b, err := json.MarshalIndent(st.s, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(st.dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(st.path), 0o700); err != nil {
-		return err
-	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, st.path)
+	return crypt.SaveJSON(st.path, st.key, st.s)
 }
 
 func (st *Store) handleLocked(handle string) *handleCal {

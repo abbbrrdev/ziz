@@ -29,7 +29,7 @@ func newCalendarTestApp(t *testing.T) (*app, *store.Store) {
 	loc, _ := time.LoadLocation("Asia/Almaty")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ag := agent.New(&stubLLM{text: "Готово"}, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
-	calSvc, err := calendar.NewService(t.TempDir(), loc, nil, func(p string) string { return "https://ziz.example.kz" + p })
+	calSvc, err := calendar.NewService(t.TempDir(), testKey, loc, nil, func(p string) string { return "https://ziz.example.kz" + p })
 	if err != nil {
 		t.Fatal(err)
 	}

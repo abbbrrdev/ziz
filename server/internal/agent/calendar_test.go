@@ -18,7 +18,7 @@ import (
 
 func newTestCalendar(t *testing.T, loc *time.Location) *calendar.Service {
 	t.Helper()
-	svc, err := calendar.NewService(t.TempDir(), loc, nil, func(path string) string { return "https://ziz.example.kz" + path })
+	svc, err := calendar.NewService(t.TempDir(), testKey, loc, nil, func(path string) string { return "https://ziz.example.kz" + path })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestConnectCalendarAlreadyConnectedSkipsNewLink(t *testing.T) {
 	gsvc.TokenEndpoint = oauth.URL
 
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	cal, err := calendar.NewService(t.TempDir(), loc, gsvc, func(path string) string { return "https://ziz.example.kz" + path })
+	cal, err := calendar.NewService(t.TempDir(), testKey, loc, gsvc, func(path string) string { return "https://ziz.example.kz" + path })
 	if err != nil {
 		t.Fatal(err)
 	}

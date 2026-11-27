@@ -327,7 +327,7 @@ func setup() (*app, error) {
 
 	// The built-in calendar works without Google at all; a.google (possibly
 	// nil) lets Service upgrade to Google Calendar once someone connects it.
-	calSvc, err := calendar.NewService(cfg.DataDir, cfg.Location, a.google, webSrv.URL)
+	calSvc, err := calendar.NewService(cfg.DataDir, cfg.SecretKey, cfg.Location, a.google, webSrv.URL)
 	if err != nil {
 		return nil, fmt.Errorf("calendar: %w", err)
 	}

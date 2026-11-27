@@ -204,7 +204,7 @@ func doctor(ctx context.Context, plugins []Channel) error {
 			cfg.PublicURL+"/oauth/google/callback", cfg.MailPoll, len(gsvc.Handles()))
 	}
 
-	if calSvc, err := calendar.NewService(cfg.DataDir, cfg.Location, nil, func(p string) string { return cfg.PublicURL + p }); err != nil {
+	if calSvc, err := calendar.NewService(cfg.DataDir, cfg.SecretKey, cfg.Location, nil, func(p string) string { return cfg.PublicURL + p }); err != nil {
 		ok("календарь", err)
 	} else {
 		ics := calSvc.PublicURL("/cal/<token>.ics")

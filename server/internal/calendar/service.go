@@ -28,8 +28,8 @@ type Service struct {
 	now func() time.Time
 }
 
-func NewService(dir string, loc *time.Location, gsvc *google.Service, publicURL func(string) string) (*Service, error) {
-	local, err := OpenStore(dir)
+func NewService(dir string, key []byte, loc *time.Location, gsvc *google.Service, publicURL func(string) string) (*Service, error) {
+	local, err := OpenStore(dir, key)
 	if err != nil {
 		return nil, err
 	}

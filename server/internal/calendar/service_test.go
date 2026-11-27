@@ -24,7 +24,7 @@ func testServiceKey() []byte {
 func testURLFunc(path string) string { return "https://ziz.example.kz" + path }
 
 func TestServiceProviderWithoutGoogle(t *testing.T) {
-	svc, err := NewService(t.TempDir(), time.UTC, nil, testURLFunc)
+	svc, err := NewService(t.TempDir(), testKey, time.UTC, nil, testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestServiceProviderPicksGoogleOnceConnected(t *testing.T) {
 	gsvc.TokenEndpoint = oauth.URL
 
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	svc, err := NewService(t.TempDir(), loc, gsvc, testURLFunc)
+	svc, err := NewService(t.TempDir(), testKey, loc, gsvc, testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestServiceImportsBirthdaysFromConnectedGoogle(t *testing.T) {
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
-	svc, err := NewService(t.TempDir(), time.UTC, gsvc, testURLFunc)
+	svc, err := NewService(t.TempDir(), testKey, time.UTC, gsvc, testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestServiceImportsBirthdaysFromConnectedGoogle(t *testing.T) {
 }
 
 func TestServiceICSURLAndResolveToken(t *testing.T) {
-	svc, err := NewService(t.TempDir(), time.UTC, nil, testURLFunc)
+	svc, err := NewService(t.TempDir(), testKey, time.UTC, nil, testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestServiceICSURLAndResolveToken(t *testing.T) {
 
 func TestServiceFeedRendersLocalEvents(t *testing.T) {
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	svc, err := NewService(t.TempDir(), loc, nil, testURLFunc)
+	svc, err := NewService(t.TempDir(), testKey, loc, nil, testURLFunc)
 	if err != nil {
 		t.Fatal(err)
 	}
