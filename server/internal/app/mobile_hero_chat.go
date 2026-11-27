@@ -127,7 +127,7 @@ func (a *app) heroSend(w http.ResponseWriter, r *http.Request, viewer string) {
 		}
 	}
 	text = strings.TrimSpace(text)
-	if text == "" || len(text) > 16000 {
+	if text == "" || len(text) > 10000 {
 		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(viewer), "heroes.invalid_text"))
 		return
 	}
@@ -140,27 +140,21 @@ func (a *app) heroSend(w http.ResponseWriter, r *http.Request, viewer string) {
 	sent := mobileapi.Message{ID: newMessageID(), ChatID: "hero-" + h.ID, Author: meAuthor(a.userLang(viewer)), CreatedAt: iso(time.Now()), Type: "text", Text: text}
 	replyMsg := mobileapi.Message{ID: newMessageID(), ChatID: sent.ChatID, Author: mobileapi.Author{ID: "hero-" + h.ID, Name: h.Name, IsAI: true}, CreatedAt: iso(time.Now()), Type: "text", Text: reply}
 	if voice {
-		if a.speech == nil {
-			writeMobileError(w, http.StatusBadGateway, i18n.T(a.userLang(viewer), "heroes.tts_unavailable"))
-			return
+		if a.speech != nil {
+			spoken := []rune(reply)
+			if len(spoken) > 600 {
+				spoken = spoken[:600]
+			}
+			audio, synthErr := a.speech.SynthesizeVoice(r.Context(), string(spoken), 1, heroVoice(h.Voice))
+			if synthErr == nil {
+				url, captureErr := a.mobile.router.captureFile(audio, "audio/mpeg", "voice.mp3")
+				if captureErr == nil {
+					replyMsg.Seconds = 1
+					replyMsg.Type = "voice"
+					replyMsg.URI = url
+				}
+			}
 		}
-		spoken := []rune(reply)
-		if len(spoken) > 600 {
-			spoken = spoken[:600]
-		}
-		audio, err := a.speech.SynthesizeVoice(r.Context(), string(spoken), 1, heroVoice(h.Voice))
-		if err != nil {
-			writeMobileError(w, http.StatusBadGateway, i18n.T(a.userLang(viewer), "heroes.tts_failed"))
-			return
-		}
-		url, err := a.mobile.router.captureFile(audio, "audio/mpeg", "voice.mp3")
-		if err != nil {
-			writeMobileError(w, http.StatusInternalServerError, i18n.T(a.userLang(viewer), "heroes.voice_save_failed"))
-			return
-		}
-		replyMsg.Seconds = 1
-		replyMsg.Type = "voice"
-		replyMsg.URI = url
 	}
 	writeMobileJSON(w, http.StatusOK, map[string]any{"sent": sent, "replies": []mobileapi.Message{replyMsg}})
 }

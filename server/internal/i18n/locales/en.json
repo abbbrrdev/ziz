@@ -412,6 +412,7 @@
   "heroes.rejected": "This character cannot be created.",
   "heroes.read_failed": "Could not read hero data",
   "heroes.invalid": "Check the hero details",
+  "heroes.public_too_long": "Shorten the public hero description or traits so moderators can review them.",
   "heroes.not_found": "Hero not found",
   "heroes.update_failed": "Could not update hero",
   "heroes.delete_failed": "Could not delete hero",

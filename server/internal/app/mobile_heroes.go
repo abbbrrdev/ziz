@@ -53,6 +53,10 @@ func (a *app) handleMobileHeroesList(w http.ResponseWriter, r *http.Request, own
 	writeMobileJSON(w, http.StatusOK, map[string]any{"heroes": out})
 }
 func (a *app) checkHero(w http.ResponseWriter, r *http.Request, owner string, h heroes.Hero) bool {
+	if h.Visibility != "me" && len(moderationText(h)) > 3500 {
+		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(owner), "heroes.public_too_long"))
+		return false
+	}
 	ok, err := heroes.NewEngine(a.mobile.heroes, a.mobile.heroesLLM).CheckPublication(r.Context(), h)
 	if err != nil {
 		writeMobileError(w, http.StatusBadGateway, i18n.T(a.userLang(owner), "heroes.check_unavailable"))
@@ -63,6 +67,9 @@ func (a *app) checkHero(w http.ResponseWriter, r *http.Request, owner string, h 
 		return false
 	}
 	return true
+}
+func moderationText(h heroes.Hero) string {
+	return fmt.Sprintf("ИИ-герой на модерации\n%s\n%s\nЧерты: %s", h.Name, h.Bio, strings.Join(h.Traits, ", "))
 }
 func (a *app) handleMobileHeroesCreate(w http.ResponseWriter, r *http.Request, owner string) {
 	if !a.heroesEnabled(w, owner) {
@@ -154,7 +161,7 @@ func (a *app) queueHeroModeration(ctx context.Context, h heroes.Hero) {
 		return
 	}
 	data := h.ID + ":" + strconv.FormatUint(h.Revision, 10)
-	text := fmt.Sprintf("ИИ-герой на модерации\n%s\n%s\nЧерты: %s", h.Name, h.Bio, strings.Join(h.Traits, ", "))
+	text := moderationText(h)
 	if err := r.tg.SendCard(ctx, id, text, [][]telegram.InlineButton{{{Text: i18n.T(a.userLang(a.cfg.OperatorChat), "heroes.approve"), Data: "hero_yes:" + data}, {Text: i18n.T(a.userLang(a.cfg.OperatorChat), "heroes.reject"), Data: "hero_no:" + data}}}); err != nil {
 		a.log.Warn("heroes moderation: notification failed")
 	}

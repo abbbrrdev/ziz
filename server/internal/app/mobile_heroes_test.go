@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -39,6 +40,11 @@ func TestHeroesMobileCRUDAndModeration(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := created.Hero.ID
+	tooLong := map[string]any{"name": "Аврора", "bio": strings.Repeat("x", 3600), "visibility": "all"}
+	rec = doMobile(t, mux, "POST", "/v1/mobile/heroes", owner, tooLong)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Сократите описание") {
+		t.Fatalf("oversized moderation card should be explicitly rejected: %d %s", rec.Code, rec.Body.String())
+	}
 	rec = doMobile(t, mux, "POST", "/v1/mobile/heroes/"+id+"/chat", other, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("pending must stay private: %d", rec.Code)

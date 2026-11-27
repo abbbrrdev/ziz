@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -124,8 +125,30 @@ func TestMobileHeroVoice(t *testing.T) {
 	}
 	failTTS = true
 	rec = send()
-	if rec.Code == http.StatusOK {
-		t.Fatal("TTS failure returned success")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("TTS failure should return saved text reply: %d %s", rec.Code, rec.Body.String())
+	}
+	result = struct {
+		Sent struct {
+			Text string `json:"text"`
+		} `json:"sent"`
+		Replies []struct {
+			Type string `json:"type"`
+			URI  string `json:"uri"`
+		} `json:"replies"`
+	}{}
+	if err = json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Replies) != 1 || result.Replies[0].Type != "text" || result.Replies[0].URI != "" {
+		t.Fatalf("TTS fallback should be text: %+v", result.Replies)
+	}
+	if history, historyErr := a.mobile.heroes.History("wa:1", h.ID); historyErr != nil || len(history) != 4 {
+		t.Fatalf("TTS failure should store one conversation turn: %#v, %v", history, historyErr)
+	}
+	rec = doMobile(t, mux, "POST", "/v1/mobile/chats/hero-"+h.ID+"/messages", token, map[string]string{"text": strings.Repeat("x", 10001)})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("message over engine limit should be rejected as bad request: %d %s", rec.Code, rec.Body.String())
 	}
 	h.CanCall = false
 	if _, err = a.mobile.heroes.Update("wa:1", h.ID, h); err != nil {
