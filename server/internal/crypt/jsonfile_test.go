@@ -84,7 +84,7 @@ func TestLoadJSONRejectsPlainJSON(t *testing.T) {
 func TestLoadOrMigrateJSONMigratesLegacyPlaintext(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
-	backup := filepath.Join(dir, ".pre-encrypt-2026-11-28")
+	backup := filepath.Join(dir, ".encrypted-backup-2026-11-28")
 	plain, _ := json.Marshal(testRecord{Name: "мои личные данные", N: 7})
 	if err := os.WriteFile(path, plain, 0o600); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestLoadOrMigrateJSONMigratesLegacyPlaintext(t *testing.T) {
 func TestLoadOrMigrateJSONIsIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
-	backup := filepath.Join(dir, ".pre-encrypt-2026-11-28")
+	backup := filepath.Join(dir, ".encrypted-backup-2026-11-28")
 	plain, _ := json.Marshal(testRecord{Name: "x", N: 1})
 	if err := os.WriteFile(path, plain, 0o600); err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestRequireKey(t *testing.T) {
 func TestPreEncryptBackupDirIsOneSharedDatedDir(t *testing.T) {
 	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
 	got := PreEncryptBackupDir("/data", now)
-	if got != "/data/.pre-encrypt-2026-11-28" {
+	if got != "/data/.encrypted-backup-2026-11-28" {
 		t.Fatalf("got %q", got)
 	}
 	// Same day, different moment → same directory, so every store migrated
@@ -306,7 +306,7 @@ func TestMigrateFileMigratesWithoutReturningPlaintext(t *testing.T) {
 
 func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
 	dir := t.TempDir()
-	backup := filepath.Join(dir, ".pre-encrypt-2026-11-28")
+	backup := filepath.Join(dir, ".encrypted-backup-2026-11-28")
 	for _, name := range []string{"one/item.json", "two/item.json"} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

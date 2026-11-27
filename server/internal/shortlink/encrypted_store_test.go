@@ -30,7 +30,7 @@ func TestEncryptedStoreMigration(t *testing.T) {
 	if err := json.Unmarshal(data, &env); err != nil || !strings.HasPrefix(env.Ciphertext, "ziz2:") {
 		t.Fatalf("expected encrypted envelope: %v", err)
 	}
-	backups, err := filepath.Glob(filepath.Join(dir, ".pre-encrypt-*", "shortlinks.json.enc"))
+	backups, err := filepath.Glob(filepath.Join(dir, ".encrypted-backup-*", "shortlinks.json.enc"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("missing backup: %v", err)
 	}

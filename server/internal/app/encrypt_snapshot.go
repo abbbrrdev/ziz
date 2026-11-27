@@ -26,12 +26,16 @@ func prepareEncryptSnapshot() error {
 		return err
 	}
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("ZIZ_ENCRYPT_SNAPSHOT")), "off") {
-		return nil
+		return snapshotDataWithMode(cfg.DataDir, time.Now(), false)
 	}
 	return snapshotData(cfg.DataDir, time.Now())
 }
 
 func snapshotData(dataDir string, now time.Time) error {
+	return snapshotDataWithMode(dataDir, now, true)
+}
+
+func snapshotDataWithMode(dataDir string, now time.Time, create bool) error {
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return fmt.Errorf("снимок data: создать каталог: %w", err)
 	}
@@ -47,8 +51,11 @@ func snapshotData(dataDir string, now time.Time) error {
 	}
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), "pre-encrypt-") && entry.IsDir() {
-			return nil
+			return moveLegacyFiles(dataDir, filepath.Join(dataDir, entry.Name()))
 		}
+	}
+	if !create {
+		return checkLegacyWithoutSnapshot(dataDir)
 	}
 	tmp, err := os.MkdirTemp(dataDir, ".encrypt-snapshot-tmp-")
 	if err != nil {
@@ -67,7 +74,7 @@ func snapshotData(dataDir string, now time.Time) error {
 	if err := os.Rename(tmp, dest); err != nil {
 		return fmt.Errorf("снимок data: опубликовать снимок: %w", err)
 	}
-	return nil
+	return moveLegacyFiles(dataDir, dest)
 }
 
 func copySnapshotTree(src, dst string, root bool) error {

@@ -71,11 +71,14 @@ func TestOpenMigratesLegacyPlaintextStateJSON(t *testing.T) {
 	foundBackup := false
 	for _, e := range backups {
 		if strings.HasPrefix(e.Name(), ".pre-encrypt-") {
+			t.Fatal("migration recreated a legacy backup directory")
+		}
+		if strings.HasPrefix(e.Name(), ".encrypted-backup-") {
 			foundBackup = true
 		}
 	}
 	if !foundBackup {
-		t.Fatal("want a .pre-encrypt-<date> backup directory after migration")
+		t.Fatal("want a .encrypted-backup-<date> backup directory after migration")
 	}
 }
 

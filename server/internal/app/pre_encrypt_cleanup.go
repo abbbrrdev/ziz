@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// startPreEncryptCleanup periodically removes data/.pre-encrypt-<date>/
+// startPreEncryptCleanup periodically removes data/.encrypted-backup-<date>/
 // backup directories (задача 54 — the copy every store's migration makes of
 // a legacy plaintext file before encrypting it) once they're older than
 // cfg.PreEncryptRetentionDays. 0 disables cleanup entirely — every backup
@@ -45,9 +45,9 @@ func (a *app) cleanupPreEncryptBackupsOnce() {
 	}
 }
 
-var preEncryptDirName = regexp.MustCompile(`^\.pre-encrypt-(\d{4}-\d{2}-\d{2})$`)
+var preEncryptDirName = regexp.MustCompile(`^\.encrypted-backup-(\d{4}-\d{2}-\d{2})$`)
 
-// cleanupPreEncryptBackups removes every .pre-encrypt-<date> directory
+// cleanupPreEncryptBackups removes every .encrypted-backup-<date> directory
 // directly under dataDir whose date is more than retentionDays old. The
 // date comes from the directory's own name (set once at migration time),
 // not mtime, so retention is exact regardless of filesystem timestamp

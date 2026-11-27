@@ -29,7 +29,7 @@ func RequireKey(key []byte, what string) error {
 // store migrated that day, so a single retention sweep
 // (see internal/app's pre-encrypt cleanup) covers all of them.
 func PreEncryptBackupDir(dataDir string, now time.Time) string {
-	return filepath.Join(dataDir, ".pre-encrypt-"+now.UTC().Format("2006-01-02"))
+	return filepath.Join(dataDir, ".encrypted-backup-"+now.UTC().Format("2006-01-02"))
 }
 
 // EncryptedFile is the on-disk envelope every encrypted store in this repo

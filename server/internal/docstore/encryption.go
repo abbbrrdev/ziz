@@ -10,7 +10,7 @@ import (
 
 // loadFromBytesLocked decrypts b into s.disk — or, if b is a legacy
 // plaintext docs.json (not yet our encrypted envelope), migrates it in
-// place: a backup copy goes to data/.pre-encrypt-<date>/ first, then
+// place: a backup copy goes to data/.encrypted-backup-<date>/ first, then
 // saveLocked writes the encrypted replacement.
 //
 // Both JSON-shape failures and decryption or migration failures stop Open;
