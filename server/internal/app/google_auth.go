@@ -21,11 +21,11 @@ func (a *app) setGoogleInvalidGrantHandler(r router) {
 func (a *app) sendGoogleReauthNotice(ctx context.Context, r router, handle string) {
 	link, err := a.google.Reconnect(handle)
 	if err != nil {
-		a.log.Warn("google reauth link unavailable", "handle", handle, "err", err)
+		a.log.Warn("google reauth link unavailable")
 		return
 	}
 	if err := r.Send(ctx, handle, i18n.T(a.userLang(handle), "google.reauth_notice", link)); err != nil {
-		a.log.Warn("google reauth notice failed", "handle", handle, "err", err)
+		a.log.Warn("google reauth notice failed")
 	}
 }
 
@@ -38,7 +38,7 @@ func (a *app) finishGoogleReconnect(ctx context.Context, d *dispatcher, handle s
 					_ = a.google.SetEmail(handle, email)
 				}
 			} else {
-				a.log.Warn("mail: profile after Google reconnect", "handle", handle, "err", err)
+				a.log.Warn("mail operation failed", "operation", "reconnect_profile")
 			}
 		}
 	}

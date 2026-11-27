@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mail"
 	"github.com/rauan/ziz/internal/ogimage"
 	"github.com/rauan/ziz/internal/usage"
@@ -29,35 +30,39 @@ func (a *app) handleICSFeed(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(a.calendar.Feed(handle)))
 }
 
-// handleGoogleStart is the short link connect_email/connect_calendar/
-// connect_tasks/connect_classroom actually hand the person (see
-// internal/google.Service.Connect). It used to 302
-// straight to Google's real, long authorization URL — but chat apps build
-// their link preview from a GET on that same link, so the person saw a
-// Google-branded preview instead of Ziz's. It now renders an OG-tagged page
-// instead, with a visible button and <meta refresh> doing the same 0-second
-// redirect a browser would otherwise get immediately. ResolveStart is a
-// read-only lookup (see internal/google.Service) — a preview fetcher's GET,
-// however many times it repeats, never spends the one-time pending auth;
-// only Callback does. An unknown or expired state gets a plain page instead
-// of a bare 404, since "ссылка устарела" is something a person can act on.
+// handleGoogleStart renders a safe preview; only a user POST to /go spends the link.
 func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
-	authURL, ok := a.google.ResolveStart(r.PathValue("state"))
+	_, ok := a.google.ResolveStart(r.PathValue("state"))
 	if !ok {
-		web.WriteHTML(w, http.StatusNotFound, "ru", "Ссылка устарела",
-			"<p>Эта ссылка уже использована или устарела. Попроси Ziz прислать новую — напиши в чат, что хочешь подключить, ещё раз.</p>")
+		lang := connectorLang(r)
+		web.WriteHTML(w, http.StatusNotFound, lang, i18n.T(lang, "connector.link_expired_title"), i18n.T(lang, "connector.link_expired_body"))
 		return
 	}
+	lang := connectorLang(r)
 	web.WritePreview(w, web.Preview{
-		Lang:        "ru",
-		Title:       "Подключить Google к Ziz",
-		Description: "Доступ к сервису Google, который ты запросил — почте, календарю, задачам или Classroom.",
-		ImageURL:    a.web.URL("/og/google.png"),
-		ImageWidth:  ogimage.Width,
-		ImageHeight: ogimage.Height,
-		ButtonLabel: "Продолжить в Google",
-		TargetURL:   authURL,
+		Lang:           lang,
+		Title:          i18n.T(lang, "connector.oauth_preview_title", "Google"),
+		Description:    i18n.T(lang, "google.oauth_preview_description"),
+		ImageURL:       a.web.URL("/og/google.png"),
+		ImageWidth:     ogimage.Width,
+		ImageHeight:    ogimage.Height,
+		ButtonLabel:    i18n.T(lang, "connector.oauth_preview_button", "Google"),
+		TargetURL:      a.web.URL("/oauth/google/go/" + r.PathValue("state")),
+		FormPost:       true,
+		NoAutoRedirect: true,
 	})
+}
+
+func (a *app) handleGoogleGo(w http.ResponseWriter, r *http.Request) {
+	state := r.PathValue("state")
+	authURL, binding, ok := a.google.BeginAuthorization(state)
+	if !ok {
+		lang := connectorLang(r)
+		web.WriteHTML(w, http.StatusNotFound, lang, i18n.T(lang, "connector.link_expired_title"), i18n.T(lang, "connector.link_expired_body"))
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: oauthBindingCookieName("google", state), Value: binding, Path: "/oauth/google/callback", MaxAge: int((10 * time.Minute).Seconds()), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
@@ -67,15 +72,33 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 		return
 	}
 	reconnect := a.google.ReconnectPending(q.Get("state"))
-	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
+	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"), oauthBindingCookie(r, "google", q.Get("state")))
+	clearOAuthBindingCookie(w, "google", q.Get("state"))
 	if err != nil {
 		a.log.Warn("google oauth callback failed")
 		web.WriteMessage(w, http.StatusBadRequest, "ru", "Не получилось подключить Google", "Не удалось завершить подключение. Вернись в чат с Ziz и попробуй снова.")
 		return
 	}
+	service := "Google"
+	switch {
+	case slices.Contains(scopes, google.ScopeGmailReadonly):
+		service = "Gmail"
+	case slices.Contains(scopes, google.ScopeCalendarEvents):
+		service = "Google Calendar"
+	case slices.Contains(scopes, google.ScopeTasks):
+		service = "Google Tasks"
+	case slices.Contains(scopes, google.ScopeClassroomCourseWorkMe):
+		service = "Google Classroom"
+	}
+	if err := a.notifyOAuthConnected(r.Context(), d, handle, "google", service); err != nil {
+		lang := a.userLang(handle)
+		web.WriteMessage(w, http.StatusServiceUnavailable, lang, i18n.T(lang, "oauth.notice_failed_title"), i18n.T(lang, "oauth.notice_failed_body"))
+		return
+	}
 	if reconnect {
 		a.finishGoogleReconnect(r.Context(), d, handle, scopes)
-		web.WriteHTML(w, http.StatusOK, "ru", "Google подключён", "<p>Доступ восстановлен. Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+		lang := a.userLang(handle)
+		web.WriteHTML(w, http.StatusOK, lang, i18n.T(lang, "google.oauth_connected_title"), i18n.T(lang, "google.oauth_reconnected_body"))
 		return
 	}
 
@@ -86,16 +109,17 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 	case slices.Contains(scopes, google.ScopeGmailReadonly):
 		a.finishMailConnect(r.Context(), d, handle)
 	case slices.Contains(scopes, google.ScopeCalendarEvents):
-		a.log.Info("calendar connected", "handle", handle)
+		a.log.Info("Google Calendar connected")
 		d.dispatchSystem(handle, handle, "[Google Calendar подключён. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeTasks):
-		a.log.Info("tasks connected", "handle", handle)
+		a.log.Info("Google Tasks connected")
 		d.dispatchSystem(handle, handle, "[Google Задачи подключены. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeClassroomCourseWorkMe):
-		a.log.Info("classroom connected", "handle", handle)
+		a.log.Info("Google Classroom connected")
 		d.dispatchSystem(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
 	}
-	web.WriteHTML(w, http.StatusOK, "ru", "Google подключён", "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>")
+	lang := a.userLang(handle)
+	web.WriteHTML(w, http.StatusOK, lang, i18n.T(lang, "google.oauth_connected_title"), i18n.T(lang, "google.oauth_connected_body"))
 }
 
 // finishMailConnect seeds the mail-polling cursor so the person isn't
@@ -110,13 +134,13 @@ func (a *app) finishMailConnect(ctx context.Context, d *dispatcher, handle strin
 				addr = email
 			}
 		} else {
-			a.log.Warn("mail: profile after connect", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "connect_profile")
 		}
 	}
 	if err := a.store.SetMailNotify(handle, true); err != nil {
-		a.log.Warn("mail: set notify", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "save_notify")
 	}
-	a.log.Info("mail connected", "handle", handle)
+	a.log.Info("mail connected")
 	d.dispatchSystem(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
 		"(можно выключить фразой).]", addr))
 }
@@ -160,7 +184,7 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 	}
 	token, err := a.google.Token(ctx, handle)
 	if err != nil {
-		a.log.Warn("mail: token", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "get_token")
 		return
 	}
 	since := a.mailWatch.HistoryID(handle)
@@ -172,14 +196,14 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 	}
 	ids, newHistoryID, err := a.mail.History(ctx, token, since)
 	if err != nil {
-		a.log.Warn("mail: history", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "history")
 		return
 	}
 	today := now.Format(time.DateOnly)
 	for _, id := range ids {
 		full, err := a.mail.Get(ctx, token, id)
 		if err != nil {
-			a.log.Warn("mail: get", "handle", handle, "id", id, "err", err)
+			a.log.Warn("mail operation failed", "operation", "get_message")
 			continue
 		}
 		if !mail.Candidate(full.Message) {
@@ -193,22 +217,22 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 		}
 		important, reason, err := a.agent.JudgeEmail(usage.With(ctx, handle, usage.FeatureMail), full.From, full.Subject, full.Snippet)
 		if err != nil {
-			a.log.Warn("mail: judge", "handle", handle, "id", id, "err", err)
+			a.log.Warn("mail operation failed", "operation", "judge_message")
 			continue
 		}
 		if !important {
 			continue
 		}
 		if err := a.mailWatch.MarkNotified(handle, today); err != nil {
-			a.log.Warn("mail: mark notified", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "mark_notified")
 		}
-		a.log.Info("mail: important message", "handle", handle, "from", full.From, "subject", full.Subject)
+		a.log.Info("mail: important message")
 		d.dispatchSystem(handle, handle, fmt.Sprintf("[Пришло письмо от %s: «%s» — %s. Спроси, нужно ли ответить "+
 			"(email_read %s — подробнее, email_draft_reply — ответ).]", full.From, full.Subject, reason, full.ID))
 	}
 	if newHistoryID != "" {
 		if err := a.mailWatch.Advance(handle, newHistoryID); err != nil {
-			a.log.Warn("mail: advance", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "advance_history")
 		}
 	}
 }

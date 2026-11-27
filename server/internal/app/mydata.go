@@ -267,7 +267,7 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 	if m.a.classroomWatch != nil && m.a.classroomWatch.Forget(owner) != nil {
 		failed = true
 	}
-	m.deleteOwnedStores(owner, remove, &failed)
+	m.deleteOwnedStores(ctx, owner, remove, &failed)
 	if failed {
 		return "", errors.New("one or more stores could not be erased")
 	}
@@ -278,7 +278,7 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 	return "[internal note — do not quote, reply in the user's language] Deleted: " + strings.Join(removed, ", ") + ". Next time we'll start with a clean slate.", nil
 }
 
-func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func() (int, error)), failed *bool) {
+func (m *myDataManager) deleteOwnedStores(ctx context.Context, owner string, remove func(string, func() (int, error)), failed *bool) {
 	if m.a.helpers != nil {
 		remove("helpers", func() (int, error) { return m.a.helpers.DeleteAll(owner) })
 	}
@@ -316,7 +316,7 @@ func (m *myDataManager) deleteOwnedStores(owner string, remove func(string, func
 		remove("connections with relatives", func() (int, error) { return m.a.elders.ForgetHelper(owner) })
 	}
 	if m.a.connectors != nil {
-		remove("external connections", func() (int, error) { return m.a.connectors.DeleteAll(owner) })
+		remove("external connections", func() (int, error) { return m.a.disconnectOwnerConnectors(ctx, owner) })
 	}
 	if m.a.codeTasks != nil {
 		remove("development tasks", func() (int, error) { return m.a.codeTasks.DeleteAll(owner) })

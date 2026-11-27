@@ -99,6 +99,19 @@ func (s *Server) logged(next http.Handler) http.Handler {
 
 func safeLogPath(path string) string {
 	parts := strings.Split(path, "/")
+	// Treat all dynamic bearer path components as secrets, including unknown suffixes.
+	if len(parts) >= 3 && (parts[1] == "h" || parts[1] == "cal" || parts[1] == "d" || parts[1] == "l" || parts[1] == "r") {
+		parts[2] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
+	if len(parts) >= 4 && parts[1] == "connectors" && parts[2] == "add" {
+		parts[3] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
+	if len(parts) >= 5 && ((parts[1] == "oauth" && (parts[3] == "start" || parts[3] == "go")) || (parts[1] == "v1" && parts[2] == "mobile" && parts[3] == "files")) {
+		parts[4] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
 	if len(parts) >= 3 && parts[1] == "i" {
 		parts[2] = "[redacted]" // mini-site slug is an invitation secret
 		return strings.Join(parts, "/")

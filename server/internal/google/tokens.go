@@ -34,7 +34,7 @@ func (s *Service) Token(ctx context.Context, handle string) (string, error) {
 	var raw tokenResponse
 	if err := s.postForm(ctx, s.TokenEndpoint, form, &raw); err != nil {
 		if errors.Is(err, ErrInvalidGrant) {
-			return s.handleInvalidGrant(ctx, handle, t.RefreshToken)
+			return s.handleInvalidGrant(ctx, handle, t.RefreshToken, t.Generation)
 		}
 		return "", fmt.Errorf("обновление токена: %w", err)
 	}
@@ -45,7 +45,7 @@ func (s *Service) Token(ctx context.Context, handle string) (string, error) {
 	if !exists {
 		return "", ErrInvalidGrant
 	}
-	if current.RefreshToken != t.RefreshToken {
+	if current.Generation != t.Generation || current.RefreshToken != t.RefreshToken {
 		if !current.Invalid && s.now().Before(current.Expiry.Add(-time.Minute)) {
 			return current.AccessToken, nil
 		}
@@ -67,14 +67,14 @@ func (s *Service) Token(ctx context.Context, handle string) (string, error) {
 	return t.AccessToken, nil
 }
 
-func (s *Service) handleInvalidGrant(ctx context.Context, handle, refreshToken string) (string, error) {
+func (s *Service) handleInvalidGrant(ctx context.Context, handle, refreshToken, generation string) (string, error) {
 	s.mu.Lock()
 	t, ok := s.tokens[handle]
 	if !ok {
 		s.mu.Unlock()
 		return "", ErrInvalidGrant
 	}
-	if t.RefreshToken != refreshToken {
+	if t.Generation != generation || t.RefreshToken != refreshToken {
 		if !t.Invalid && s.now().Before(t.Expiry.Add(-time.Minute)) {
 			s.mu.Unlock()
 			return t.AccessToken, nil
@@ -163,21 +163,4 @@ func (s *Service) Handles() []string {
 		}
 	}
 	return out
-}
-
-// Disconnect revokes and forgets handle's grant. Revocation failing (e.g. the
-// token was already invalid) doesn't stop the local record from being erased.
-func (s *Service) Disconnect(ctx context.Context, handle string) error {
-	s.mu.Lock()
-	t, ok := s.tokens[handle]
-	s.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	_ = s.postForm(ctx, s.RevokeEndpoint, url.Values{"token": {t.RefreshToken}}, nil)
-	s.mu.Lock()
-	delete(s.tokens, handle)
-	err := s.save()
-	s.mu.Unlock()
-	return err
 }

@@ -20,6 +20,7 @@ type oauthMeta struct {
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
 	TokenEndpoint         string   `json:"token_endpoint"`
 	RegistrationEndpoint  string   `json:"registration_endpoint"`
+	RevocationEndpoint    string   `json:"revocation_endpoint"`
 }
 
 // protectedMeta follows the MCP authorization challenge. Servers such as
@@ -137,7 +138,7 @@ func (o *OAuth) register(ctx context.Context, endpoint string) (string, error) {
 }
 
 func validateOAuthEndpoints(ctx context.Context, meta oauthMeta) error {
-	for _, endpoint := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint} {
+	for _, endpoint := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint, meta.RevocationEndpoint} {
 		if endpoint == "" {
 			continue
 		}

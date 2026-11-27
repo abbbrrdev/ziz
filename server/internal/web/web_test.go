@@ -81,7 +81,7 @@ func TestURL(t *testing.T) {
 }
 
 func TestSafeLogPathRedactsBrowserSecrets(t *testing.T) {
-	for in, want := range map[string]string{"/s/bearer-token": "/s/[redacted]", "/s/view/session-secret/shot": "/s/view/[redacted]/shot", "/s/redeem": "/s/redeem", "/i/secret-slug/qr.svg": "/i/[redacted]/qr.svg"} {
+	for in, want := range map[string]string{"/s/bearer-token": "/s/[redacted]", "/s/view/session-secret/shot": "/s/view/[redacted]/shot", "/s/redeem": "/s/redeem", "/i/secret-slug/qr.svg": "/i/[redacted]/qr.svg", "/h/secret": "/h/[redacted]", "/d/secret": "/d/[redacted]", "/l/secret": "/l/[redacted]", "/r/secret": "/r/[redacted]", "/cal/secret.ics": "/cal/[redacted]", "/connectors/add/secret": "/connectors/add/[redacted]", "/v1/mobile/files/secret": "/v1/mobile/files/[redacted]", "/oauth/google/start/secret": "/oauth/google/start/[redacted]", "/oauth/github/go/secret": "/oauth/github/go/[redacted]", "/my-data/secret": "/my-data/[redacted]"} {
 		if got := safeLogPath(in); got != want {
 			t.Fatalf("safeLogPath(%q)=%q want %q", in, got, want)
 		}
@@ -109,5 +109,15 @@ func TestBodyTooLarge(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status %d, want 413", resp.StatusCode)
+	}
+}
+
+func TestAccessLogOmitsBearerAndQuery(t *testing.T) {
+	var logs bytes.Buffer
+	s := New("", slog.New(slog.NewTextHandler(&logs, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/d/path-secret?token=query-secret", nil)
+	s.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	if strings.Contains(logs.String(), "path-secret") || strings.Contains(logs.String(), "query-secret") {
+		t.Fatalf("access log leaked a secret: %s", logs.String())
 	}
 }

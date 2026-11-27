@@ -64,9 +64,7 @@ func TestMeetupRSVPTracksChosenOptionsAndHostOffer(t *testing.T) {
 	}
 }
 
-// Задача 50 requirement 3: a repeated submit with the same localStorage
-// token updates in place, even though the guest also changed their name —
-// name-only dedup (every other Kind) would have created a second guest here.
+// A server-issued cookie updates the same RSVP even after a name change.
 func TestMeetupTokenDedupSurvivesNameChange(t *testing.T) {
 	svc := testService(t, nil)
 	site, err := svc.CreateDirect("tg:1", meetupContent(templates.ProgramItem{ID: "fri", Title: "Пятница"}))
@@ -75,10 +73,15 @@ func TestMeetupTokenDedupSurvivesNameChange(t *testing.T) {
 	}
 	h := NewHandler(svc, nil)
 	first := url.Values{"name": {"Аян"}, "options": {"fri"}, "token": {"tok-1"}}
-	h.ServeHTTP(httptest.NewRecorder(), postMeetupRSVP(site.Site.Slug, first))
+	firstOut := httptest.NewRecorder()
+	h.ServeHTTP(firstOut, postMeetupRSVP(site.Site.Slug, first))
+	cookie := firstOut.Result().Cookies()[0]
 	second := url.Values{"name": {"Аян Б."}, "options": {"fri"}, "token": {"tok-1"}, "wish": {"буду чуть позже"}}
 	out := httptest.NewRecorder()
-	h.ServeHTTP(out, postMeetupRSVP(site.Site.Slug, second))
+	secondReq := postMeetupRSVP(site.Site.Slug, second)
+	secondReq.AddCookie(cookie)
+	secondReq.Header.Set("Origin", "https://ziz.example.kz")
+	h.ServeHTTP(out, secondReq)
 	if out.Code != http.StatusOK {
 		t.Fatalf("status %d", out.Code)
 	}
@@ -141,9 +144,15 @@ func TestMeetupPerDeviceRateLimitIsTighterThanSharedSlugLimit(t *testing.T) {
 	}
 	h := NewHandler(svc, nil)
 	var last *httptest.ResponseRecorder
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, postMeetupRSVP(site.Site.Slug, url.Values{"name": {"Гость"}, "options": {"fri"}}))
+	cookie := first.Result().Cookies()[0]
 	for i := 0; i < 11; i++ {
 		last = httptest.NewRecorder()
-		h.ServeHTTP(last, postMeetupRSVP(site.Site.Slug, url.Values{"name": {"Гость"}, "options": {"fri"}, "token": {"same-device"}}))
+		req := postMeetupRSVP(site.Site.Slug, url.Values{"name": {"Гость"}, "options": {"fri"}})
+		req.AddCookie(cookie)
+		req.Header.Set("Origin", "https://ziz.example.kz")
+		h.ServeHTTP(last, req)
 	}
 	if last.Code != http.StatusTooManyRequests {
 		t.Fatalf("11th submit from the same device: status %d, want 429", last.Code)

@@ -42,13 +42,35 @@ export class HttpApi implements ZizApi {
   readonly isDemo = false;
   constructor(
     private readonly base: string,
-    private readonly token: string,
+    private token: string,
+    private readonly onToken?: (token: string) => void,
   ) {}
 
-  private get<T>(path: string) {
+  private rotatedAt = Date.now();
+  private rotation: Promise<void> | null = null;
+
+  private async ensureFreshToken() {
+    if (Date.now() - this.rotatedAt < 20 * 24 * 60 * 60 * 1000) return;
+    if (!this.rotation) {
+      this.rotation = auth.rotate(this.base, this.token).then(({ token }) => {
+        this.token = token;
+        this.rotatedAt = Date.now();
+        this.onToken?.(token);
+      }).finally(() => { this.rotation = null; });
+    }
+    await this.rotation;
+  }
+
+  async logout() {
+    await auth.logout(this.base, this.token);
+  }
+
+  private async get<T>(path: string) {
+    await this.ensureFreshToken();
     return request<T>(this.base, path, { token: this.token });
   }
-  private send<T>(method: string, path: string, body?: unknown) {
+  private async send<T>(method: string, path: string, body?: unknown) {
+    await this.ensureFreshToken();
     return request<T>(this.base, path, { method, token: this.token, body: body === undefined ? undefined : JSON.stringify(body) });
   }
 
@@ -62,6 +84,7 @@ export class HttpApi implements ZizApi {
     return (await this.get<{ messages: Message[] }>(`/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`)).messages;
   }
   async sendMessage(chatId: string, { text, imageUri }: { text: string; imageUri?: string }) {
+    await this.ensureFreshToken();
     const path = `/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`;
     if (!imageUri) return this.send<SendResult>('POST', path, { text });
     // Photo: multipart, field "image" + optional "text".
@@ -75,6 +98,7 @@ export class HttpApi implements ZizApi {
     return request<SendResult>(this.base, path, { method: 'POST', token: this.token, body: form });
   }
   async clearMessages(chatId: string) {
+    await this.ensureFreshToken();
     await request<null>(this.base, `/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`, { method: 'DELETE', token: this.token });
   }
   async markRead(chatId: string) {
@@ -101,6 +125,8 @@ export const auth = {
     request<{ ok: true; channel: string }>(base, '/v1/mobile/auth/start', { method: 'POST', body: JSON.stringify({ handle }) }),
   verify: (base: string, handle: string, code: string) =>
     request<{ token: string; name: string }>(base, '/v1/mobile/auth/verify', { method: 'POST', body: JSON.stringify({ handle, code }) }),
+  rotate: (base: string, token: string) => request<{ token: string }>(base, '/v1/mobile/auth/rotate', { method: 'POST', token }),
+  logout: (base: string, token: string) => request<null>(base, '/v1/mobile/auth/logout', { method: 'POST', token }),
   health: (base: string) => request<{ ok: boolean }>(base, '/healthz'),
 };
 

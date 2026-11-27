@@ -69,7 +69,11 @@ func TestServiceProviderPicksGoogleOnceConnected(t *testing.T) {
 	}
 	u, _ := url.Parse(raw)
 	state := u.Path[strings.LastIndex(u.Path, "/")+1:] // short /oauth/google/start/<state> link now, not a query param
-	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	_, binding, ok := gsvc.BeginAuthorization(state)
+	if !ok {
+		t.Fatal("failed to begin authorization")
+	}
+	if _, _, err := gsvc.Callback(context.Background(), "code", state, binding); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +111,11 @@ func TestServiceImportsBirthdaysFromConnectedGoogle(t *testing.T) {
 	}
 	u, _ := url.Parse(raw)
 	state := u.Path[strings.LastIndex(u.Path, "/")+1:]
-	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	_, binding, ok := gsvc.BeginAuthorization(state)
+	if !ok {
+		t.Fatal("failed to begin authorization")
+	}
+	if _, _, err := gsvc.Callback(context.Background(), "code", state, binding); err != nil {
 		t.Fatal(err)
 	}
 
