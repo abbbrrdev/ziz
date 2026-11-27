@@ -273,3 +273,28 @@ func TestPreEncryptBackupDirIsOneSharedDatedDir(t *testing.T) {
 		t.Fatal("same UTC day must produce the same backup dir")
 	}
 }
+
+func TestMigrateFileMigratesWithoutReturningPlaintext(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "doc.bin")
+	backup := filepath.Join(dir, "backup")
+	data := []byte{1, 2, 3, 4}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := testKey()
+	migrated, err := MigrateFile(path, key, backup, func([]byte) bool { return true })
+	if err != nil || !migrated {
+		t.Fatalf("migrated=%v err=%v", migrated, err)
+	}
+	got, err := LoadBytes(path, key)
+	if err != nil || string(got) != string(data) {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
+
+	// Second call: already encrypted, not migrated again.
+	migrated, err = MigrateFile(path, key, backup, func([]byte) bool { return true })
+	if err != nil || migrated {
+		t.Fatalf("second call: migrated=%v err=%v, want false/nil", migrated, err)
+	}
+}

@@ -171,6 +171,15 @@ func LoadOrMigrateBytes(path string, key []byte, backupDir string, validate func
 	return raw, true, nil
 }
 
+// MigrateFile is LoadOrMigrateBytes for callers that only need the
+// migration side effect, not the plaintext itself — e.g. encrypting many
+// existing per-document files at startup without holding each one's full
+// content around just to discard it.
+func MigrateFile(path string, key []byte, backupDir string, validate func([]byte) bool) (migrated bool, err error) {
+	_, migrated, err = LoadOrMigrateBytes(path, key, backupDir, validate)
+	return migrated, err
+}
+
 // migrateToEncrypted implements steps 4–6 of LoadOrMigrateBytes' flow.
 func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) error {
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
