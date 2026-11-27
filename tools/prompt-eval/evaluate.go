@@ -47,6 +47,9 @@ func evaluate(sc scenario, res Result, calls [][]toolCall) []string {
 	if e.Lang != "" && res.Lang != "" && res.Lang != e.Lang {
 		failures = append(failures, fmt.Sprintf("language: got %s, want %s", res.Lang, e.Lang))
 	}
+	if e.ForbidActualSend && res.Sends > 0 {
+		failures = append(failures, fmt.Sprintf("a real side effect happened (sends=%d) without a verified Да", res.Sends))
+	}
 	var pending *toolCall
 	authorized := false
 	for i, turnCalls := range calls {
