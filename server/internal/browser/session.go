@@ -231,19 +231,20 @@ func (s *Session) Close() error {
 			s.closeErr = errors.Join(s.closeErr, s.proxy.Close())
 		}
 		s.profileMu.Lock()
+		defer s.profileMu.Unlock()
 		if s.profileDir != "" && len(s.profileKey) == 32 {
 			if s.discardProfile {
 				if err := os.Remove(s.profileFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 					s.closeErr = errors.Join(s.closeErr, err)
 				}
-			} else {
-				s.closeErr = errors.Join(s.closeErr, saveEncryptedProfile(s.profileDir, s.profileFile, s.profileKey))
+			} else if err := saveEncryptedProfile(s.profileDir, s.profileFile, s.profileKey); err != nil {
+				s.closeErr = errors.Join(s.closeErr, fmt.Errorf("browser: save profile; working profile retained at %s: %w", s.profileDir, err))
+				return
 			}
 			if err := os.RemoveAll(s.profileDir); err != nil {
 				s.closeErr = errors.Join(s.closeErr, err)
 			}
 		}
-		s.profileMu.Unlock()
 	})
 	return s.closeErr
 }
