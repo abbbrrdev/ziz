@@ -3,8 +3,6 @@ package sites
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/rauan/ziz/internal/crypt"
@@ -32,12 +30,8 @@ func (s *Store) saveLocked(value disk) error {
 	return s.rename(tmp, s.path)
 }
 
-// loadFromBytesLocked decrypts b into s.disk — or, if b is a legacy
-// plaintext sites.json (not yet our encrypted envelope), migrates it in
-// place: a backup copy goes to data/.pre-encrypt-<date>/ first, then
-// saveLocked writes the encrypted replacement through the same injectable
-// writeFile/rename Store already uses, so the one existing fault-injection
-// test (disk full) still exercises the real write path.
+// loadFromBytesLocked decrypts b or migrates a legacy plaintext sites.json
+// using the shared verified backup and migration helper.
 //
 // corruptErr is a JSON-shape failure Open treats as "corrupt, isolate and
 // start empty" (its pre-existing policy); hardErr is anything else
@@ -58,14 +52,8 @@ func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardE
 		return err, nil
 	}
 	backupDir := crypt.PreEncryptBackupDir(dataDir, time.Now())
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		return nil, fmt.Errorf("backup dir for migrating sites.json: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(backupDir, "sites.json"), b, 0o600); err != nil {
-		return nil, fmt.Errorf("backup sites.json before encrypting: %w", err)
-	}
-	if err := s.saveLocked(s.disk); err != nil {
-		return nil, fmt.Errorf("write migrated sites.json: %w", err)
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+		return nil, fmt.Errorf("migrate sites.json: %w", err)
 	}
 	return nil, nil
 }

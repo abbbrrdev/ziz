@@ -1,6 +1,7 @@
 package crypt
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -296,5 +297,62 @@ func TestMigrateFileMigratesWithoutReturningPlaintext(t *testing.T) {
 	migrated, err = MigrateFile(path, key, backup, func([]byte) bool { return true })
 	if err != nil || migrated {
 		t.Fatalf("second call: migrated=%v err=%v, want false/nil", migrated, err)
+	}
+}
+
+func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
+	dir := t.TempDir()
+	backup := filepath.Join(dir, ".pre-encrypt-2026-11-28")
+	for _, name := range []string{"one/item.json", "two/item.json"} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		data := []byte(`{"source":"` + name + `"}`)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+			t.Fatalf("%s: migrated=%v err=%v", name, migrated, err)
+		}
+		got, err := os.ReadFile(filepath.Join(backup, name))
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("backup %s: %q, %v", name, got, err)
+		}
+	}
+	path := filepath.Join(dir, "one/item.json")
+	replacement := []byte(`{"new":true}`)
+	if err := os.WriteFile(path, replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err == nil || migrated {
+		t.Fatalf("existing backup must prevent migration: migrated=%v err=%v", migrated, err)
+	}
+	got, _ := os.ReadFile(path)
+	if !bytes.Equal(got, replacement) {
+		t.Fatal("plaintext changed on backup conflict")
+	}
+	got, _ = os.ReadFile(filepath.Join(backup, "one/item.json"))
+	if string(got) != `{"source":"one/item.json"}` {
+		t.Fatal("existing backup changed")
+	}
+}
+
+func TestMigrationReusesMatchingBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	backup := filepath.Join(dir, "backup")
+	data := []byte(`{"ok":true}`)
+	if err := os.MkdirAll(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backup, "state.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
 }

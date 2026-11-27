@@ -148,7 +148,7 @@ type Config struct {
 	// copies (made while migrating a legacy plaintext store to encrypted,
 	// задача 54) are kept before cleanup removes them; 0 disables cleanup
 	// entirely, keeping every backup indefinitely.
-	PreEncryptRetentionDays int // ZIZ_PRE_ENCRYPT_RETENTION_DAYS, default 7
+	PreEncryptRetentionDays int // ZIZ_PRE_ENCRYPT_RETENTION_DAYS, default 0
 
 	// Memory enables an encrypted long-term personal RAG index. It is kept
 	// separate from state.json so turning it off preserves the old history.

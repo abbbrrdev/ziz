@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -140,7 +141,8 @@ func LoadOrMigrateJSON(path string, key []byte, backupDir string, v any) (migrat
 //  3. Otherwise, validate(raw) must hold — a validation failure means a
 //     genuinely corrupt file, reported as an error without touching
 //     anything on disk.
-//  4. Copy the plaintext raw bytes into backupDir/<basename(path)> (0600).
+//  4. Copy plaintext into backupDir at its path relative to backupDir's parent
+//     (0600), without overwriting an existing backup; verify the copy.
 //  5. Encrypt raw into path+".migrate.tmp".
 //  6. Re-read and decrypt that tmp file; it must reproduce raw byte-for-byte
 //     — only then is it renamed over path, replacing the plaintext in one
@@ -182,12 +184,31 @@ func MigrateFile(path string, key []byte, backupDir string, validate func([]byte
 
 // migrateToEncrypted implements steps 4–6 of LoadOrMigrateBytes' flow.
 func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) error {
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+	rel, err := filepath.Rel(filepath.Dir(backupDir), path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("backup %s: path must be inside the data directory", path)
+	}
+	backupPath := filepath.Join(backupDir, rel)
+	if err := os.MkdirAll(filepath.Dir(backupPath), 0o700); err != nil {
 		return fmt.Errorf("backup dir for migrating %s: %w", path, err)
 	}
-	backupPath := filepath.Join(backupDir, filepath.Base(path))
-	if err := os.WriteFile(backupPath, raw, 0o600); err != nil {
+	f, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, writeErr := f.Write(raw)
+		closeErr := f.Close()
+		if writeErr != nil || closeErr != nil {
+			os.Remove(backupPath)
+			return fmt.Errorf("backup %s before encrypting: %w", path, errors.Join(writeErr, closeErr))
+		}
+	} else if !errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("backup %s before encrypting: %w", path, err)
+	}
+	backup, err := os.ReadFile(backupPath)
+	if err != nil {
+		return fmt.Errorf("verify backup %s: %w", path, err)
+	}
+	if !bytes.Equal(backup, raw) {
+		return fmt.Errorf("verify backup %s: existing backup differs from plaintext", path)
 	}
 	ciphertext, err := Encrypt(key, raw)
 	if err != nil {
