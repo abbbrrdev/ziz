@@ -55,6 +55,12 @@ func loadPublicURLAndSecret(c *Config) error {
 	if c.PreEncryptRetentionDays, err = strconv.Atoi(get("ZIZ_PRE_ENCRYPT_RETENTION_DAYS", "0")); err != nil || c.PreEncryptRetentionDays < 0 {
 		return errors.New("ZIZ_PRE_ENCRYPT_RETENTION_DAYS must be a non-negative integer (0 disables cleanup)")
 	}
+	if _, err := CallRecordingRetention(); err != nil {
+		return err
+	}
+	if _, err := ExportRetention(); err != nil {
+		return err
+	}
 	if c.Memory && c.MemoryEmbeddings == "openai" && c.OpenAIKey == "" {
 		return errors.New("ZIZ_MEMORY_EMBEDDINGS=openai требует OPENAI_API_KEY")
 	}

@@ -235,7 +235,8 @@ func setup() (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	exportStore, err := mydata.Open(cfg.DataDir)
+	exportTTL, _ := config.ExportRetention() // validated by config.Load
+	exportStore, err := mydata.Open(cfg.DataDir, cfg.SecretKey, exportTTL)
 	if err != nil {
 		return nil, fmt.Errorf("my-data exports: %w", err)
 	}

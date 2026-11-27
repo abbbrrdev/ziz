@@ -129,6 +129,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	a.startGroupHistory(ctx, &wg)
 	a.startMemoryBackfill(ctx, &wg)
 	a.startPreEncryptCleanup(ctx, &wg)
+	a.startSensitiveRetention(ctx, &wg)
 	a.startHeroesProactive(ctx, &wg)
 
 	sched := &scheduler.Scheduler{

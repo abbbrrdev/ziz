@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const ArchiveTTL = 24 * time.Hour
@@ -98,29 +100,34 @@ type archiveDisk struct {
 }
 
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	dir  string
 	path string
 	now  func() time.Time
+	ttl  time.Duration
 	rows map[string]archive
 }
 
-func Open(dataDir string) (*Store, error) {
+func Open(dataDir string, key []byte, retention ...time.Duration) (*Store, error) {
+	if err := crypt.RequireKey(key, "my-data/archives.json"); err != nil {
+		return nil, err
+	}
+	ttl := ArchiveTTL
+	if len(retention) > 0 {
+		ttl = retention[0]
+	}
+	if ttl <= 0 {
+		return nil, errors.New("mydata: retention must be positive")
+	}
 	dir := filepath.Join(dataDir, "my-data")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, path: filepath.Join(dir, "archives.json"), now: time.Now, rows: map[string]archive{}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
+	s := &Store{key: key, dir: dir, path: filepath.Join(dir, "archives.json"), now: time.Now, ttl: ttl, rows: map[string]archive{}}
 	var disk archiveDisk
-	if err := json.Unmarshal(b, &disk); err != nil {
-		return nil, fmt.Errorf("mydata: parse archive index: %w", err)
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "mydata/archives", crypt.PreEncryptBackupDir(dataDir, time.Now()), &disk); err != nil {
+		return nil, err
 	}
 	if disk.Archives != nil {
 		s.rows = disk.Archives
@@ -134,15 +141,7 @@ func Open(dataDir string) (*Store, error) {
 func (s *Store) filename(token string) string { return filepath.Join(s.dir, token+".zip") }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(archiveDisk{Archives: s.rows}, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "mydata/archives", archiveDisk{Archives: s.rows})
 }
 
 func (s *Store) pruneLocked() error {
@@ -151,7 +150,9 @@ func (s *Store) pruneLocked() error {
 		if row.ExpiresAt.After(s.now()) {
 			continue
 		}
-		_ = os.Remove(s.filename(token))
+		if err := os.Remove(s.filename(token)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		delete(s.rows, token)
 		changed = true
 	}
@@ -186,7 +187,7 @@ func (s *Store) Put(owner, filename string, data []byte) (string, error) {
 	if err := os.WriteFile(s.filename(token), data, 0o600); err != nil {
 		return "", err
 	}
-	s.rows[token] = archive{Owner: owner, Filename: filepath.Base(filename), ExpiresAt: s.now().Add(ArchiveTTL)}
+	s.rows[token] = archive{Owner: owner, Filename: filepath.Base(filename), ExpiresAt: s.now().Add(s.ttl)}
 	if err := s.saveLocked(); err != nil {
 		_ = os.Remove(s.filename(token))
 		delete(s.rows, token)

@@ -8,10 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,6 +105,9 @@ func Open(dir string, key []byte) (*Store, error) {
 	s := &Store{path: filepath.Join(dir, "sites.json"), mediaDir: filepath.Join(dir, "sites"), key: append([]byte(nil), key...), disk: disk{RSVPs: map[string][]RSVP{}}, now: time.Now, writeFile: os.WriteFile, rename: os.Rename}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
+		if err := s.migratePhotos(dir); err != nil {
+			return nil, fmt.Errorf("sites photo migration: %w", err)
+		}
 		return s, nil
 	}
 	if err != nil {
@@ -117,26 +118,10 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, hardErr
 	}
 	if corruptErr != nil {
-		// A corrupt optional feature store must never prevent the assistant from
-		// starting. Keep the original bytes for recovery, after syncing them so
-		// a power loss cannot turn a recoverable incident into data loss. Same
-		// policy as before encryption (docs/architecture/sites.md) — only the
-		// JSON-shape failure is treated this way; a decrypt/write failure is a
-		// hardErr above, not something to silently paper over.
-		slog.Default().Error("sites: corrupt store; starting empty", "path", s.path, "err", corruptErr)
-		if f, openErr := os.Open(s.path); openErr == nil {
-			if syncErr := f.Sync(); syncErr != nil {
-				slog.Default().Warn("sites: fsync corrupt store", "path", s.path, "err", syncErr)
-			}
-			_ = f.Close()
-		}
-		corrupt := s.path + ".corrupt-" + strconv.FormatInt(time.Now().Unix(), 10)
-		if renameErr := os.Rename(s.path, corrupt); renameErr != nil {
-			slog.Default().Error("sites: preserve corrupt store", "path", s.path, "err", renameErr)
-		} else {
-			s.corrupt = true
-		}
-		return s, nil
+		return nil, fmt.Errorf("sites: повреждён sites.json; исходный файл сохранён: %w", corruptErr)
+	}
+	if err := s.migratePhotos(dir); err != nil {
+		return nil, fmt.Errorf("sites photo migration: %w", err)
 	}
 	if s.disk.RSVPs == nil {
 		s.disk.RSVPs = map[string][]RSVP{}
@@ -421,14 +406,14 @@ func (s *Store) WritePhoto(siteID, photoID string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, photoID+".jpg"), data, 0o600)
+	return crypt.SaveBytes(filepath.Join(dir, photoID+".jpg"), s.key, sitePhotoContext, data)
 }
 
 func (s *Store) ReadPhoto(site Site, photoID string) ([]byte, error) {
 	if !isPhotoID(photoID) {
 		return nil, ErrNotFound
 	}
-	return os.ReadFile(filepath.Join(s.mediaDir, site.ID, photoID+".jpg"))
+	return crypt.LoadBytes(filepath.Join(s.mediaDir, site.ID, photoID+".jpg"), s.key, sitePhotoContext)
 }
 
 func (s *Store) bySlugLocked(slug string) int {

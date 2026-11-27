@@ -351,36 +351,24 @@ func TestUpdatePatchKeepsUnrelatedFactsAndRejectsInventedPhone(t *testing.T) {
 	}
 }
 
-// Review item 8: a corrupt data/sites.json must not prevent the assistant
-// from starting — it is isolated, and the store starts empty and usable.
-func TestOpenRecoversFromCorruptStore(t *testing.T) {
+// A corrupt store must fail without moving or overwriting the original.
+func TestOpenRejectsCorruptStore(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sites.json")
-	if err := os.WriteFile(path, []byte("{not valid json"), 0o600); err != nil {
+	original := []byte("{not valid json")
+	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(dir, testKey)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := Open(dir, testKey); err == nil {
+		t.Fatal("corrupt sites.json accepted")
 	}
-	if !store.RecoveredCorrupt() {
-		t.Fatal("Open must report that it recovered a corrupt store")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(original) {
+		t.Fatalf("original changed: %v", err)
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	preserved := false
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "sites.json.corrupt-") {
-			preserved = true
-		}
-	}
-	if !preserved {
-		t.Fatalf("corrupt file was not preserved for recovery: %v", entries)
-	}
-	if _, err := store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru")}); err != nil {
-		t.Fatalf("store must stay usable after recovering from corruption: %v", err)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected files: %v %v", entries, err)
 	}
 }
 
@@ -593,7 +581,7 @@ func TestAttachPhotosMatchesIDEndingInHyphen(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "photo_AAAAAAAAAAAAAAA-" // deliberately ends in '-'
-	if err := writePendingPhoto(svc.pendingPath("tg:1", id), []byte("jpeg-bytes")); err != nil {
+	if err := writePendingPhoto(svc.pendingPath("tg:1", id), testKey, []byte("jpeg-bytes")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -804,8 +792,8 @@ func TestRememberPhotoStripsEXIFAndGPS(t *testing.T) {
 	}
 	// And it must still be the re-encoded JPEG ServePhoto will actually serve.
 	served, ok := svc.Photo(site.Slug, photoID)
-	if !ok || !bytes.Equal(served, stored) {
-		t.Fatalf("Service.Photo did not return the same stripped bytes written to disk")
+	if !ok || bytes.Equal(served, stored) || len(served) < 2 || served[0] != 0xff || served[1] != 0xd8 {
+		t.Fatalf("Service.Photo did not decrypt the JPEG")
 	}
 }
 

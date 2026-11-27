@@ -149,15 +149,15 @@ func newMyDataTestApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	used, err := usage.Open(dir, usage.Options{Enabled: true, Location: time.UTC})
+	used, err := usage.Open(dir, usage.Options{SecretKey: make([]byte, 32), Enabled: true, Location: time.UTC})
 	if err != nil {
 		t.Fatal(err)
 	}
-	exports, err := mydata.Open(dir)
+	exports, err := mydata.Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{cfg: &config.Config{DataDir: dir, Location: time.UTC}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), store: st, memory: mem, docStore: docs, usage: used, exports: exports}
+	return &app{cfg: &config.Config{DataDir: dir, Location: time.UTC, SecretKey: testKey}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), store: st, memory: mem, docStore: docs, usage: used, exports: exports}
 }
 
 func newMyDataTestManager(a *app) *myDataManager {

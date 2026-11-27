@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/sites/templates"
 )
 
@@ -57,7 +58,7 @@ func (s *Service) RememberPhoto(owner string, raw []byte, mime string) (string, 
 	if err != nil {
 		return "", err
 	}
-	if err := writePendingPhoto(s.pendingPath(owner, id), data); err != nil {
+	if err := writePendingPhoto(s.pendingPath(owner, id), s.store.key, data); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -91,32 +92,11 @@ func (s *Service) DeletePendingPhotos(owner string) error {
 	return os.RemoveAll(s.pendingOwnerDir(owner))
 }
 
-func writePendingPhoto(path string, data []byte) error {
+func writePendingPhoto(path string, key, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".photo-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return crypt.SaveBytes(path, key, sitePhotoContext, data)
 }
 
 func (s *Service) pendingPhotosLocked(owner string) ([]pendingPhotoFile, error) {
@@ -249,7 +229,7 @@ func (s *Service) attachPhotos(site Site, content templates.SiteContent, source 
 		if !ok {
 			continue // A model can only claim this owner's still-pending uploads.
 		}
-		data, err := os.ReadFile(path)
+		data, err := crypt.LoadBytes(path, s.store.key, sitePhotoContext)
 		if err != nil {
 			return content, added, err
 		}

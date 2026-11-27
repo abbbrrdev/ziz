@@ -33,9 +33,8 @@ func (s *Store) saveLocked(value disk) error {
 // loadFromBytesLocked decrypts b or migrates a legacy plaintext sites.json
 // using the shared verified backup and migration helper.
 //
-// corruptErr is a JSON-shape failure Open treats as "corrupt, isolate and
-// start empty" (its pre-existing policy); hardErr is anything else
-// (decrypt failure, backup/write failure) that Open must not paper over.
+// Both JSON-shape failures and decryption or migration failures stop Open;
+// the original file is left untouched for recovery.
 func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardErr error) {
 	var env crypt.EncryptedFile
 	if json.Unmarshal(b, &env) == nil && env.Version == 1 && env.Ciphertext != "" {
