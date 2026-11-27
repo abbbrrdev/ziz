@@ -67,7 +67,16 @@ func (s *Server) URL(path string) string {
 // per-request timeout, safe logging (no query string — OAuth codes live
 // there) and basic security headers.
 func (s *Server) Handler() http.Handler {
-	return s.logged(s.trustedProxies.Middleware(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout")))
+	return s.logged(s.trustedProxies.Middleware(s.sharedHandler()))
+}
+
+// TunnelHandler serves the same routes with Cloudflare-specific client IP handling.
+func (s *Server) TunnelHandler() http.Handler {
+	return s.logged(httpx.CloudflareMiddleware(s.sharedHandler()))
+}
+
+func (s *Server) sharedHandler() http.Handler {
+	return http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout")
 }
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
@@ -99,6 +108,19 @@ func (s *Server) logged(next http.Handler) http.Handler {
 
 func safeLogPath(path string) string {
 	parts := strings.Split(path, "/")
+	// Treat all dynamic bearer path components as secrets, including unknown suffixes.
+	if len(parts) >= 3 && (parts[1] == "h" || parts[1] == "cal" || parts[1] == "d" || parts[1] == "l" || parts[1] == "r") {
+		parts[2] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
+	if len(parts) >= 4 && parts[1] == "connectors" && parts[2] == "add" {
+		parts[3] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
+	if len(parts) >= 5 && ((parts[1] == "oauth" && (parts[3] == "start" || parts[3] == "go")) || (parts[1] == "v1" && parts[2] == "mobile" && parts[3] == "files")) {
+		parts[4] = "[redacted]"
+		return strings.Join(parts, "/")
+	}
 	if len(parts) >= 3 && parts[1] == "i" {
 		parts[2] = "[redacted]" // mini-site slug is an invitation secret
 		return strings.Join(parts, "/")

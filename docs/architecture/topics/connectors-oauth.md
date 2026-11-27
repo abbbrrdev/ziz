@@ -11,20 +11,8 @@
   Кэш инициализированной личной MCP-сессии — 10 минут.
 - OAuth access-токен обновляется за минуту до `expires_at` и один раз после 401; ротация refresh-токена
   сохраняется зашифрованно. Ошибка refresh означает предложить человеку переподключить сервис.
-- OAuth-ссылки (и `/oauth/google/start/{state}`) ведут не прямо к провайдеру, а на превью-страницу Ziz
-  (`internal/web.Preview`/`WritePreview`): у неё свои `og:title`/`og:image`/`og:image:width/height`,
-  чтобы чат (iMessage/Telegram/WhatsApp) строил карточку ссылки из Ziz, а не из Google/GitHub. Картинки —
-  `/og/{name}.png` (`internal/ogimage`, см. ниже). `GET /oauth/<provider>/start/{state}` — это чистое
-  чтение (`StartAuthorization`/`ResolveStart` не тратят pending state), поэтому сколько раз чат ни
-  повторит этот GET ради превью, подключение не ломается — тратит state только `Callback`. Видимая
-  кнопка и `<meta http-equiv="refresh">` на этой странице ведут дальше:
-  - Google: сразу на `authURL` (`ResolveStart` не удаляет pending state, второй отдельный переход не
-    нужен).
-  - MCP/GitHub: на `/oauth/<provider>/go/{state}` — только этот шаг реально ставит короткую
-    HttpOnly/Secure/SameSite=Lax binding cookie и 302-ит на `authorizationURL`. `Callback` без этой
-    cookie отклоняется. `GET /go` тоже можно безопасно повторить (двойной тап, reload, prefetch) —
-    `StartAuthorization` сам не тратит pending state, только `Callback` после реального кода от
-    провайдера. Pending state очищаются через 10 минут, не более трёх на owner.
+- OAuth-ссылка действует 10 минут. GET `/oauth/<provider>/start/{state}` показывает OG-превью и не расходует ссылку: его могут запрашивать мессенджеры. Явное нажатие кнопки отправляет POST `/oauth/<provider>/go/{state}`; сервер атомарно разрешает один запуск, ставит отдельную Secure/HttpOnly/SameSite=Lax cookie для попытки и перенаправляет к провайдеру. Повтор после запуска и истечение показывают страницу с просьбой получить новую ссылку. Callback сверяет cookie до погашения state. Google дополнительно запрашивает `openid email` для отображения аккаунта.
+- После подключения владелец получает локализованное уведомление с аккаунтом (если провайдер его предоставляет) и действием отключения. Действие привязано к владельцу и конкретной версии подключения; старая кнопка не отключает новое. Если уведомление доставить не удалось, локальное подключение отключается и выполняется попытка отзыва. Google и GitHub отзываются через API; для MCP используется объявленный провайдером безопасный revocation endpoint. При ошибке локальный доступ выключен, зашифрованные данные сохраняются для повтора, а если endpoint отсутствует, владелец получает просьбу отозвать доступ у провайдера вручную.
 - Классификация Google OAuth-скоупов, которые сейчас запрашивает Ziz (console.cloud.google.com →
   OAuth consent screen → Data Access показывает это для каждого скоупа): `gmail.readonly`,
   `gmail.compose` и `gmail.send` — **restricted** (нужна ежегодная верификация + CASA security

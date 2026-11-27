@@ -55,7 +55,7 @@ func connectorTools() []tool {
 			}
 			return a.connectors.List(tc.handle), nil
 		}},
-		{def: claude.Tool{Name: "disconnect_connector", Description: "Отключить мой сервис по явной просьбе.", InputSchema: schema(`{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
+		{def: claude.Tool{Name: "disconnect_connector", Description: "Отключить мой сервис по явной просьбе.", InputSchema: schema(`{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}`)}, run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 			var p struct{ Name string }
 			if e := json.Unmarshal(in, &p); e != nil {
 				return nil, e
@@ -63,7 +63,13 @@ func connectorTools() []tool {
 			if a.connectors == nil {
 				return nil, errNoConnectors
 			}
-			return map[string]string{"disconnected": p.Name}, a.connectors.Remove(tc.handle, p.Name)
+			if a.connectorDisconnect == nil {
+				return nil, errors.New("отключение сервиса временно недоступно")
+			}
+			if err := a.connectorDisconnect(ctx, tc.handle, p.Name); err != nil {
+				return nil, err
+			}
+			return map[string]string{"disconnected": p.Name}, nil
 		}},
 		{def: claude.Tool{Name: "use_connector", Description: "Использовать инструмент личного подключённого сервиса. Если инструмент не помечен сервером как read-only, сначала покажи человеку название и аргументы действия. В следующем сообщении дождись его явного «да», затем повтори ТОЧНО тот же вызов.", InputSchema: schema(`{"type":"object","required":["connector","tool"],"properties":{"connector":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object"}}}`)}, run: runUseConnector},
 	}

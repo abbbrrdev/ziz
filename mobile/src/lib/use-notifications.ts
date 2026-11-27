@@ -1,5 +1,5 @@
 // Wires the two push-notification entry points a person can hit: tapping
-// one opens the Ziz chat, and one arriving while the app is open silently
+// one opens the chat named by the push, and one arriving while the app is open silently
 // refreshes it instead of showing a banner — "при открытом приложении —
 // обновить чат без баннера". Also re-registers the device's token on
 // launch if permission was already granted in a previous session, without
@@ -28,8 +28,9 @@ if (supportsNotifications()) {
   });
 }
 
-function openZizChat() {
-  router.push({ pathname: '/chat/[id]', params: { id: 'ziz' } });
+function chatIdFromResponse(response: Notifications.NotificationResponse): string {
+  const id = response.notification.request.content.data?.chatId;
+  return typeof id === 'string' && (id === 'ziz' || /^hero-[a-zA-Z0-9_-]+$/.test(id)) ? id : 'ziz';
 }
 
 export function useNotificationsRouting(queryClient: QueryClient) {
@@ -50,13 +51,23 @@ export function useNotificationsRouting(queryClient: QueryClient) {
     const received = Notifications.addNotificationReceivedListener(() => {
       queryClient.invalidateQueries();
     });
-    const responded = Notifications.addNotificationResponseReceivedListener(openZizChat);
+    let active = true;
+    const handled = new Set<string>();
+    const openChat = (response: Notifications.NotificationResponse) => {
+      const identifier = response.notification.request.identifier;
+      if (!active || handled.has(identifier)) return;
+      handled.add(identifier);
+      router.push({ pathname: '/chat/[id]', params: { id: chatIdFromResponse(response) } });
+      Notifications.clearLastNotificationResponseAsync();
+    };
+    const responded = Notifications.addNotificationResponseReceivedListener(openChat);
     // The app may have been fully closed when the person tapped the
     // notification — that tap never reaches the listener above.
     Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) openZizChat();
+      if (response) openChat(response);
     });
     return () => {
+      active = false;
       received.remove();
       responded.remove();
     };

@@ -84,6 +84,16 @@ export function useSendMessage(chatId: string) {
   });
 }
 
+export function useSendVoice(chatId: string) {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (uri: string) => api.sendVoice(chatId, uri), onSuccess: () => {
+    qc.invalidateQueries({ queryKey: keys.messages(scope, chatId) });
+    qc.invalidateQueries({ queryKey: keys.chats(scope) });
+  } });
+}
+
 export function useClearMessages(chatId: string) {
   const api = useApi();
   const scope = useScope();
@@ -125,6 +135,17 @@ export function useCreateHero() {
       qc.invalidateQueries({ queryKey: keys.chats(scope) });
     },
   });
+}
+
+export function useHeroActions() {
+  const api = useApi();
+  const scope = useScope();
+  const qc = useQueryClient();
+  const refresh = () => { qc.invalidateQueries({ queryKey: keys.heroes(scope) }); qc.invalidateQueries({ queryKey: keys.chats(scope) }); qc.invalidateQueries({ queryKey: [scope, 'chat'] }); };
+  const update = useMutation({ mutationFn: ({ id, input }: { id: string; input: NewHero }) => api.updateHero(id, input), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (id: string) => api.deleteHero(id), onSuccess: refresh });
+  const open = useMutation({ mutationFn: (id: string) => api.openHeroChat(id), onSuccess: refresh });
+  return { update, remove, open };
 }
 
 export function useSkills() {

@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -71,12 +72,14 @@ type Config struct {
 
 // Token is one person's Google grant.
 type Token struct {
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token"`
-	Expiry       time.Time `json:"expiry"`
-	Scope        string    `json:"scope"` // space-separated, the full granted set
-	Email        string    `json:"email,omitempty"`
-	Invalid      bool      `json:"invalid,omitempty"` // refresh returned invalid_grant; reauthorization required
+	AccessToken       string    `json:"access_token"`
+	RefreshToken      string    `json:"refresh_token"`
+	Expiry            time.Time `json:"expiry"`
+	Scope             string    `json:"scope"` // space-separated, the full granted set
+	Email             string    `json:"email,omitempty"`
+	Generation        string    `json:"generation,omitempty"`
+	RevocationPending bool      `json:"revocation_pending,omitempty"`
+	Invalid           bool      `json:"invalid,omitempty"` // refresh returned invalid_grant; reauthorization required
 }
 
 func (t Token) hasScope(scope string) bool { return slices.Contains(strings.Fields(t.Scope), scope) }
@@ -88,6 +91,8 @@ type pendingAuth struct {
 	authURL   string // the full Google URL — only ever handed to the browser via a 302, never retyped by the model
 	created   time.Time
 	reconnect bool
+	binding   string
+	started   bool
 }
 
 // Service manages Google OAuth connections for every person Ziz talks to.
@@ -111,6 +116,7 @@ type Service struct {
 	now            func() time.Time
 	onInvalidGrant func(context.Context, string)
 
+	grantMu sync.Mutex // serializes grant exchange and revocation
 	mu      sync.Mutex
 	tokens  map[string]Token // handle -> decrypted token, mirrors the file on disk
 	pending map[string]pendingAuth
@@ -242,33 +248,27 @@ func (s *Service) connect(handle string, scopes []string, reconnect bool) (strin
 		return "", err
 	}
 
+	binding, err := randomURLSafe(24)
+	if err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	s.sweepPendingLocked()
-	existing, known := s.tokens[handle]
-	known = known && !existing.Invalid
-	needsConsent := !known
-	for _, sc := range scopes {
-		if known && !existing.hasScope(sc) {
-			needsConsent = true
-		}
-	}
-
 	q := url.Values{
 		"client_id":              {s.cfg.ClientID},
 		"redirect_uri":           {s.cfg.RedirectURL},
 		"response_type":          {"code"},
-		"scope":                  {strings.Join(scopes, " ")},
+		"scope":                  {strings.Join(append([]string{"openid", "email"}, scopes...), " ")},
 		"access_type":            {"offline"},
 		"include_granted_scopes": {"true"},
 		"state":                  {state},
 		"code_challenge":         {challenge},
 		"code_challenge_method":  {"S256"},
 	}
-	if needsConsent {
-		q.Set("prompt", "consent")
-	}
+	// A fresh refresh token is required to revoke exactly this account.
+	q.Set("prompt", "consent")
 	authURL := s.AuthEndpoint + "?" + q.Encode()
-	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, authURL: authURL, created: s.now(), reconnect: reconnect}
+	s.pending[state] = pendingAuth{handle: handle, verifier: verifier, scopes: scopes, authURL: authURL, created: s.now(), reconnect: reconnect, binding: binding}
 	s.mu.Unlock()
 
 	return s.PublicURL("/oauth/google/start/" + state), nil
@@ -283,10 +283,24 @@ func (s *Service) ResolveStart(state string) (string, bool) {
 	defer s.mu.Unlock()
 	s.sweepPendingLocked()
 	p, ok := s.pending[state]
-	if !ok {
+	if !ok || p.started {
 		return "", false
 	}
 	return p.authURL, true
+}
+
+// BeginAuthorization atomically spends the start link while retaining state for the bound callback.
+func (s *Service) BeginAuthorization(state string) (string, string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepPendingLocked()
+	p, ok := s.pending[state]
+	if !ok || p.started {
+		return "", "", false
+	}
+	p.started = true
+	s.pending[state] = p
+	return p.authURL, p.binding, true
 }
 
 // Callback completes the flow: exchanges the authorization code for tokens
@@ -295,14 +309,28 @@ func (s *Service) ResolveStart(state string) (string, bool) {
 // products behind the same OAuth client (mail, calendar, tasks, Classroom)
 // use that to tell which one just finished, since Google's token response
 // itself only reports the full accumulated grant.
-func (s *Service) Callback(ctx context.Context, code, state string) (string, []string, error) {
+func (s *Service) Callback(ctx context.Context, code, state, binding string) (string, []string, error) {
 	s.mu.Lock()
 	s.sweepPendingLocked()
 	p, ok := s.pending[state]
-	delete(s.pending, state) // single use
-	s.mu.Unlock()
-	if !ok {
+	if !ok || !p.started || binding == "" || subtle.ConstantTimeCompare([]byte(p.binding), []byte(binding)) != 1 {
+		s.mu.Unlock()
 		return "", nil, errors.New("ссылка устарела или уже использована — попробуй подключить почту заново")
+	}
+	delete(s.pending, state)
+	s.mu.Unlock()
+
+	s.grantMu.Lock()
+	defer s.grantMu.Unlock()
+	s.mu.Lock()
+	revocationPending := s.tokens[p.handle].RevocationPending
+	s.mu.Unlock()
+	if revocationPending {
+		return "", nil, errors.New("google: предыдущий отзыв ещё не завершён")
+	}
+	generation, err := randomURLSafe(24)
+	if err != nil {
+		return "", nil, err
 	}
 
 	form := url.Values{
@@ -320,23 +348,28 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, []s
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.tokens[p.handle] // zero value if first time
+	if raw.RefreshToken == "" {
+		return "", nil, errors.New("Google не выдал новый refresh-токен — попробуй подключить заново")
+	}
+	previous, existed := s.tokens[p.handle]
+	t := previous
 	t.AccessToken = raw.AccessToken
-	if raw.RefreshToken != "" { // Google omits it on re-consent without prompt=consent
-		t.RefreshToken = raw.RefreshToken
-	} else if t.Invalid {
-		return "", nil, errors.New("Google не выдал новый refresh-токен для восстановления доступа — попробуй подключить заново ещё раз")
-	}
-	if t.RefreshToken == "" {
-		return "", nil, errors.New("Google не выдал refresh-токен — убедись, что это первое подключение или сними доступ в myaccount.google.com/permissions и попробуй снова")
-	}
+	t.RefreshToken = raw.RefreshToken
+	t.Email = ""
 	t.Invalid = false
+	t.Generation = generation
+	t.RevocationPending = false
 	t.Expiry = s.now().Add(time.Duration(raw.ExpiresIn) * time.Second)
 	if raw.Scope != "" {
 		t.Scope = raw.Scope
 	}
 	s.tokens[p.handle] = t
 	if err := s.save(); err != nil {
+		if existed {
+			s.tokens[p.handle] = previous
+		} else {
+			delete(s.tokens, p.handle)
+		}
 		return "", nil, err
 	}
 	return p.handle, p.scopes, nil
@@ -345,7 +378,7 @@ func (s *Service) Callback(ctx context.Context, code, state string) (string, []s
 func (s *Service) sweepPendingLocked() {
 	now := s.now()
 	for state, p := range s.pending {
-		if now.Sub(p.created) > pendingTTL {
+		if !now.Before(p.created.Add(pendingTTL)) {
 			delete(s.pending, state)
 		}
 	}

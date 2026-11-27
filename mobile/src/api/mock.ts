@@ -33,6 +33,10 @@ export class MockApi implements ZizApi {
     return [...(this.messages[chatId] ?? [])];
   }
 
+  async sendVoice(_chatId: string, _uri: string): Promise<SendResult> {
+    throw new ApiError(t(currentLanguage(), 'hero.demoVoice'));
+  }
+
   async clearMessages(chatId: string): Promise<void> {
     await wait(120);
     this.messages[chatId] = [];
@@ -121,6 +125,33 @@ export class MockApi implements ZizApi {
       author: { id: hero.id, name: hero.name, isMe: false, isAI: true },
     }];
     return { hero, chat };
+  }
+
+  async updateHero(id: string, input: NewHero): Promise<{ hero: Hero; chat: Chat }> {
+    const hero = this.heroes.find((h) => h.id === id && h.mine);
+    const chat = this.chats.find((c) => c.heroId === id);
+    if (!hero || !chat) throw new ApiError('Hero not found', 404);
+    Object.assign(hero, input);
+    Object.assign(chat, { title: hero.name, avatar: { kind: 'hero', icon: hero.icon, color: hero.color } });
+    return { hero: { ...hero }, chat: { ...chat } };
+  }
+  async deleteHero(id: string): Promise<void> {
+    const hero = this.heroes.find((h) => h.id === id && h.mine);
+    if (!hero) throw new ApiError('Hero not found', 404);
+    this.heroes = this.heroes.filter((h) => h.id !== id);
+    const ids = this.chats.filter((c) => c.heroId === id).map((c) => c.id);
+    this.chats = this.chats.filter((c) => c.heroId !== id);
+    ids.forEach((chatId) => delete this.messages[chatId]);
+  }
+  async openHeroChat(id: string): Promise<{ chat: Chat }> {
+    let chat = this.chats.find((c) => c.heroId === id);
+    if (!chat) {
+      const hero = this.heroes.find((h) => h.id === id);
+      if (!hero) throw new ApiError('Hero not found', 404);
+      chat = { id: `hero-${hero.id}`, kind: 'hero', title: hero.name, heroId: hero.id, isAI: true, pinned: false, avatar: { kind: 'hero', icon: hero.icon, color: hero.color }, lastMessage: '', updatedAt: iso(), unread: 0 };
+      this.chats.unshift(chat);
+    }
+    return { chat };
   }
 
   async listSkills(): Promise<Skill[]> {

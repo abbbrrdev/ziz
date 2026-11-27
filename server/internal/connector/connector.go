@@ -19,19 +19,22 @@ import (
 const MaxPerOwner = 5
 
 type Connector struct {
-	Owner              string     `json:"owner"`
-	Name               string     `json:"name"`
-	URL                string     `json:"url"`
-	Auth               string     `json:"auth"`
-	Token              string     `json:"token,omitempty"`
-	RefreshToken       string     `json:"refresh_token,omitempty"`
-	ExpiresAt          time.Time  `json:"expires_at,omitempty"`
-	OAuthTokenEndpoint string     `json:"oauth_token_endpoint,omitempty"`
-	OAuthClientID      string     `json:"oauth_client_id,omitempty"`
-	OAuthGitHub        bool       `json:"oauth_github,omitempty"`
-	Tools              []mcp.Tool `json:"tools,omitempty"`
-	Added              time.Time  `json:"added"`
-	Checked            time.Time  `json:"checked,omitempty"`
+	Owner                   string     `json:"owner"`
+	Name                    string     `json:"name"`
+	URL                     string     `json:"url"`
+	Auth                    string     `json:"auth"`
+	Token                   string     `json:"token,omitempty"`
+	RefreshToken            string     `json:"refresh_token,omitempty"`
+	ExpiresAt               time.Time  `json:"expires_at,omitempty"`
+	OAuthTokenEndpoint      string     `json:"oauth_token_endpoint,omitempty"`
+	OAuthRevocationEndpoint string     `json:"oauth_revocation_endpoint,omitempty"`
+	Generation              string     `json:"generation,omitempty"`
+	Disabled                bool       `json:"disabled,omitempty"`
+	OAuthClientID           string     `json:"oauth_client_id,omitempty"`
+	OAuthGitHub             bool       `json:"oauth_github,omitempty"`
+	Tools                   []mcp.Tool `json:"tools,omitempty"`
+	Added                   time.Time  `json:"added"`
+	Checked                 time.Time  `json:"checked,omitempty"`
 }
 type Store struct {
 	mu   sync.Mutex
@@ -141,12 +144,21 @@ func (s *Store) Add(ctx context.Context, x Connector) (Connector, error) {
 	if n >= MaxPerOwner {
 		return Connector{}, fmt.Errorf("connector limit reached (%d)", MaxPerOwner)
 	}
+	generation, err := randText(24)
+	if err != nil {
+		return Connector{}, err
+	}
+	x.Generation = generation
 	x.Added = time.Now()
 	s.rows = append(s.rows, x)
 	ret := x
 	ret.Token = ""
 	ret.RefreshToken = ""
-	return ret, s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.rows = s.rows[:len(s.rows)-1]
+		return Connector{}, err
+	}
+	return ret, nil
 }
 
 // UpdateOAuthTokens atomically rotates an OAuth access token and optional
@@ -160,6 +172,9 @@ func (s *Store) UpdateOAuthTokens(owner, name, access, refresh string, expiresAt
 	for i := range s.rows {
 		if s.rows[i].Owner != owner || s.rows[i].Name != name {
 			continue
+		}
+		if s.rows[i].Disabled {
+			return Connector{}, ErrRevocationPending
 		}
 		if s.rows[i].Auth != "oauth" {
 			return Connector{}, errors.New("connector does not use OAuth")
@@ -191,6 +206,9 @@ func (s *Store) Get(owner, name string) (Connector, error) {
 	defer s.mu.Unlock()
 	for _, x := range s.rows {
 		if x.Owner == owner && x.Name == name {
+			if x.Disabled {
+				return Connector{}, ErrRevocationPending
+			}
 			return x, nil
 		}
 	}

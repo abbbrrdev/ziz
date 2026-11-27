@@ -105,7 +105,7 @@ func TestConnectURL(t *testing.T) {
 	}
 	// the actual bug this guards against: three back-to-back scope URLs in
 	// one query value must round-trip untouched, not get merged/garbled.
-	wantScope := ScopeGmailReadonly + " " + ScopeGmailCompose
+	wantScope := "openid email " + ScopeGmailReadonly + " " + ScopeGmailCompose
 	if q.Get("scope") != wantScope {
 		t.Fatalf("scope = %q, want %q", q.Get("scope"), wantScope)
 	}
@@ -142,7 +142,7 @@ func TestConnectCallbackRoundTrip(t *testing.T) {
 	}
 	state := stateFromStart(t, raw)
 
-	handle, _, err := s.Callback(context.Background(), "the-code", state)
+	handle, _, err := testCallback(s, context.Background(), "the-code", state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,17 +172,17 @@ func TestCallbackUnknownOrReusedState(t *testing.T) {
 	defer oauth.Close()
 	s := newTestService(t, t.TempDir(), oauth.URL)
 
-	if _, _, err := s.Callback(context.Background(), "code", "nonsense-state"); err == nil {
+	if _, _, err := testCallback(s, context.Background(), "code", "nonsense-state"); err == nil {
 		t.Fatal("expected error for unknown state")
 	}
 
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	// state must not be reusable (CSRF / replay protection)
-	if _, _, err := s.Callback(context.Background(), "code", state); err == nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err == nil {
 		t.Fatal("expected error reusing a consumed state")
 	}
 }
@@ -193,7 +193,7 @@ func TestTokenRefreshesWhenExpired(t *testing.T) {
 	s := newTestService(t, t.TempDir(), oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -240,7 +240,7 @@ func TestInvalidGrantDisablesRefreshUntilReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := stateFromStart(t, link)
-	if _, _, err := s.Callback(context.Background(), "initial", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "initial", state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -277,7 +277,7 @@ func TestInvalidGrantDisablesRefreshUntilReconnect(t *testing.T) {
 	if !s.ReconnectPending(state) {
 		t.Fatal("reconnect callback wasn't marked")
 	}
-	if _, _, err := s.Callback(context.Background(), "reauth", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "reauth", state); err != nil {
 		t.Fatal(err)
 	}
 	if !s.Connected("tg:1") || len(s.Handles()) != 1 {
@@ -316,7 +316,7 @@ func TestDisconnect(t *testing.T) {
 	s.RevokeEndpoint = revoke.URL
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Disconnect(context.Background(), "tg:1"); err != nil {
@@ -343,7 +343,7 @@ func TestOpenRejectsWrongKey(t *testing.T) {
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -361,7 +361,7 @@ func TestGoogleJSONFileIsEncrypted(t *testing.T) {
 	s := newTestService(t, dir, oauth.URL)
 	raw, _ := s.Connect("tg:1", []string{ScopeGmailReadonly})
 	state := stateFromStart(t, raw)
-	if _, _, err := s.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testCallback(s, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "google.json"))
@@ -371,4 +371,9 @@ func TestGoogleJSONFileIsEncrypted(t *testing.T) {
 	if strings.Contains(string(b), "refresh-1") || strings.Contains(string(b), "access-1") {
 		t.Fatalf("token values must not appear in plaintext on disk: %s", b)
 	}
+}
+
+func testCallback(s *Service, ctx context.Context, code, state string) (string, []string, error) {
+	_, binding, _ := s.BeginAuthorization(state)
+	return s.Callback(ctx, code, state, binding)
 }

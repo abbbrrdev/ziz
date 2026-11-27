@@ -35,8 +35,9 @@ var (
 )
 
 type session struct {
-	Handle    string    `json:"handle"`
-	CreatedAt time.Time `json:"created_at"`
+	Handle       string    `json:"handle"`
+	CreatedAt    time.Time `json:"created_at"`
+	LastActiveAt time.Time `json:"last_active_at,omitempty"`
 }
 
 type pendingCode struct {
@@ -113,7 +114,22 @@ func OpenAuthStore(dataDir string, key []byte) (*AuthStore, error) {
 	if d.Limits == nil {
 		d.Limits = map[string][]time.Time{}
 	}
+
+	migrated := false
+	for key, sess := range d.Sessions {
+		if sess.LastActiveAt.IsZero() && !sess.CreatedAt.IsZero() {
+			// Do not grant old installations a fresh inactivity window.
+			sess.LastActiveAt = sess.CreatedAt
+			d.Sessions[key] = sess
+			migrated = true
+		}
+	}
 	s.d = d
+	if migrated {
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -134,11 +150,7 @@ func (s *AuthStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return writeAuthFile(s.path, b)
 }
 
 // Allow records one more request under key (e.g. "h:"+handle or "ip:"+addr)
@@ -219,84 +231,6 @@ func (s *AuthStore) VerifyCode(handle, code string) error {
 	}
 	delete(s.d.Codes, handle)
 	return s.saveLocked()
-}
-
-// IssueToken mints a new bearer token for handle. Only its hash is stored.
-func (s *AuthStore) IssueToken(handle string) (string, error) {
-	raw := make([]byte, tokenBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	token := hex.EncodeToString(raw)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.d.Sessions[hashString(token)] = session{Handle: handle, CreatedAt: s.now()}
-	if err := s.saveLocked(); err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-// Resolve maps a bearer token to its owner's handle. ok is false for a
-// missing, malformed or revoked token.
-func (s *AuthStore) Resolve(token string) (handle string, ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, found := s.d.Sessions[hashString(token)]
-	return sess.Handle, found
-}
-
-// Revoke removes one session (POST /v1/mobile/auth/logout, or "выйди из
-// приложения" in chat). ok is false if the token was already gone.
-func (s *AuthStore) Revoke(token string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := hashString(token)
-	if _, found := s.d.Sessions[key]; !found {
-		return false, nil
-	}
-	delete(s.d.Sessions, key)
-	return true, s.saveLocked()
-}
-
-// DeleteOwner removes every session and any pending code for handle — the
-// "удали все мои данные" boundary (internal/app's myDataManager).
-func (s *AuthStore) DeleteOwner(handle string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	removed := 0
-	for key, sess := range s.d.Sessions {
-		if sess.Handle == handle {
-			delete(s.d.Sessions, key)
-			removed++
-		}
-	}
-	if _, ok := s.d.Codes[handle]; ok {
-		delete(s.d.Codes, handle)
-		removed++
-	}
-	if removed == 0 {
-		return 0, nil
-	}
-	return removed, s.saveLocked()
-}
-
-// RevokeAllForHandle logs every session of handle out at once ("выйди из
-// приложения" said in chat, without the app's own token at hand).
-func (s *AuthStore) RevokeAllForHandle(handle string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	removed := 0
-	for key, sess := range s.d.Sessions {
-		if sess.Handle == handle {
-			delete(s.d.Sessions, key)
-			removed++
-		}
-	}
-	if removed == 0 {
-		return 0, nil
-	}
-	return removed, s.saveLocked()
 }
 
 func hashString(s string) string {

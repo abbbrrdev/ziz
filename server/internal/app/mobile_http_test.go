@@ -2,12 +2,14 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +45,10 @@ func newMobileAuthTestApp(t *testing.T) (*app, *fakeChannel) {
 		t.Fatal(err)
 	}
 	a.mobile.router = router{plugins: []Channel{wa}}
+	ctx, cancel := context.WithCancel(context.Background())
+	wg := &sync.WaitGroup{}
+	a.startMobileAuthDelivery(ctx, wg)
+	t.Cleanup(func() { cancel(); wg.Wait() })
 	return a, wa
 }
 
@@ -51,6 +57,7 @@ func mobileMux(a *app) *http.ServeMux {
 	mux.HandleFunc("POST /v1/mobile/auth/start", a.handleMobileAuthStart)
 	mux.HandleFunc("POST /v1/mobile/auth/verify", a.handleMobileAuthVerify)
 	mux.HandleFunc("POST /v1/mobile/auth/logout", a.handleMobileAuthLogout)
+	mux.HandleFunc("POST /v1/mobile/auth/rotate", a.handleMobileAuthRotate)
 	mux.HandleFunc("GET /v1/mobile/chats", a.mobileAuthed(a.handleMobileChats))
 	mux.HandleFunc("GET /v1/mobile/chats/{id}", a.mobileAuthed(a.handleMobileChat))
 	mux.HandleFunc("GET /v1/mobile/chats/{id}/messages", a.mobileAuthed(a.handleMobileMessages))
@@ -108,6 +115,16 @@ func TestMobileAuthStartUnknownHandleLooksLikeSuccessWithEmptyChannel(t *testing
 	}
 }
 
+func TestMobileAuthStartKnownAndUnknownHaveSameResponse(t *testing.T) {
+	a, _ := newMobileAuthTestApp(t)
+	mux := mobileMux(a)
+	known := doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:1"})
+	unknown := doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:999999999"})
+	if known.Code != unknown.Code || known.Body.String() != unknown.Body.String() {
+		t.Fatalf("known response=%d %s; unknown response=%d %s", known.Code, known.Body, unknown.Code, unknown.Body)
+	}
+}
+
 func TestMobileAuthFullLifecycle(t *testing.T) {
 	a, wa := newMobileAuthTestApp(t)
 	mux := mobileMux(a)
@@ -116,6 +133,7 @@ func TestMobileAuthFullLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("start status = %d body=%s", rec.Code, rec.Body)
 	}
+	waitMobileAuthDelivery(t, a)
 	if len(wa.sent) != 1 || !strings.HasPrefix(wa.sent[0], "wa:1|") || !strings.Contains(wa.sent[0], "Код для входа в приложение Ziz") {
 		t.Fatalf("sent = %v", wa.sent)
 	}
@@ -184,6 +202,7 @@ func TestMobileAuthBlocksAfterTooManyWrongCodes(t *testing.T) {
 	a, wa := newMobileAuthTestApp(t)
 	mux := mobileMux(a)
 	startRec := doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:1"})
+	waitMobileAuthDelivery(t, a)
 	if startRec.Code != http.StatusOK || len(wa.sent) == 0 {
 		t.Fatalf("start status = %d body=%s sent=%v", startRec.Code, startRec.Body, wa.sent)
 	}
@@ -194,34 +213,26 @@ func TestMobileAuthBlocksAfterTooManyWrongCodes(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		rec = doMobile(t, mux, "POST", "/v1/mobile/auth/verify", "", map[string]string{"handle": "wa:1", "code": wrong})
 	}
-	if rec.Code != http.StatusTooManyRequests {
+	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("after 5 wrong attempts: status = %d body=%s", rec.Code, rec.Body)
 	}
-	// The real code no longer works while blocked.
+	wrongBody := rec.Body.String()
+	// Blocked and wrong-code responses are deliberately indistinguishable.
 	rec = doMobile(t, mux, "POST", "/v1/mobile/auth/verify", "", map[string]string{"handle": "wa:1", "code": code})
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("blocked, real code: status = %d", rec.Code)
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != wrongBody {
+		t.Fatalf("blocked response differs: status=%d body=%s want=%s", rec.Code, rec.Body, wrongBody)
 	}
 }
 
-func TestMobileAuthStartLogsChannelNeverTheHandle(t *testing.T) {
+func TestMobileAuthStartDoesNotLogIdentifiers(t *testing.T) {
 	a, _ := newMobileAuthTestApp(t)
 	var buf bytes.Buffer
 	a.log = slog.New(slog.NewTextHandler(&buf, nil))
 	mux := mobileMux(a)
-
 	doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:1"})
 	doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:999999999999"})
-
-	logged := buf.String()
-	if !strings.Contains(logged, "result=whatsapp") {
-		t.Fatalf("missing found-channel log line: %s", logged)
-	}
-	if !strings.Contains(logged, `result="not found"`) {
-		t.Fatalf("missing not-found log line: %s", logged)
-	}
-	if strings.Contains(logged, "wa:1") || strings.Contains(logged, "999999999999") {
-		t.Fatalf("log leaked the raw handle: %s", logged)
+	if logged := buf.String(); strings.Contains(logged, "wa:1") || strings.Contains(logged, "999999999999") {
+		t.Fatalf("log leaked an identifier: %s", logged)
 	}
 }
 
@@ -246,4 +257,22 @@ func wrongCodeFor(code string) string {
 		b[0]++
 	}
 	return string(b)
+}
+
+func waitMobileAuthDelivery(t *testing.T, a *app) {
+	t.Helper()
+	if a.mobile.authDelivery == nil {
+		t.Fatal("auth delivery worker not started")
+	}
+	barrier := make(chan struct{})
+	select {
+	case a.mobile.authDelivery.jobs <- mobileAuthJob{barrier: barrier}:
+	case <-time.After(time.Second):
+		t.Fatal("auth delivery queue is full")
+	}
+	select {
+	case <-barrier:
+	case <-time.After(time.Second):
+		t.Fatal("auth delivery worker did not drain queue")
+	}
 }

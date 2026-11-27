@@ -85,7 +85,7 @@ func (c *Client) Search(ctx context.Context, token, q string, limit int) ([]Mess
 	for _, m := range list.Messages {
 		meta, err := c.getMeta(ctx, token, m.ID)
 		if err != nil {
-			return nil, fmt.Errorf("message %s: %w", m.ID, err)
+			return nil, fmt.Errorf("fetch gmail message: %w", err)
 		}
 		out = append(out, meta)
 	}
@@ -381,17 +381,10 @@ func (c *Client) do(ctx context.Context, token, method, u string, body []byte, o
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("gmail %s %s: status %d: %s", method, u, resp.StatusCode, trimBody(respBody))
+		return fmt.Errorf("gmail %s failed with status %d", method, resp.StatusCode)
 	}
 	if out == nil || len(respBody) == 0 {
 		return nil
 	}
 	return json.Unmarshal(respBody, out)
-}
-
-func trimBody(b []byte) string {
-	if len(b) > 300 {
-		return string(b[:300]) + "…"
-	}
-	return string(b)
 }

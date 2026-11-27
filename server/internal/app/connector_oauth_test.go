@@ -21,7 +21,7 @@ func newConnectorTestServer(t *testing.T, oauth *connector.OAuth, provider strin
 	mux.HandleFunc("GET /oauth/"+provider+"/start/{state}", func(w http.ResponseWriter, r *http.Request) {
 		a.handleConnectorOAuthStart(w, r, oauth, provider)
 	})
-	mux.HandleFunc("GET /oauth/"+provider+"/go/{state}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /oauth/"+provider+"/go/{state}", func(w http.ResponseWriter, r *http.Request) {
 		a.handleConnectorOAuthGo(w, r, oauth, provider)
 	})
 	srv := httptest.NewServer(mux)
@@ -30,13 +30,7 @@ func newConnectorTestServer(t *testing.T, oauth *connector.OAuth, provider strin
 	return srv, client
 }
 
-// TestConnectorOAuthStartIsAnOGPreviewThatNeverSpendsState is the core of
-// задача: a chat app builds its link preview with a GET on the link Ziz
-// sends, so that GET must render Ziz's own og:title/og:image (not the
-// provider's) and must never consume the one-time pending auth — repeating
-// it any number of times still leaves a working flow. Only GET .../go, which
-// nothing in a page the preview fetcher sees links to except the button and
-// the meta refresh, sets the session-binding cookie and leaves to GitHub.
+// Preview fetches do not spend the link; a POST does.
 func TestConnectorOAuthStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 	oauth := connector.NewOAuth(nil, func(path string) string { return "https://ziz.example" + path })
 	start, err := oauth.StartPreconfigured(context.Background(), "tg:123456", "github", "https://1.1.1.1/mcp", "client", "secret")
@@ -71,7 +65,7 @@ func TestConnectorOAuthStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 
 	// The preview fetcher's repeated GETs above must not have spent
 	// anything: the real continuation (GET .../go) still works.
-	goResp, err := client.Get(srv.URL + "/oauth/github/go/" + stateFromStart(t, start))
+	goResp, err := client.Post(srv.URL+"/oauth/github/go/"+stateFromStart(t, start), "application/x-www-form-urlencoded", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +74,7 @@ func TestConnectorOAuthStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 		t.Fatalf("go response = %d %q", goResp.StatusCode, goResp.Header.Get("Location"))
 	}
 	cookies := goResp.Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "ziz_oauth_github" || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode {
+	if len(cookies) != 1 || cookies[0].Name != oauthBindingCookieName("github", stateFromStart(t, start)) || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteLaxMode {
 		t.Fatalf("binding cookie = %+v", cookies)
 	}
 
@@ -95,7 +89,7 @@ func TestConnectorOAuthStartIsAnOGPreviewThatNeverSpendsState(t *testing.T) {
 // StartAuthorization still resolving is the same check Callback itself
 // relies on; a real token exchange needs a live GitHub token endpoint this
 // test has no business mocking.
-func TestConnectorOAuthGoTwiceStillResolves(t *testing.T) {
+func TestConnectorOAuthGoIsOneTime(t *testing.T) {
 	oauth := connector.NewOAuth(nil, func(path string) string { return "https://ziz.example" + path })
 	start, err := oauth.StartPreconfigured(context.Background(), "tg:1", "github", "https://1.1.1.1/mcp", "client", "secret")
 	if err != nil {
@@ -103,20 +97,27 @@ func TestConnectorOAuthGoTwiceStillResolves(t *testing.T) {
 	}
 	srv, client := newConnectorTestServer(t, oauth, "github")
 	state := stateFromStart(t, start)
-
-	for i := 0; i < 2; i++ {
-		resp, err := client.Get(srv.URL + "/oauth/github/go/" + state)
+	for i, want := range []int{http.StatusFound, http.StatusNotFound} {
+		resp, err := client.Post(srv.URL+"/oauth/github/go/"+state, "application/x-www-form-urlencoded", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.StatusCode != http.StatusFound {
-			t.Fatalf("go %d: status %d", i, resp.StatusCode)
-		}
+		body := readAll(t, resp)
 		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("go %d: status %d, want %d", i, resp.StatusCode, want)
+		}
+		if i == 1 && !strings.Contains(body, "Ссылка устарела") {
+			t.Fatalf("expired page: %s", body)
+		}
 	}
-
-	if _, _, _, _, ok := oauth.StartAuthorization(state); !ok {
-		t.Fatal("two GETs to /go must not spend the pending auth; the real callback still needs it")
+	page, err := client.Get(srv.URL + "/oauth/github/start/" + state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Body.Close()
+	if page.StatusCode != http.StatusNotFound {
+		t.Fatalf("repeated start: %d", page.StatusCode)
 	}
 }
 
@@ -127,4 +128,42 @@ func readAll(t *testing.T, res *http.Response) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestOAuthBindingsDoNotOverwriteParallelAttempts(t *testing.T) {
+	oauth := connector.NewOAuth(nil, func(path string) string { return "https://ziz.example" + path })
+	first, err := oauth.StartPreconfigured(context.Background(), "tg:1", "github", "https://1.1.1.1/mcp", "client", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := oauth.StartPreconfigured(context.Background(), "tg:1", "github", "https://1.1.1.1/mcp", "client", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, client := newConnectorTestServer(t, oauth, "github")
+	states := []string{stateFromStart(t, first), stateFromStart(t, second)}
+	cookies := make([]*http.Cookie, 0, 2)
+	for _, state := range states {
+		resp, err := client.Post(srv.URL+"/oauth/github/go/"+state, "application/x-www-form-urlencoded", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusFound || len(resp.Cookies()) != 1 {
+			t.Fatalf("unexpected response: %d %v", resp.StatusCode, resp.Cookies())
+		}
+		cookies = append(cookies, resp.Cookies()[0])
+		resp.Body.Close()
+	}
+	if cookies[0].Name == cookies[1].Name {
+		t.Fatal("parallel attempts overwrite the same cookie")
+	}
+	for i, state := range states {
+		r := httptest.NewRequest(http.MethodGet, "/oauth/github/callback", nil)
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		if got := oauthBindingCookie(r, "github", state); got != cookies[i].Value {
+			t.Fatalf("binding %d resolved incorrectly", i)
+		}
+	}
 }

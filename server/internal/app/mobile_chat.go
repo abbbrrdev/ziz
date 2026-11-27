@@ -57,10 +57,17 @@ func (a *app) mobileZizChat(handle string) mobileapi.Chat {
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 func (a *app) handleMobileChats(w http.ResponseWriter, _ *http.Request, handle string) {
-	writeMobileJSON(w, http.StatusOK, map[string]any{"chats": []mobileapi.Chat{a.mobileZizChat(handle)}})
+	writeMobileJSON(w, http.StatusOK, map[string]any{"chats": append([]mobileapi.Chat{a.mobileZizChat(handle)}, a.heroChats(handle)...)})
 }
 
 func (a *app) handleMobileChat(w http.ResponseWriter, r *http.Request, handle string) {
+	if strings.HasPrefix(r.PathValue("id"), "hero-") {
+		h, ok := a.lookupHeroChat(w, r, handle)
+		if ok {
+			writeMobileJSON(w, http.StatusOK, a.heroChat(h, handle))
+		}
+		return
+	}
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, i18n.T(a.userLang(handle), "mobile.chat_not_found"))
 		return
@@ -120,6 +127,10 @@ func richFromMessage(m mobileapi.Message) *mobileapi.RichPayload {
 }
 
 func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	if strings.HasPrefix(r.PathValue("id"), "hero-") {
+		a.heroMessages(w, r, handle)
+		return
+	}
 	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
@@ -149,6 +160,12 @@ func (a *app) handleMobileMessages(w http.ResponseWriter, r *http.Request, handl
 }
 
 func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, handle string) {
+	if strings.HasPrefix(r.PathValue("id"), "hero-") {
+		if _, ok := a.lookupHeroChat(w, r, handle); ok {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, i18n.T(a.userLang(handle), "mobile.chat_not_found"))
 		return
@@ -163,6 +180,18 @@ func (a *app) handleMobileRead(w http.ResponseWriter, r *http.Request, handle st
 // screen. Memory, sites, tokens and anything else "мои данные" (task 41)
 // would touch are untouched.
 func (a *app) handleMobileClearMessages(w http.ResponseWriter, r *http.Request, handle string) {
+	if strings.HasPrefix(r.PathValue("id"), "hero-") {
+		h, ok := a.lookupHeroChat(w, r, handle)
+		if !ok {
+			return
+		}
+		if err := a.mobile.heroes.ClearHistory(handle, h.ID); err != nil {
+			writeMobileError(w, http.StatusInternalServerError, i18n.T(a.userLang(handle), "mobile.clear_chat_failed"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
@@ -212,6 +241,10 @@ func readMobileSend(r *http.Request) (text string, image []byte, mime string, er
 }
 
 func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, handle string) {
+	if strings.HasPrefix(r.PathValue("id"), "hero-") {
+		a.heroSend(w, r, handle)
+		return
+	}
 	lang := a.userLang(handle)
 	if r.PathValue("id") != "ziz" {
 		writeMobileError(w, http.StatusNotFound, i18n.T(lang, "mobile.chat_not_found"))
@@ -310,7 +343,7 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 // that recording is done.
 func (a *app) handleMobileDebugSiteRedirect(w http.ResponseWriter, r *http.Request, handle string) {
 	if a.sites == nil {
-		writeMobileError(w, http.StatusNotFound, "Сайты выключены")
+		writeMobileError(w, http.StatusNotFound, i18n.T(a.userLang(handle), "mobile.sites_disabled"))
 		return
 	}
 	var in struct {
@@ -318,7 +351,7 @@ func (a *app) handleMobileDebugSiteRedirect(w http.ResponseWriter, r *http.Reque
 		URL  string `json:"url"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeMobileError(w, http.StatusBadRequest, "Не получилось прочитать тело запроса")
+		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(handle), "mobile.body_read_failed"))
 		return
 	}
 	if _, err := a.sites.SetRedirect(handle, in.Slug, in.URL); err != nil {

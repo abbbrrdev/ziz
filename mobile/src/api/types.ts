@@ -60,7 +60,7 @@ export type MessageBody =
   | { type: 'text'; text: string }
   | { type: 'event'; icon: 'call' | 'memory'; text: string; action?: string }
   | { type: 'choices'; options: ChoiceOption[] }
-  | { type: 'voice'; seconds: number }
+  | { type: 'voice'; seconds: number; uri?: string; text?: string }
   | { type: 'poll'; options: { label: string; votes: number }[] }
   | { type: 'link'; title: string; host: string; url: string; cover: { bg: string; fg: string; kicker: string; headline: string } }
   | { type: 'image'; uri: string; text?: string }
@@ -110,10 +110,14 @@ export interface ZizApi {
   getChat(id: string): Promise<Chat>;
   listMessages(chatId: string): Promise<Message[]>;
   sendMessage(chatId: string, input: { text: string; imageUri?: string }): Promise<SendResult>;
+  sendVoice(chatId: string, uri: string): Promise<SendResult>;
   clearMessages(chatId: string): Promise<void>;
   markRead(chatId: string): Promise<void>;
   listHeroes(): Promise<Hero[]>;
   createHero(input: NewHero): Promise<{ hero: Hero; chat: Chat }>;
+  updateHero(id: string, input: NewHero): Promise<{ hero: Hero; chat: Chat }>;
+  deleteHero(id: string): Promise<void>;
+  openHeroChat(id: string): Promise<{ chat: Chat }>;
   listSkills(): Promise<Skill[]>;
   setSkill(id: string, enabled: boolean): Promise<Skill>;
 }

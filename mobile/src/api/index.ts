@@ -13,7 +13,7 @@ export function useApi(): ZizApi {
   const token = useSettings((s) => s.token);
   if (mode !== 'server' || !serverUrl || !token) return demo;
   const key = `${serverUrl}|${token}`;
-  if (cached?.key !== key) cached = { key, api: new HttpApi(serverUrl, token) };
+  if (cached?.key !== key) cached = { key, api: new HttpApi(serverUrl, token, (nextToken) => useSettings.getState().setToken(nextToken)) };
   return cached.api;
 }
 

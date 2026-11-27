@@ -23,6 +23,9 @@ func (a *app) incomingPollVote(d *dispatcher, r router, handle, nativeID string,
 	if err != nil || len(acts) == 0 {
 		return
 	}
+	if a.handleOAuthNoticeAction(d.ctx, r, handle, acts[0]) {
+		return
+	}
 	a.incoming(d, r, handle, a.resolveAction(d.ctx, acts[0]), identities...)
 }
 
@@ -82,9 +85,16 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 	}
 	if a.actions != nil {
 		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
+			if a.handleOAuthNoticeAction(d.ctx, r, handle, act) {
+				return
+			}
 			text = a.resolveAction(d.ctx, act)
 		} else if act, err := a.actions.ResolveWord(handle, "", "", text); err == nil {
+			if a.handleOAuthNoticeAction(d.ctx, r, handle, act) {
+				return
+			}
 			text = a.resolveAction(d.ctx, act)
+
 		}
 	}
 	if a.handleOnboardingText(d.ctx, r, handle, text, name) {
@@ -170,9 +180,16 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 	// which has no buttons).
 	if a.actions != nil {
 		if act, err := a.actions.ResolveNumber(handle, "", "", text); err == nil {
+			if a.handleOAuthNoticeAction(d.ctx, r, handle, act) {
+				return
+			}
 			text = a.resolveAction(d.ctx, act)
 		} else if act, err := a.actions.ResolveWord(handle, "", "", text); err == nil {
+			if a.handleOAuthNoticeAction(d.ctx, r, handle, act) {
+				return
+			}
 			text = a.resolveAction(d.ctx, act)
+
 		}
 	}
 	if a.myData != nil && a.myData.HandleText(d.ctx, handle, text) {

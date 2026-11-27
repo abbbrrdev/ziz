@@ -1,6 +1,7 @@
 package mobileapi
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -172,5 +173,66 @@ func TestAuthStorePersistsAcrossReopen(t *testing.T) {
 	}
 	if handle, ok := s2.Resolve(token); !ok || handle != "tg:1" {
 		t.Fatalf("resolve after reopen = %q, %v", handle, ok)
+	}
+}
+
+func TestAuthSessionIdleAbsoluteExpiryAndRotation(t *testing.T) {
+	s, now := newTestAuthStore(t)
+	old, err := s.IssueToken("tg:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := s.RotateToken(old)
+	if err != nil || rotated == old {
+		t.Fatalf("rotate token=%t err=%v", rotated != "", err)
+	}
+	if _, ok := s.Resolve(old); ok {
+		t.Fatal("old token survived rotation")
+	}
+	if h, ok := s.Resolve(rotated); !ok || h != "tg:1" {
+		t.Fatalf("rotated token resolve=%q,%v", h, ok)
+	}
+	*now = now.Add(SessionIdleTTL)
+	if _, ok := s.Resolve(rotated); ok {
+		t.Fatal("idle session survived its deadline")
+	}
+
+	fresh, err := s.IssueToken("tg:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(SessionAbsoluteTTL)
+	if _, ok := s.Resolve(fresh); ok {
+		t.Fatal("session survived absolute deadline")
+	}
+}
+
+func TestAuthSessionLegacyMigrationDoesNotResetIdleDeadline(t *testing.T) {
+	s, now := newTestAuthStore(t)
+	token, err := s.IssueToken("tg:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := hashString(token)
+	s.mu.Lock()
+	sess := s.d.Sessions[key]
+	sess.LastActiveAt = time.Time{}
+	s.d.Sessions[key] = sess
+	if err := s.saveLocked(); err != nil {
+		s.mu.Unlock()
+		t.Fatal(err)
+	}
+	s.mu.Unlock()
+	migrated, err := OpenAuthStore(filepath.Dir(filepath.Dir(s.path)), testKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrated.SetClock(func() time.Time { return *now })
+	if h, ok := migrated.Resolve(token); !ok || h != "tg:1" {
+		t.Fatalf("migrated token resolve=%q,%v", h, ok)
+	}
+	*now = now.Add(SessionIdleTTL)
+	if _, ok := migrated.Resolve(token); ok {
+		t.Fatal("legacy session was granted a fresh idle window")
 	}
 }

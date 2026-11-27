@@ -43,7 +43,7 @@ func (a *app) handleHelperPage(w http.ResponseWriter, r *http.Request) {
 	imageURL := a.cfg.PublicURL + "/og/" + helpers.OGImageName(h.Kind)
 	lang := a.userLang(h.Owner)
 	if err := helpers.RenderProgressPage(w, h, a.now(), imageURL, lang); err != nil {
-		a.log.Warn("helpers: render progress page", "slug", slug, "err", err)
+		a.log.Warn("helpers: render progress page", "err", err)
 	}
 }
 

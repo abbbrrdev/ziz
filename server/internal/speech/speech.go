@@ -57,6 +57,10 @@ func (c *Client) Synthesize(ctx context.Context, text string, speed float64) ([]
 	if c == nil {
 		return nil, ErrUnsupported
 	}
+	return c.synthesize(ctx, text, speed, c.TTSVoice, "opus")
+}
+
+func (c *Client) synthesize(ctx context.Context, text string, speed float64, voice, format string) ([]byte, error) {
 	if strings.TrimSpace(text) == "" || len([]rune(text)) > 600 {
 		return nil, errors.New("tts text must contain 1–600 characters")
 	}
@@ -64,8 +68,8 @@ func (c *Client) Synthesize(ctx context.Context, text string, speed float64) ([]
 		return nil, errors.New("tts speed must be between 0.25 and 4")
 	}
 	payload, err := json.Marshal(map[string]any{
-		"model": "tts-1", "voice": c.TTSVoice, "input": text,
-		"response_format": "opus", "speed": speed,
+		"model": "tts-1", "voice": voice, "input": text,
+		"response_format": format, "speed": speed,
 	})
 	if err != nil {
 		return nil, err
@@ -88,7 +92,7 @@ func (c *Client) Synthesize(ctx context.Context, text string, speed float64) ([]
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("openai tts: HTTP %d: %s", resp.StatusCode, truncate(string(data), 300))
 	}
-	if len(data) < 4 || string(data[:4]) != "OggS" {
+	if !validAudioFormat(data, format) {
 		return nil, errors.New("openai tts returned an unexpected audio format")
 	}
 	return data, nil

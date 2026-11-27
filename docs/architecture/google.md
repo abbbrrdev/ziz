@@ -8,9 +8,7 @@
   `Token(ctx, handle)` отдаёт живой access-токен (сам обновляет по refresh-токену).
   Скоупы запрашиваются инкрементально (`include_granted_scopes=true`) — задача 2
   (календарь) добавит свои без потери доступа к почте. Токены — в
-  `data/google.json`, зашифрованы `internal/crypt`. `prompt=consent` ставится
-  только при первом подключении или расширении скоупов — иначе Google не всегда
-  выдаёт refresh-токен повторно.
+  `data/google.json`, зашифрованы `internal/crypt`. `prompt=consent` запрашивается при каждом подключении: нужен новый refresh-токен именно этого аккаунта для корректного отзыва. Если Google его не выдаёт, старый grant не подменяется.
 - Задача 26 добавила `google.ScopeTasks` (Google Tasks) и `google.ScopeClassroomCourses`/
   `google.ScopeClassroomCourseWorkMe` (Classroom, только чтение) — тем же клиентом,
   инкрементально, см. `docs/architecture/gtasks.md`/`classroom.md`. `Service.Callback`
@@ -21,3 +19,5 @@
   четыре продукта).
 
 - OAuth callback показывает общее сообщение об ошибке и не выводит ответ провайдера в HTML.
+
+- Старт OAuth одноразовый, TTL 10 минут; callback привязан к cookie отдельной попытки. Уведомление владельцу и отзыв grant описаны в `topics/connectors-oauth.md`.

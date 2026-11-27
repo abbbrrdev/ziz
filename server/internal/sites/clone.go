@@ -15,6 +15,13 @@ func cloneDisk(in disk) disk {
 	for slug, replies := range in.RSVPs {
 		out.RSVPs[slug] = append([]RSVP(nil), replies...)
 	}
+	out.EditGrants = make(map[string]map[string]rsvpEditGrant, len(in.EditGrants))
+	for slug, grants := range in.EditGrants {
+		out.EditGrants[slug] = make(map[string]rsvpEditGrant, len(grants))
+		for id, grant := range grants {
+			out.EditGrants[slug][id] = grant
+		}
+	}
 	return out
 }
 

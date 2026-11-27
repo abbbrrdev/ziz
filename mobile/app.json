@@ -40,14 +40,15 @@
       ],
       "expo-sqlite",
       "expo-localization",
-      "expo-notifications"
+      "expo-notifications",
+      ["expo-audio", { "microphonePermission": "Разрешите Ziz доступ к микрофону для записи голосовых сообщений." }]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
     },
     "extra": {
-      "defaultServerUrl": "https://botest.tail40d67e.ts.net"
+      "defaultServerUrl": "https://ZIZ_DOMAIN"
     }
   }
 }

@@ -236,29 +236,21 @@ func TestPostToNonRSVPSiteIs404(t *testing.T) {
 	}
 }
 
-// Review item 1 "дедуп": the same name (trimmed/lowercased) updates the
-// existing reply instead of adding a second guest.
-func TestRSVPDedupUpdatesExistingReplyInsteadOfAdding(t *testing.T) {
+// A name alone cannot prove that the visitor owns an earlier response.
+func TestRSVPSameNameCreatesSeparateReplies(t *testing.T) {
 	svc := testService(t, nil)
-	site, err := svc.store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), Style: "classic", Theme: "studio", Lang: templates.Lang("ru"), RSVP: true})
+	site, err := svc.store.Create("tg:1", templates.SiteContent{Kind: kindNamed("event"), RSVP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.Submit(site.Slug, RSVP{Name: "  Иван ", Answer: "yes", Guests: 2}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := svc.Submit(site.Slug, RSVP{Name: "иван", Answer: "no", Guests: 1}); err != nil {
-		t.Fatal(err)
+	for _, r := range []RSVP{{Name: " Иван ", Answer: "yes", Guests: 2}, {Name: "иван", Answer: "no", Guests: 1}} {
+		if _, _, err := svc.Submit(site.Slug, r); err != nil {
+			t.Fatal(err)
+		}
 	}
 	replies, err := svc.RSVPs("tg:1", site.Slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(replies) != 1 {
-		t.Fatalf("replies = %#v, want exactly 1 (dedup by normalized name)", replies)
-	}
-	if replies[0].Answer != "no" || replies[0].Guests != 1 {
-		t.Fatalf("dedup must keep the stable id but update the answer: %#v", replies[0])
+	if err != nil || len(replies) != 2 || replies[0].Answer != "yes" || replies[1].Answer != "no" {
+		t.Fatalf("replies=%#v, err=%v", replies, err)
 	}
 }
 

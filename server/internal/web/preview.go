@@ -26,6 +26,7 @@ type Preview struct {
 	ImageHeight    int           // og:image:height
 	ButtonLabel    string        // visible button text
 	TargetURL      string        // button href and meta-refresh target
+	FormPost       bool          // submit a user gesture instead of prefetching the target
 	NoAutoRedirect bool          // keep the landing page visible (e.g. download pages)
 	Note           template.HTML // optional extra paragraph of trusted HTML
 }
@@ -47,14 +48,14 @@ var previewTmpl = template.Must(template.New("preview").Parse(`<!doctype html>
 <style>
 body{font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:18vh auto 0;padding:0 24px;text-align:center;color:#15142a}
 p{line-height:1.6;color:#55536e}
-a.btn{display:inline-block;margin-top:24px;padding:13px 28px;border-radius:100px;background:#15142a;color:#fff;text-decoration:none;font-weight:600}
+a.btn,button.btn{display:inline-block;margin-top:24px;padding:13px 28px;border-radius:100px;background:#15142a;color:#fff;text-decoration:none;font-weight:600;border:0;font-size:inherit;cursor:pointer}
 </style>
 </head>
 <body>
 <h1>{{.Title}}</h1>
 <p>{{.Description}}</p>
 {{.Note}}
-<p><a class="btn" href="{{.TargetURL}}">{{.ButtonLabel}}</a></p>
+<p>{{if .FormPost}}<form method="post" action="{{.TargetURL}}"><button class="btn" type="submit">{{.ButtonLabel}}</button></form>{{else}}<a class="btn" href="{{.TargetURL}}">{{.ButtonLabel}}</a>{{end}}</p>
 </body>
 </html>`))
 
@@ -63,7 +64,7 @@ a.btn{display:inline-block;margin-top:24px;padding:13px 28px;border-radius:100px
 func WritePreview(w http.ResponseWriter, p Preview) {
 	p.Lang = i18n.Render(p.Lang)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_ = previewTmpl.Execute(w, p)

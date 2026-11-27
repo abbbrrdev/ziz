@@ -265,14 +265,25 @@ func TestProfile(t *testing.T) {
 	}
 }
 
-func TestErrorStatusSurfaced(t *testing.T) {
+func TestErrorStatusSurfacedWithoutProviderBodyOrMessageID(t *testing.T) {
+	const providerSecret = "provider-detail-should-not-escape"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /profile", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"error":"invalid token"}`))
+		w.Write([]byte(providerSecret))
+	})
+	mux.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]string{{"id": "private-message-id"}}})
+	})
+	mux.HandleFunc("GET /messages/private-message-id", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		w.Write([]byte(providerSecret))
 	})
 	c := testClient(t, mux)
-	if _, _, err := c.Profile(context.Background(), "bad"); err == nil {
-		t.Fatal("expected error on 401")
+	if _, _, err := c.Profile(context.Background(), "bad"); err == nil || strings.Contains(err.Error(), providerSecret) {
+		t.Fatalf("profile error=%v; must not expose provider body", err)
+	}
+	if _, err := c.Search(context.Background(), "bad", "", 1); err == nil || strings.Contains(err.Error(), providerSecret) || strings.Contains(err.Error(), "private-message-id") {
+		t.Fatalf("search error=%v; must not expose body or message id", err)
 	}
 }

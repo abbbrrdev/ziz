@@ -347,4 +347,3 @@ func resolveCity(name string, tc toolCtx) (kino.City, error) {
 	}
 	return c, nil
 }
-

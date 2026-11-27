@@ -59,9 +59,13 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	a.notifySitesRecovered(ctx, r)
 
+	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer wg.Wait()
+	defer func() { cancel(); wg.Wait() }()
 
+	if err := a.startHealthDetails(ctx, r, &wg); err != nil {
+		return fmt.Errorf("health details: %w", err)
+	}
 	a.startHTTP(ctx, r, &wg)
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
@@ -125,6 +129,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	a.startGroupHistory(ctx, &wg)
 	a.startMemoryBackfill(ctx, &wg)
 	a.startPreEncryptCleanup(ctx, &wg)
+	a.startHeroesProactive(ctx, &wg)
 
 	sched := &scheduler.Scheduler{
 		Store: a.store, Sender: r, BriefingSender: briefingSender{a: a, r: r}, Log: a.log, Interval: 15 * time.Second,
@@ -211,6 +216,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	if a.google != nil {
 		a.web.Handle("GET /oauth/google/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGoogleCallback(w, r, d) })
 		a.web.Handle("GET /oauth/google/start/{state}", a.handleGoogleStart)
+		a.web.Handle("POST /oauth/google/go/{state}", a.handleGoogleGo)
 	}
 	a.web.Handle("GET /cal/{file}", a.handleICSFeed) // the built-in calendar always works, Google or not
 	if a.connectorLinks != nil {
@@ -221,7 +227,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.web.Handle("GET /oauth/mcp/start/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthStart(w, r, a.connectorOAuth, "mcp")
 		})
-		a.web.Handle("GET /oauth/mcp/go/{state}", func(w http.ResponseWriter, r *http.Request) {
+		a.web.Handle("POST /oauth/mcp/go/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthGo(w, r, a.connectorOAuth, "mcp")
 		})
 		a.web.Handle("GET /oauth/mcp/callback", func(w http.ResponseWriter, r *http.Request) { a.handleConnectorOAuthCallback(w, r, d) })
@@ -230,7 +236,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 		a.web.Handle("GET /oauth/github/start/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthStart(w, r, a.githubOAuth, "github")
 		})
-		a.web.Handle("GET /oauth/github/go/{state}", func(w http.ResponseWriter, r *http.Request) {
+		a.web.Handle("POST /oauth/github/go/{state}", func(w http.ResponseWriter, r *http.Request) {
 			a.handleConnectorOAuthGo(w, r, a.githubOAuth, "github")
 		})
 		a.web.Handle("GET /oauth/github/callback", func(w http.ResponseWriter, r *http.Request) { a.handleGitHubOAuthCallback(w, r, d) })
@@ -259,6 +265,10 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	a.registerMyDataRoutes()
 	if a.cfg.Mobile {
 		a.registerMobileRoutes(r)
+		a.startMobileAuthDelivery(ctx, wg)
+	}
+	if err := a.startTunnel(ctx, wg); err != nil {
+		return err
 	}
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)

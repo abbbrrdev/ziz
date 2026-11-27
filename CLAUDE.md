@@ -98,12 +98,13 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `photo-edit.md` — `internal/photoedit`: редактура товарных фото (`ZIZ_PHOTO_EDIT=on`)
 - `flights.md` — `internal/flights`: поиск и слежение за ценой авиабилетов (`ZIZ_FLIGHTS=on`)
 - `mobile-api.md` — `internal/mobileapi`: API мобильного приложения (`ZIZ_MOBILE=on`)
+- `heroes.md` — оригинальные ИИ-герои, отдельная память и модерация (`ZIZ_HEROES=on`)
 - `boardgames.md` — `internal/boardgames`: собрать компанию на настолки, опрос/ссылка, поиск места (`ZIZ_BOARDGAMES=on`)
 - `communities.md` — `internal/communities`: сообщества по интересам (`ZIZ_COMMUNITIES=on`)
 - `prompt-eval.md` — сценарная проверка промптов и стоимость
 - `code-context.md` — локальный MCP-сервер поиска по коду (`tools/code-context`)
 - `platonus.md` — `internal/platonus`: личный кабинет вуза (`ZIZ_PLATONUS=on`)
-- `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
+- `deploy.md` — `deploy/`: systemd-сервис, Cloudflare Tunnel, мониторинг и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
 

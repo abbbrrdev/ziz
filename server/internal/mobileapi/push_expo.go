@@ -122,6 +122,11 @@ func pushBody(text, fallback string) string {
 // hourly budget or the short dedup window all quietly return (0, nil) —
 // none of these are errors worth surfacing to the caller.
 func (m *PushManager) NotifyOutgoing(ctx context.Context, handle, text, fallback string) (int, error) {
+	return m.NotifyChat(ctx, handle, text, fallback, "ziz")
+}
+
+// NotifyChat sends an initiative notification targeting a specific chat.
+func (m *PushManager) NotifyChat(ctx context.Context, handle, text, fallback, chatID string) (int, error) {
 	if m == nil || m.Store == nil || m.Sender == nil {
 		return 0, nil
 	}
@@ -142,7 +147,7 @@ func (m *PushManager) NotifyOutgoing(ctx context.Context, handle, text, fallback
 	body := pushBody(text, fallback)
 	messages := make([]ExpoMessage, len(targets))
 	for i, target := range targets {
-		messages[i] = ExpoMessage{To: target.Token, Title: "Ziz", Body: body, Sound: "default", Data: map[string]string{"chatId": "ziz"}}
+		messages[i] = ExpoMessage{To: target.Token, Title: "Ziz", Body: body, Sound: "default", Data: map[string]string{"chatId": chatID}}
 	}
 	tickets, err := m.Sender.Send(ctx, messages)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,15 +61,20 @@ func newMobilePushTestApp(t *testing.T) (a *app, wa *fakeChannel, sender *fakePu
 	sender = &fakePushSender{}
 	a.mobile.pushMgr.Sender = sender
 	a.mobile.router = router{plugins: []Channel{wa}, push: &pushHook{mgr: a.mobile.pushMgr, lang: a.userLang, log: a.log}}
+	ctx, cancel := context.WithCancel(context.Background())
+	wg := &sync.WaitGroup{}
+	a.startMobileAuthDelivery(ctx, wg)
+	t.Cleanup(func() { cancel(); wg.Wait() })
 	return a, wa, sender
 }
 
 // signInWA drives the real auth/start+verify HTTP flow for "wa:1" and
 // returns the bearer token — the same lifecycle TestMobileAuthFullLifecycle
 // checks end to end, reused here so push tests start from a signed-in app.
-func signInWA(t *testing.T, mux *http.ServeMux, wa *fakeChannel) string {
+func signInWA(t *testing.T, a *app, mux *http.ServeMux, wa *fakeChannel) string {
 	t.Helper()
 	rec := doMobile(t, mux, "POST", "/v1/mobile/auth/start", "", map[string]string{"handle": "wa:1"})
+	waitMobileAuthDelivery(t, a)
 	if rec.Code != http.StatusOK || len(wa.sent) == 0 {
 		t.Fatalf("auth/start: status=%d sent=%v", rec.Code, wa.sent)
 	}
@@ -96,7 +102,7 @@ func TestMobilePushRegisterRequiresAuth(t *testing.T) {
 func TestMobilePushDisabledReturns404(t *testing.T) {
 	a, wa := newMobileAuthTestApp(t) // Push is off in this helper
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 	rec := doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "tok", "platform": "ios"})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("push off: status = %d body=%s", rec.Code, rec.Body)
@@ -106,7 +112,7 @@ func TestMobilePushDisabledReturns404(t *testing.T) {
 func TestMobilePushRegisterValidation(t *testing.T) {
 	a, wa, _ := newMobilePushTestApp(t)
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 
 	rec := doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "", "platform": "ios"})
 	if rec.Code != http.StatusBadRequest {
@@ -121,7 +127,7 @@ func TestMobilePushRegisterValidation(t *testing.T) {
 func TestMobilePushRegisterUnregisterLifecycle(t *testing.T) {
 	a, wa, _ := newMobilePushTestApp(t)
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 
 	rec := doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "ExponentPushToken[x]", "platform": "ios"})
 	if rec.Code != http.StatusNoContent {
@@ -146,7 +152,7 @@ func TestMobilePushRegisterUnregisterLifecycle(t *testing.T) {
 func TestRouterSendPushesOnRealDelivery(t *testing.T) {
 	a, wa, sender := newMobilePushTestApp(t)
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 	doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "ExponentPushToken[x]", "platform": "ios"})
 
 	if err := a.mobile.router.Send(context.Background(), "wa:1", "Напоминание: завтра к зубному в 10:30"); err != nil {
@@ -169,7 +175,7 @@ func TestRouterSendPushesOnRealDelivery(t *testing.T) {
 func TestRouterSendDoesNotPushACapturedAppReply(t *testing.T) {
 	a, wa, sender := newMobilePushTestApp(t)
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 	doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "ExponentPushToken[x]", "platform": "ios"})
 
 	sentBefore := len(wa.sent) // signInWA's own login code already landed here
@@ -189,7 +195,7 @@ func TestRouterSendDoesNotPushACapturedAppReply(t *testing.T) {
 func TestMydataDeletesPushTokens(t *testing.T) {
 	a, wa, _ := newMobilePushTestApp(t)
 	mux := mobileMux(a)
-	token := signInWA(t, mux, wa)
+	token := signInWA(t, a, mux, wa)
 	doMobile(t, mux, "POST", "/v1/mobile/push/register", token, map[string]string{"token": "ExponentPushToken[x]", "platform": "ios"})
 	if len(a.mobile.push.TokensFor("wa:1")) != 1 {
 		t.Fatal("setup: token not registered")

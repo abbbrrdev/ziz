@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -130,16 +131,17 @@ func newLogger() *slog.Logger {
 }
 
 type app struct {
-	cfg     *config.Config
-	log     *slog.Logger
-	store   *store.Store
-	memory  *memory.Store
-	agent   *agent.Agent
-	speech  *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
-	tts     speech.Synthesizer
-	usage   *usage.Recorder
-	exports *mydata.Store
-	myData  *myDataManager
+	oauthIdentityClient *http.Client // optional test client for fixed identity endpoints
+	cfg                 *config.Config
+	log                 *slog.Logger
+	store               *store.Store
+	memory              *memory.Store
+	agent               *agent.Agent
+	speech              *speech.Client // nil when there's no OPENAI_API_KEY — voice is then unsupported
+	tts                 speech.Synthesizer
+	usage               *usage.Recorder
+	exports             *mydata.Store
+	myData              *myDataManager
 
 	onboarding *onboarding.Store
 
@@ -452,6 +454,7 @@ func setup() (*app, error) {
 			return webSrv.URL("/connectors/add/" + token), nil
 		})
 		ag.SetConnectorOAuthStart(a.connectorOAuth.Start)
+		ag.SetConnectorDisconnect(a.disconnectConnector)
 		ag.SetConnectorRefresh(func(ctx context.Context, x connector.Connector, force bool) (connector.Connector, error) {
 			if x.OAuthGitHub && a.githubOAuth != nil {
 				return a.githubOAuth.Refresh(ctx, x, force)
