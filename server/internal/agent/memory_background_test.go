@@ -37,11 +37,19 @@ func TestPersonalMemoryIndexingDoesNotDelayReply(t *testing.T) {
 	}}}
 	a, _ := newTestAgent(t, llm)
 	embedder := blockingMemoryEmbedder{started: make(chan struct{}, 1), release: make(chan struct{})}
+	defer func() {
+		select {
+		case <-embedder.release:
+		default:
+			close(embedder.release)
+		}
+	}()
 	m, err := memory.Open(t.TempDir(), agentMemoryTestKey, 365, embedder)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	done := make(chan error, 1)
 	go func() {
 		_, err := a.Handle(context.Background(), "tg:1", "Запомни подарок маме")

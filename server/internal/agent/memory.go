@@ -103,7 +103,9 @@ func (a *Agent) indexMemory(ctx context.Context, handle string, records ...memor
 	// Ollama may take seconds on botest. Indexing must never keep the reply in
 	// the dispatcher; Store.Index first retains keyword-searchable text and
 	// quietly leaves a vector pending when the embedder is down.
+	a.memoryIndexWG.Add(1)
 	go func() {
+		defer a.memoryIndexWG.Done()
 		if err := a.memory.IndexIfCurrent(ctx, handle, memoryChannel(handle), generation, records...); err != nil {
 			// Never include a user's text in logs. Embedding failure itself is
 			// intentionally silent; this only reaches an encrypted disk failure.

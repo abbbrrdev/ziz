@@ -57,6 +57,7 @@ type MCPServer struct {
 }
 
 type Agent struct {
+	memoryIndexWG sync.WaitGroup
 	llm         LLM
 	kino        *kino.Client
 	ticketon    *ticketon.Client

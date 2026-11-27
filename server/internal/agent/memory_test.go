@@ -32,6 +32,7 @@ func TestPersonalMemoryIndexesAndAddsAutomaticPastContext(t *testing.T) {
 	a, _ := newTestAgent(t, llm)
 	m := newAgentMemory(t)
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	if _, err := a.Handle(context.Background(), "tg:1", "Маме на день рождения хочу подарить билеты в театр"); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +73,7 @@ func TestForgetThisAndForgetAllRemoveIndexedMemory(t *testing.T) {
 	a, st := newTestAgent(t, llm)
 	m := newAgentMemory(t)
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	now := time.Now()
 	if err := st.Remember("tg:1", "люблю пионы"); err != nil {
 		t.Fatal(err)
@@ -110,6 +112,7 @@ func TestRememberUsesEncryptedMemoryWhenEnabled(t *testing.T) {
 	a, st := newTestAgent(t, llm)
 	m := newAgentMemory(t)
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	if _, err := a.Handle(context.Background(), "tg:1", "Запомни: я не ем мясо"); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +133,7 @@ func TestMemorySearchToolReturnsDatedMatches(t *testing.T) {
 	a, _ := newTestAgent(t, llm)
 	m := newAgentMemory(t)
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	if err := m.Index(context.Background(), "tg:1", "telegram", memory.Record{Role: "user", Text: "Адрес ресторана: Кунаева 10", At: a.now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +153,7 @@ func TestGroupNeverIndexesOrExposesPersonalMemory(t *testing.T) {
 	a, _ := newTestAgent(t, llm)
 	m := newAgentMemory(t)
 	a.SetMemory(m)
+	t.Cleanup(a.memoryIndexWG.Wait)
 	if _, err := a.HandleGroup(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:1", Name: "Аня"}, Text: "подарок маме", AddressedToZiz: true}); err != nil {
 		t.Fatal(err)
 	}
