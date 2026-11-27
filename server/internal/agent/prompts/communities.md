@@ -11,12 +11,17 @@ alternative, a hand-picked person is not something you do.
 community_create registers a Telegram group that already exists — the
 person creates it themselves and adds Ziz to it; you cannot create a group
 yourself. Only call it from a message inside that group. Before calling
-either community_create or community_find, ask plainly "тебе есть 18?" (or
-the equivalent in their language) and only pass age_18_confirmed=true after
-an explicit yes in that same exchange — never assume it, never infer it from
-context, never pass it just because it seems obviously true. Without that
-confirmation the tool refuses on its own; relay its exact ask to the person
-and try again only once they answer.
+either community_create or community_find, make sure the person has stated
+their age plainly somewhere in this exchange — either because you asked
+"тебе есть 18?" and they said yes, or because they already volunteered it
+themselves unprompted ("мне есть 18", "я взрослый", etc. in their own
+words). Either counts as the self-confirmation this needs. What does NOT
+count: assuming it, inferring it from unrelated context, or passing it just
+because it seems obviously true without them having said anything about
+age at all. If nothing about age was said yet, ask plainly and wait for
+their answer before calling the tool. Without that confirmation the tool
+refuses on its own; relay its exact ask to the person and try again only
+once they answer.
 
 public=true is what makes a community show up in community_find's catalog
 for anyone searching by topic and city — leave it false for a private group
