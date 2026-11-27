@@ -151,9 +151,12 @@ func runCommunityFind(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	if len(withLink) == 0 {
 		return map[string]any{"communities": []any{}}, nil
 	}
-	if len(withLink) == 1 {
-		c := withLink[0]
-		return map[string]any{"communities": []any{communityOut(c, true)}}, nil
+	if len(withLink) == 1 || a.rich == nil {
+		out := make([]any, 0, len(withLink))
+		for _, c := range withLink {
+			out = append(out, communityOut(c, true))
+		}
+		return map[string]any{"communities": out}, nil
 	}
 	if len(withLink) > 8 {
 		withLink = withLink[:8]
@@ -173,10 +176,13 @@ func runCommunityFind(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	return map[string]any{"shown": true, "communities": out}, nil
 }
 
-// communityOut never includes InviteLink unless withLink is true (the
-// single-result fallback, spoken as plain text like any other
-// server-built URL) — when a card was shown, the link already lives there
-// as the item's URL and must not be retyped by the model.
+// communityOut never includes InviteLink unless withLink is true — that's
+// the single-result case, or richer cards being unavailable at all
+// (a.rich == nil, e.g. ZIZ_BUTTONS off), where the link is spoken as plain
+// text like any other server-built URL (see internal/agent/sites.go's
+// site_preview_styles for the same fallback shape). When a card was shown
+// successfully, the link already lives there as the item's URL and must
+// not be retyped by the model.
 func communityOut(c communities.Community, withLink bool) map[string]any {
 	out := map[string]any{"community_id": c.ID, "topic": c.Topic, "city": c.City, "title": c.Title}
 	if c.Description != "" {

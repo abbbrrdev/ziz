@@ -219,13 +219,13 @@ type evalCommunities struct{}
 func (evalCommunities) Create(_ context.Context, _ string, _ *group.Message, topic, city, title, description, rules string, public bool) (communities.Community, error) {
 	return communities.Community{ID: "comm1", Topic: topic, City: city, Title: title, Description: description, Rules: rules, Public: public, InviteLink: "https://t.me/+testlink123"}, nil
 }
-// Find returns exactly one match: this harness never wires
-// agent.SetRichActions (ask_choice/show_options aren't offered to the model
-// here at all — see docs/architecture/prompt-eval.md's limitations), so a
-// 2+-result card (internal/agent/communities.go's a.rich.ShowOptions call)
-// would panic on a nil a.rich. The single-result path (link spoken as plain
-// text) is the one this harness can actually exercise end to end; the card
-// path has its own unit test (TestCommunityFindMultipleResultsShowCard...).
+// Find returns exactly one match. This harness never wires
+// agent.SetRichActions (see docs/architecture/prompt-eval.md), so
+// community_find's a.rich is always nil here and even a 2+-result Find
+// would just take the same plain-link fallback (internal/agent/communities.go) —
+// one result keeps the eval scenario's expected shape simple without
+// exercising anything the card path (its own unit test,
+// TestCommunityFindMultipleResultsShowCard...) doesn't already cover.
 func (evalCommunities) Find(_ context.Context, topic, city string) []communities.Community {
 	return []communities.Community{
 		{ID: "comm1", Topic: topic, City: city, Title: "Тестовое сообщество", Rules: "18+, уважайте друг друга", InviteLink: "https://t.me/+testlink123"},

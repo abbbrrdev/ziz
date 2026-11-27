@@ -181,6 +181,31 @@ func TestCommunityFindSingleResultSpeaksLinkAsTextNoCard(t *testing.T) {
 	}
 }
 
+func TestCommunityFindFallsBackToPlainLinksWithoutRichActions(t *testing.T) {
+	a, _ := newTestAgent(t, &scriptedLLM{})
+	fake := &fakeCommunityActions{found: []communities.Community{
+		{ID: "c1", Title: "A", InviteLink: "https://t.me/+a"},
+		{ID: "c2", Title: "B", InviteLink: "https://t.me/+b"},
+	}}
+	a.SetCommunityActions(fake, []string{"футбол"})
+	// a.rich is deliberately left nil (SetRichActions never called) — this
+	// must not panic, it must fall back to plain data exactly like
+	// internal/agent/sites.go's site_preview_styles does.
+	out, err := a.toolIndex["community_find"].run(context.Background(), a, toolCtx{handle: "tg:1"}, json.RawMessage(`{"age_18_confirmed":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := out.(map[string]any)["communities"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("list = %+v", list)
+	}
+	for _, item := range list {
+		if item.(map[string]any)["invite_link"] == nil {
+			t.Fatalf("without a.rich, every result must carry its link as plain data: %+v", item)
+		}
+	}
+}
+
 func TestCommunityFindMultipleResultsShowCardAndOmitLinkFromJSON(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	fake := &fakeCommunityActions{found: []communities.Community{
