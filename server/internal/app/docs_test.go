@@ -33,7 +33,7 @@ func (f *fakeDocumentChannel) SendDocument(_ context.Context, to, filename strin
 
 func newDocsTestApp(t *testing.T) (*app, *docstore.Store) {
 	t.Helper()
-	store, err := docstore.Open(t.TempDir())
+	store, err := docstore.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

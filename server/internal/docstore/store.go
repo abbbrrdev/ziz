@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/docgen"
 )
 
@@ -64,6 +65,7 @@ type Store struct {
 	mu   sync.Mutex
 	dir  string
 	path string
+	key  []byte
 	disk disk
 	now  func() time.Time
 
@@ -71,11 +73,17 @@ type Store struct {
 	perUserLimit int
 }
 
-func Open(dir string) (*Store, error) {
+// Open decrypts data/docs.json and migrates every document's spec.json and
+// rendered file to the same encrypted envelope (документы — личные данные,
+// docs/security-audit-2026-11.md №12). Requires ZIZ_SECRET_KEY.
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "docs.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, path: filepath.Join(dir, "docs.json"), now: time.Now, perUserLimit: defaultPerUserLimit}
+	s := &Store{dir: dir, path: filepath.Join(dir, "docs.json"), key: append([]byte(nil), key...), now: time.Now, perUserLimit: defaultPerUserLimit}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -83,16 +91,23 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
+	corruptErr, hardErr := s.loadFromBytesLocked(b, dir)
+	if hardErr != nil {
+		return nil, hardErr
+	}
+	if corruptErr != nil {
 		// A corrupt optional-feature store must not block Ziz from starting —
-		// same recovery as internal/sites.Open.
-		slog.Default().Error("docstore: corrupt store; starting empty", "path", s.path, "err", err)
+		// same recovery as internal/sites.Open. A decrypt/write failure is a
+		// hardErr above instead — not something to silently paper over.
+		slog.Default().Error("docstore: corrupt store; starting empty", "path", s.path, "err", corruptErr)
 		corrupt := s.path + ".corrupt-" + strconv.FormatInt(time.Now().Unix(), 10)
 		if renameErr := os.Rename(s.path, corrupt); renameErr != nil {
 			slog.Default().Error("docstore: preserve corrupt store", "path", s.path, "err", renameErr)
 		}
 		s.disk = disk{}
+		return s, nil
 	}
+	s.migrateBlobsLocked()
 	return s, nil
 }
 
@@ -105,15 +120,7 @@ func (s *Store) SetPerUserLimit(n int) {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, s.disk)
 }
 
 func (s *Store) blobDir(id string) string  { return filepath.Join(s.dir, "docs", id) }
@@ -180,18 +187,10 @@ func (s *Store) writeBlob(id string, kind docgen.Kind, spec docgen.Spec, data []
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(s.specPath(id), specJSON); err != nil {
+	if err := crypt.SaveBytes(s.specPath(id), s.key, specJSON); err != nil {
 		return err
 	}
-	return writeFileAtomic(s.filePath(id, kind), data)
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return crypt.SaveBytes(s.filePath(id, kind), s.key, data)
 }
 
 // Create validates, renders and stores a brand-new document. It returns
@@ -305,7 +304,7 @@ func (s *Store) UpdatePatch(owner, id, title string, ops []docgen.XlsxPatchOp) (
 	if doc.Kind != docgen.Xlsx {
 		return Doc{}, nil, fmt.Errorf("patch-операции доступны только для xlsx, а этот документ — %s", doc.Kind)
 	}
-	raw, err := os.ReadFile(s.specPath(doc.ID))
+	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key)
 	if err != nil {
 		return Doc{}, nil, err
 	}
@@ -371,7 +370,7 @@ func (s *Store) Get(owner, id string) (Doc, docgen.Spec, error) {
 		return Doc{}, docgen.Spec{}, err
 	}
 	doc := s.disk.Docs[idx]
-	raw, err := os.ReadFile(s.specPath(doc.ID))
+	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key)
 	if err != nil {
 		return Doc{}, docgen.Spec{}, err
 	}
@@ -426,7 +425,7 @@ func (s *Store) Export(owner string) ([]ExportedDoc, error) {
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(s.filePath(doc.ID, doc.Kind))
+		data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key)
 		if err != nil {
 			return nil, err
 		}
@@ -483,7 +482,7 @@ func (s *Store) GetByToken(token string) (Doc, []byte, error) {
 	if !found {
 		return Doc{}, nil, ErrNotFound
 	}
-	data, err := os.ReadFile(s.filePath(doc.ID, doc.Kind))
+	data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key)
 	if err != nil {
 		return Doc{}, nil, err
 	}

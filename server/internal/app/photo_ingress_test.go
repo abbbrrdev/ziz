@@ -57,7 +57,7 @@ func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T)
 // slide can reference it, regardless of caption or any other feature.
 func TestIncomingPhotoIsRememberedForDocPhotos(t *testing.T) {
 	receiver := &recordingPhotoReceiver{}
-	store, err := docstore.Open(t.TempDir())
+	store, err := docstore.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

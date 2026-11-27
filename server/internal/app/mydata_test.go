@@ -141,7 +141,7 @@ func newMyDataTestApp(t *testing.T) *app {
 			t.Fatal(err)
 		}
 	}
-	docs, err := docstore.Open(dir)
+	docs, err := docstore.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

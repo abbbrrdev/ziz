@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/photo"
 )
 
@@ -65,11 +66,7 @@ func (s *Store) RememberPhoto(owner string, raw []byte, mime string) (string, er
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, norm.Bytes, 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := crypt.SaveBytes(path, s.key, norm.Bytes); err != nil {
 		return "", err
 	}
 	// Stamp the file with our own clock, not the OS's: TTL cleanup compares
@@ -104,8 +101,9 @@ func (s *Store) ResolvePhotos(owner string, ids []string) (map[string][]byte, er
 		if id == "" || out[id] != nil {
 			continue
 		}
-		data, err := os.ReadFile(s.pendingPhotoPath(owner, id))
-		if err != nil {
+		backupDir := crypt.PreEncryptBackupDir(s.dir, time.Now())
+		data, _, err := crypt.LoadOrMigrateBytes(s.pendingPhotoPath(owner, id), s.key, backupDir, func([]byte) bool { return true })
+		if err != nil || data == nil {
 			return nil, fmt.Errorf("фото %q не найдено среди недавно присланных (доступно 24 часа) — пришли его заново", id)
 		}
 		out[id] = data
