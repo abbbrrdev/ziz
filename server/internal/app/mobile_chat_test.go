@@ -18,6 +18,8 @@ import (
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/mobileapi"
 	"github.com/rauan/ziz/internal/onboarding"
+	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/pending"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/weather"
@@ -193,6 +195,71 @@ func TestMobileChoicesCardTranslation(t *testing.T) {
 	}
 	if len(wa.sent) != 0 {
 		t.Fatalf("card leaked to messenger: %v", wa.sent)
+	}
+}
+
+// TestMobileConfirmCardResolvesByOpaqueID is the mobile half of
+// docs/security-audit-2026-11.md #9: a gated tool call (contact_business)
+// must not send anything from the mobile chat either — the confirm card's
+// "choices" carry the real action id as Value (never literal да/нет, see
+// showOptions), and posting that id back as the next message resolves and
+// executes exactly once, without the model deciding to send again.
+func TestMobileConfirmCardResolvesByOpaqueID(t *testing.T) {
+	llm := &scriptedMobileLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "x", Name: "contact_business", Input: json.RawMessage(
+			`{"business":"Хинкальная","phone":"+77011112233","purpose":"столик","message":"Здравствуйте"}`)}}},
+		textResponse("Показал подтверждение"),
+		textResponse("Написал в Хинкальную"),
+	}}
+	a, _ := newMobileChatTestApp(t, llm)
+	wa := &fakeSender{}
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.outreach = svc
+	a.agent.SetOutreach(svc)
+	pendingStore, err := pending.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pending = pendingStore
+	a.confirm = newConfirmManager(a, newRichManager(a, a.mobile.router, nil))
+	a.agent.SetConfirmGate(a.confirm)
+	mux := mobileMux(a)
+	token := mobileToken(t, a, "wa:1")
+
+	rec := doMobile(t, mux, "POST", "/v1/mobile/chats/ziz/messages", token, map[string]string{"text": "забронируй столик в Хинкальной"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body)
+	}
+	var out struct{ Replies []mobileapi.Message }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var actionID string
+	for _, m := range out.Replies {
+		if m.Type == "choices" {
+			for _, opt := range m.Options {
+				if opt.Label == "Да" {
+					actionID = opt.Value
+				}
+			}
+		}
+	}
+	if actionID == "" {
+		t.Fatalf("no Да choice among replies: %+v", out.Replies)
+	}
+	if len(wa.snapshot()) != 0 {
+		t.Fatalf("nothing must be sent before a verified Да: wa.sent = %v", wa.snapshot())
+	}
+
+	rec = doMobile(t, mux, "POST", "/v1/mobile/chats/ziz/messages", token, map[string]string{"text": actionID})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status after tap = %d body=%s", rec.Code, rec.Body)
+	}
+	if got := wa.snapshot(); len(got) != 1 || !strings.HasPrefix(got[0], "wa:+77713061616|") {
+		t.Fatalf("tapping Да must send exactly once: wa.sent = %v", got)
 	}
 }
 
