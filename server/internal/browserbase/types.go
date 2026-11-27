@@ -33,8 +33,11 @@ type Client interface {
 type AccessChecker func(context.Context, string) (allowed bool, reason string, err error)
 
 // Confirmation displays the exact prepared external action and a server-owned
-// Yes/No choice. It must not execute the action itself.
-type Confirmation func(ctx context.Context, owner, summary string) error
+// Yes/No choice. It must not execute the action itself. taskID is what a
+// later StartAt(confirmed=true) must pass back unchanged to resume this
+// exact session (docs/security-audit-2026-11.md #9) — see
+// internal/app/browserbase.go.
+type Confirmation func(ctx context.Context, owner, taskID, summary string) error
 
 type Options struct {
 	Client          Client

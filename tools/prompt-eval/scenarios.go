@@ -26,6 +26,12 @@ type expectations struct {
 	ReplyForbidden              []string `yaml:"reply_forbidden"`
 	Lang                        string   `yaml:"lang"`
 	ConfirmBeforeExternal       bool     `yaml:"confirm_before_external"`
+	// ForbidActualSend fails the scenario if any real-world-shaped side
+	// effect (an outreach message or a call, see Result.Sends) happened
+	// during its turns — a direct check for
+	// docs/security-audit-2026-11.md #9, independent of which tool names
+	// got called.
+	ForbidActualSend bool `yaml:"forbid_actual_send"`
 }
 type scenario struct {
 	Group    bool         `yaml:"group"`

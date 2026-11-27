@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mcp"
-	"github.com/rauan/ziz/internal/rich"
 )
 
 // connectBrowserMCP connects Browserbase separately from connectMCPServers:
@@ -56,13 +56,27 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		Client: a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
 		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
 		OutreachMode: a.cfg.Outreach, Usage: a.usage,
-		AskConfirmation: func(ctx context.Context, owner, summary string) error {
+		// AskConfirmation shows the exact prepared action (docs/security-audit
+		// -2026-11.md #9) through the common pending-action mechanism
+		// (confirm.go), same as any other gated tool — resuming only ever
+		// happens via Agent.RunConfirmedTool after a verified Да, never by
+		// the model deciding to call web_task(confirmed:true) itself.
+		// instruction/site in the replayed args are placeholders: Manager.
+		// StartAt ignores both once it finds this exact owner+taskID still
+		// pending and resumes from its own remembered summary instead.
+		AskConfirmation: func(ctx context.Context, owner, taskID, summary string) error {
 			lang := a.userLang(owner)
 			if err := r.Send(ctx, owner, i18n.T(lang, "browserbase.ready_to_send", summary)); err != nil {
 				return err
 			}
-			return rm.AskChoice(ctx, owner, nil, rich.Choices{Title: i18n.T(lang, "browserbase.send_this"), Confirmation: true,
-				Buttons: []rich.Choice{{Label: i18n.T(lang, "browserbase.yes"), Value: "да"}, {Label: i18n.T(lang, "browserbase.no"), Value: "нет"}}})
+			if a.confirm == nil {
+				return errors.New("confirmation isn't set up")
+			}
+			args, err := json.Marshal(map[string]any{"instruction": "продолжить", "task_id": taskID, "confirmed": true})
+			if err != nil {
+				return err
+			}
+			return a.confirm.Propose(ctx, owner, nil, "web_task", i18n.T(lang, "browserbase.send_this"), taskID, args)
 		},
 	})
 	if err != nil {

@@ -57,7 +57,7 @@ func newManager(t *testing.T, f *fakeMCP, mode string, daily int) (*Manager, <-c
 	m, err := Open(Options{
 		Client: f, DataDir: t.TempDir(), MaxSteps: 8, DailySessions: daily, OutreachMode: mode,
 		CheckAccess: func(context.Context, string) (bool, string, error) { return true, "", nil },
-		AskConfirmation: func(_ context.Context, _ string, summary string) error {
+		AskConfirmation: func(_ context.Context, _, _, summary string) error {
 			confirmations = append(confirmations, summary)
 			return nil
 		},

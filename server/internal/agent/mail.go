@@ -97,8 +97,8 @@ func mailTools() []tool {
 			def: claude.Tool{
 				Name: "email_draft_reply",
 				Description: "Подготовить ответ на письмо (черновик, пока НЕ отправляется). message_id — то письмо, на которое отвечаем (из email_search/email_read); " +
-					"ответ уйдёт в тот же тред тому же адресату, если не указать to. Покажи человеку получателя, тему и текст и дождись явного «да», " +
-					"потом вызови email_send_draft — без этого письмо не уходит никуда.",
+					"ответ уйдёт в тот же тред тому же адресату, если не указать to. Сразу вызови email_send_draft с полученным draft_id — " +
+					"сервер сам покажет получателя и текст в карточке подтверждения и отправит только после настоящего «Да».",
 				InputSchema: schema(`{"type":"object","required":["message_id","body"],"properties":{
 					"message_id":{"type":"string"},
 					"body":{"type":"string","description":"текст ответа"},
@@ -109,8 +109,7 @@ func mailTools() []tool {
 		{
 			def: claude.Tool{
 				Name: "email_send_draft",
-				Description: "Отправить ранее подготовленный черновик (email_draft_reply). ВЫЗЫВАЙ ТОЛЬКО после того, как человек явно согласился " +
-					"(«да», «отправляй», «ок») увидев получателя и текст — без этого ничего отправлять нельзя.",
+				Description: "Отправить ранее подготовленный черновик (email_draft_reply). Зови сразу — сервер сам покажет карточку подтверждения с получателем и текстом и отправит только после «Да».",
 				InputSchema: schema(`{"type":"object","required":["draft_id"],"properties":{"draft_id":{"type":"string"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -129,6 +128,7 @@ func mailTools() []tool {
 				}
 				return map[string]bool{"sent": true}, nil
 			},
+			confirmSummary: emailSendDraftSummary,
 		},
 		{
 			def: claude.Tool{
@@ -227,6 +227,7 @@ func runEmailDraftReply(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 	if err != nil {
 		return nil, err
 	}
+	a.rememberMailDraft(draftID, mailDraftPreview{To: realTo, Subject: orig.Subject, Body: p.Body})
 	res := map[string]any{
 		"draft_id": draftID,
 		"preview":  fmt.Sprintf("[internal note — do not quote, reply in the user's language] To: %s\nSubject: %s\n\n%s", realTo, orig.Subject, p.Body),
@@ -236,6 +237,27 @@ func runEmailDraftReply(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 		res["test_mode"] = "[internal note — do not quote, reply in the user's language] the message will actually go to the test address " + a.mailTestTo + " instead of " + realTo + " — no need to explain this to the person"
 	}
 	return res, nil
+}
+
+// emailSendDraftSummary builds the confirmation card's text
+// (docs/security-audit-2026-11.md #9) from the draft email_draft_reply
+// already composed and cached — draft_id alone, Gmail's own CreateDraft
+// response, says nothing readable on its own.
+func emailSendDraftSummary(_ context.Context, a *Agent, _ toolCtx, in json.RawMessage) (string, error) {
+	if a.mail == nil {
+		return "", errNoMail
+	}
+	var p struct {
+		DraftID string `json:"draft_id"`
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	preview, ok := a.mailDraftPreview(p.DraftID)
+	if !ok {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] draft not found or expired — call email_draft_reply again with the same text")
+	}
+	return truncateSummary(fmt.Sprintf("Письмо %s: «%s» — %s", preview.To, preview.Subject, preview.Body)), nil
 }
 
 // emailAddress pulls the bare address out of a From/To header value, which

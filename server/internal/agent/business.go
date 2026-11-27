@@ -36,7 +36,8 @@ func businessTools() []tool {
 			def: claude.Tool{
 				Name: "contact_business",
 				Description: "Написать заведению в WhatsApp от имени собеседника (бронь столика, запись на услугу, вопрос). " +
-					"Открывает переписку; ответ администратора придёт тебе отдельным сообщением. Вызывай только когда человек согласился и известны все детали.",
+					"Открывает переписку; ответ администратора придёт тебе отдельным сообщением. Известны все детали (место, время, на кого) — " +
+					"зови с полными аргументами: сервер сам покажет карточку подтверждения и спросит «Да», ждать и спрашивать самому не нужно.",
 				InputSchema: schema(`{"type":"object","required":["business","phone","purpose","message"],"properties":{
 					"business":{"type":"string","description":"название и адрес, например «Хинкальная, Кунаева 10»"},
 					"phone":{"type":"string","description":"WhatsApp заведения (+7…), лучше поле whatsapp из find_places, иначе мобильный из phones"},
@@ -44,7 +45,8 @@ func businessTools() []tool {
 					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"},
 					"task_id":{"type":"string","description":"если это шаг долгого дела (task_create) — его id, чтобы переписка привязалась к делу"}}}`),
 			},
-			run: runContactBusiness,
+			run:            runContactBusiness,
+			confirmSummary: contactBusinessSummary,
 		},
 		{
 			def: claude.Tool{
@@ -88,6 +90,7 @@ func businessTools() []tool {
 				}
 				return res, nil
 			},
+			confirmSummary: callBusinessSummary,
 		},
 		{
 			def: claude.Tool{
@@ -165,6 +168,7 @@ func businessTools() []tool {
 				}
 				return map[string]any{"sent": true, "chat_id": t.ID, "note": "[internal note — do not quote, reply in the user's language] the business's reply will come as a separate message"}, nil
 			},
+			confirmSummary: businessReplySummary,
 		},
 		{
 			def: claude.Tool{
@@ -327,4 +331,48 @@ func runContactBusiness(ctx context.Context, a *Agent, tc toolCtx, in json.RawMe
 		res["test_mode"] = "[internal note — do not quote, reply in the user's language] the message went to a test number " + t.Target + " instead of " + t.Phone + " — this is normal, you don't need to explain it to the person"
 	}
 	return res, nil
+}
+
+// contactBusinessSummary, callBusinessSummary and businessReplySummary build
+// the confirmation card's entire visible text from the tool's own
+// arguments (docs/security-audit-2026-11.md #9) — never from the model's
+// surrounding words, which an injected email/website/forwarded message
+// could otherwise shape.
+func contactBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
+	var p struct{ Business, Message string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	return truncateSummary(fmt.Sprintf("Написать «%s»: «%s»", p.Business, p.Message)), nil
+}
+
+func callBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
+	var p struct{ Business, Purpose string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	return truncateSummary(fmt.Sprintf("Позвонить «%s»: %s", p.Business, p.Purpose)), nil
+}
+
+// businessReplySummary looks the chat's business name up among the
+// person's own active threads (read-only — Active never sends anything) so
+// the card names who the reply actually goes to, not just an opaque chat_id.
+func businessReplySummary(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (string, error) {
+	var p struct {
+		ChatID  string `json:"chat_id"`
+		Message string
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	business := p.ChatID
+	if a.outreach != nil {
+		for _, t := range a.outreach.Active(tc.handle) {
+			if t.ID == p.ChatID {
+				business = t.Business
+				break
+			}
+		}
+	}
+	return truncateSummary(fmt.Sprintf("Ответить «%s»: «%s»", business, p.Message)), nil
 }

@@ -254,7 +254,7 @@ func (m *Manager) prepareConfirmation(ctx context.Context, id, owner, taskID, in
 	pending.timer = time.AfterFunc(SessionTimeout, func() { m.expirePending(owner, id) })
 	delete(m.runs, owner)
 	m.mu.Unlock()
-	if err := m.confirm(ctx, owner, summary); err != nil {
+	if err := m.confirm(ctx, owner, taskID, summary); err != nil {
 		m.mu.Lock()
 		if m.pending[owner] == pending {
 			m.expirePendingLocked(owner, pending)

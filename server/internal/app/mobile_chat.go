@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
@@ -227,9 +228,23 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 		return
 	}
 
+	// A tapped "choices" button sends back its Value, which for a
+	// confirm-kind card (docs/security-audit-2026-11.md #9) is now the
+	// real opaque action id, not literal да/nет text (see showOptions) —
+	// resolve it the same way a Telegram button press would, and show the
+	// tapped label (not the opaque id) in the journal. A literal typed
+	// да/нет also resolves, same as WhatsApp/iMessage text replies.
+	displayText := text
+	var resolved *action.Action
+	if act, err := a.actions.Resolve(text, handle, "", ""); err == nil {
+		resolved, displayText = &act, act.Payload
+	} else if act, err := a.actions.ResolveWord(handle, "", "", text); err == nil {
+		resolved, displayText = &act, act.Payload
+	}
+
 	now := time.Now()
-	sent := mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: meAuthor(lang), CreatedAt: iso(now), Type: "text", Text: text}
-	journalUserText := text
+	sent := mobileapi.Message{ID: newMessageID(), ChatID: "ziz", Author: meAuthor(lang), CreatedAt: iso(now), Type: "text", Text: displayText}
+	journalUserText := displayText
 	if len(image) > 0 {
 		if url, ferr := a.mobile.router.captureFile(image, mime, "photo.jpg"); ferr == nil {
 			sent.Type, sent.URI, sent.Text = "image", url, text
@@ -244,7 +259,9 @@ func (a *app) handleMobileSendMessage(w http.ResponseWriter, r *http.Request, ha
 	// original text (not the wrapped note) is what gets journaled above, so
 	// the app still shows what the person actually typed.
 	agentText := text
-	if content, ok := explicitForwardText(text); ok {
+	if resolved != nil {
+		agentText = a.resolveAction(r.Context(), *resolved)
+	} else if content, ok := explicitForwardText(text); ok {
 		agentText = agent.ForwardedNote(content)
 	}
 

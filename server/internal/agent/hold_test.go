@@ -28,6 +28,10 @@ func newHoldAgent(t *testing.T) (*Agent, *task.Store) {
 // TestHoldForMeCreatesDealAndCallsHook: the tool creates a hold deal with
 // the fixed stage plan, passes its id to the HoldCaller, and reports the
 // dialled target back to the model.
+// TestHoldForMeCreatesDealAndCallsHook also covers docs/security-audit-2026
+// -11.md #9: hold_for_me is pending-gated, so the call above must not dial
+// or create a deal by itself — only RunConfirmedTool, standing in for
+// internal/app's resolution of a verified Да, does.
 func TestHoldForMeCreatesDealAndCallsHook(t *testing.T) {
 	a, tasks := newHoldAgent(t)
 	var got HoldCallRequest
@@ -38,12 +42,22 @@ func TestHoldForMeCreatesDealAndCallsHook(t *testing.T) {
 		got = req
 		return "+77012223344", nil
 	})
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
 
-	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", now: a.now()},
+	shown := a.runTool(context.Background(), toolCtx{handle: "tg:1", now: a.now()},
 		claude.Block{Type: "tool_use", ID: "h1", Name: "hold_for_me", Input: json.RawMessage(
 			`{"business":"Kaspi","phone":"+77012223344","goal":"поговорить про блокировку карты","on_behalf_of":"Рауан"}`)})
-	if res.IsError {
-		t.Fatalf("hold_for_me failed: %+v", res)
+	if shown.IsError || len(gate.calls) != 1 {
+		t.Fatalf("shown=%+v calls=%+v", shown, gate.calls)
+	}
+	if got.Business != "" || len(tasks.List("tg:1")) != 0 {
+		t.Fatalf("nothing must happen before confirmation: got=%+v tasks=%v", got, tasks.List("tg:1"))
+	}
+
+	out, err := a.RunConfirmedTool(context.Background(), "hold_for_me", "tg:1", "", gate.calls[0].args)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if got.Business != "Kaspi" || got.Phone != "+77012223344" || got.OnBehalf != "Рауан" || got.TaskID == "" {
 		t.Fatalf("hook got %+v", got)
@@ -56,8 +70,9 @@ func TestHoldForMeCreatesDealAndCallsHook(t *testing.T) {
 	if active := tasks.Active("tg:1", 5); len(active) != 1 || active[0].ID != got.TaskID {
 		t.Fatalf("active = %+v", active)
 	}
-	if !strings.Contains(res.Content, got.TaskID) {
-		t.Fatalf("result must carry the task id: %s", res.Content)
+	resultJSON, _ := json.Marshal(out)
+	if !strings.Contains(string(resultJSON), got.TaskID) {
+		t.Fatalf("result must carry the task id: %s", resultJSON)
 	}
 }
 
@@ -65,6 +80,7 @@ func TestHoldForMeCreatesDealAndCallsHook(t *testing.T) {
 // number) must not leave a zombie hold deal behind.
 func TestHoldForMeCancelsDealWhenCallRefused(t *testing.T) {
 	a, tasks := newHoldAgent(t)
+	a.SetConfirmGate(autoApproveGate{a})
 	a.SetHoldCaller(func(context.Context, string, HoldCallRequest) (string, error) {
 		return "", errors.New("дневной лимит исчерпан")
 	})
@@ -88,6 +104,7 @@ func TestHoldForMeNeedsSavedPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetTasks(tasks)
+	a.SetConfirmGate(autoApproveGate{a})
 	called := false
 	a.SetHoldCaller(func(context.Context, string, HoldCallRequest) (string, error) { called = true; return "x", nil })
 

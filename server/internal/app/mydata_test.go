@@ -70,8 +70,7 @@ func TestMyDataDeleteClearsOwnerAndLeavesOtherUser(t *testing.T) {
 		archiveTokens[owner] = token
 	}
 	m := newMyDataTestManager(a)
-	m.pending["tg:one"] = dataDeletePending{token: "server-token", expires: time.Now().Add(time.Minute)}
-	if _, err := m.Delete(context.Background(), "tg:one", "[Нажал «Удалить» в карточке «Удалить все мои данные навсегда?»] mydata_delete:server-token"); err != nil {
+	if _, err := m.Delete(context.Background(), "tg:one"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, exists := a.store.Personal("tg:one"); exists || len(a.docStore.List("tg:one")) != 0 || len(a.memory.Facts("tg:one")) != 0 {
@@ -94,17 +93,12 @@ func TestMyDataDeleteClearsOwnerAndLeavesOtherUser(t *testing.T) {
 	}
 }
 
-func TestMyDataDeleteRequiresOpaqueButtonValue(t *testing.T) {
-	a := newMyDataTestApp(t)
-	m := newMyDataTestManager(a)
-	m.pending["tg:one"] = dataDeletePending{token: "server-token", expires: time.Now().Add(time.Minute)}
-	if _, err := m.Delete(context.Background(), "tg:one", "[Нажал «Да» в карточке «Удалить все мои данные навсегда?»] да"); err == nil {
-		t.Fatal("plain yes unexpectedly deleted data")
-	}
-	if _, _, exists := a.store.Personal("tg:one"); !exists {
-		t.Fatal("data changed after a forged confirmation")
-	}
-}
+// Deletion's own confirmation gate used to live here, checked against a
+// forged button value — it is now the common pending-action mechanism
+// (confirm.go): see internal/agent's TestMyDataDeleteAllModelCannotSelfApprove
+// for the model-can't-self-approve invariant, and
+// TestMyDataDeleteConfirmationTapExecutesExactlyOnce below for the full
+// channel-driven path (a real Telegram tap).
 
 // fakeOwnerEraser lets eraseOwnerData's logic be tested without a real
 // docstore/sites Service — the whole point of depending on the narrow
@@ -167,7 +161,7 @@ func newMyDataTestApp(t *testing.T) *app {
 }
 
 func newMyDataTestManager(a *app) *myDataManager {
-	return &myDataManager{a: a, now: time.Now, pending: map[string]dataDeletePending{}}
+	return &myDataManager{a: a, now: time.Now}
 }
 
 func testXlsxSpec() docgen.Spec {

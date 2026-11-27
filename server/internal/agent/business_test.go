@@ -72,14 +72,19 @@ func (w *waSender) Send(_ context.Context, to, text string) error {
 	return nil
 }
 
+// TestBookingThroughWhatsApp is also the audit's own prescribed test shape
+// for docs/security-audit-2026-11.md #9: a model call to an external-action
+// tool, with perfectly valid arguments, must not itself cause anything to
+// go out — nothing is sent to WhatsApp until a verified "Да" (simulated
+// here by calling RunConfirmedTool directly, as internal/app's real
+// confirmation resolution would after consuming the pending action) runs
+// the tool for real, exactly once.
 func TestBookingThroughWhatsApp(t *testing.T) {
 	llm := &scriptedLLM{resps: []*claude.Response{
 		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "c1", Name: "contact_business", Input: json.RawMessage(
 			`{"business":"Хинкальная, Кунаева 10","phone":"+7 701 111 22 33","purpose":"столик на 4, сегодня 19:00, на имя Рауан",
 			  "message":"Здравствуйте! Пишу по поручению Рауана — можно столик на 4 человека сегодня на 19:00?"}`)}}},
-		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Написал в Хинкальную, жду ответ 👌"}}},
-		// next message: the administrator's answer arrives as a bracketed note
-		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Есть только 19:30 — берём?"}}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Показал подтверждение"}}},
 	}}
 	a, _ := newTestAgent(t, llm)
 	wa := &waSender{}
@@ -88,27 +93,47 @@ func TestBookingThroughWhatsApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
 
 	replies, err := a.Handle(context.Background(), "tg:1", "забронируй Хинкальную на 4 сегодня в 19")
-	if err != nil || replies[0] != "Написал в Хинкальную, жду ответ 👌" {
+	if err != nil || replies[0] != "Показал подтверждение" {
 		t.Fatalf("replies=%v err=%v", replies, err)
 	}
-	if len(wa.to) != 1 || wa.to[0] != "wa:+77713061616" || !strings.Contains(wa.text[0], "+77011112233") {
-		t.Fatalf("whatsapp = %v %v", wa.to, wa.text)
+	if len(wa.to) != 0 {
+		t.Fatalf("nothing must be sent before a verified Да: whatsapp = %v %v", wa.to, wa.text)
 	}
-	if res := llm.reqs[1].Messages[len(llm.reqs[1].Messages)-1].Content[0]; res.IsError || !strings.Contains(res.Content, "chat_id") {
-		t.Fatalf("tool result = %+v", res)
+	if len(gate.calls) != 1 || gate.calls[0].kind != "contact_business" || !strings.Contains(gate.calls[0].summary, "Хинкальная") {
+		t.Fatalf("Propose calls = %+v", gate.calls)
+	}
+
+	// internal/app's real resolution would call this strictly after a
+	// verified Да consumed the matching pending action exactly once.
+	out, err := a.RunConfirmedTool(context.Background(), "contact_business", "tg:1", "", gate.calls[0].args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wa.to) != 1 || wa.to[0] != "wa:+77713061616" || !strings.Contains(wa.text[0], "+77011112233") {
+		t.Fatalf("whatsapp after confirmation = %v %v", wa.to, wa.text)
+	}
+	sentJSON, _ := json.Marshal(out)
+	var sent struct {
+		ChatID string `json:"chat_id"`
+	}
+	if err := json.Unmarshal(sentJSON, &sent); err != nil || sent.ChatID == "" {
+		t.Fatalf("RunConfirmedTool result = %s, err = %v", sentJSON, err)
 	}
 
 	th, ok := svc.Incoming("wa:77713061616@s.whatsapp.net", []string{"+77713061616"}, "Есть только на 19:30")
 	if !ok {
 		t.Fatal("reply not matched")
 	}
+	llm.resps = []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Есть только 19:30 — берём?"}}}}
 	if _, err := a.Handle(context.Background(), "tg:1", "[Заведение «Хинкальная» ответило: «Есть только на 19:30»]"); err != nil {
 		t.Fatal(err)
 	}
 	// the open chat with its messages is part of the system prompt
-	sys := sysText(llm.reqs[2].System)
+	sys := sysText(llm.reqs[len(llm.reqs)-1].System)
 	if !strings.Contains(sys, th.ID) || !strings.Contains(sys, "Есть только на 19:30") || !strings.Contains(sys, "business:") {
 		t.Fatalf("system prompt lacks the open chat:\n%s", sys)
 	}
@@ -128,6 +153,11 @@ func TestBusinessReplyTargetsCorrectThreadWithTwoOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	// business_reply is pending-gated (docs/security-audit-2026-11.md #9);
+	// this test is about which thread it resolves to, not about the gate
+	// itself (confirm_test.go), so auto-approve to still exercise the real
+	// outreach.Reply call and its wa.text side effect below.
+	a.SetConfirmGate(autoApproveGate{a})
 
 	th1, err := svc.Start(context.Background(), "tg:1", "Хинкальная", "+77011112233", "столик", "Здравствуйте")
 	if err != nil {
@@ -143,9 +173,6 @@ func TestBusinessReplyTargetsCorrectThreadWithTwoOpen(t *testing.T) {
 			Input: json.RawMessage(`{"chat_id":"` + th2.ID + `","message":"Давайте на 15:00"}`)})
 	if res.IsError {
 		t.Fatalf("business_reply with two open threads should resolve chat_id, got %+v", res)
-	}
-	if !strings.Contains(res.Content, th2.ID) {
-		t.Fatalf("result should reference thread 2 (%s), got %+v", th2.ID, res)
 	}
 	if last := wa.text[len(wa.text)-1]; last != "Давайте на 15:00" {
 		t.Fatalf("message should have gone to the targeted thread, got %q", last)

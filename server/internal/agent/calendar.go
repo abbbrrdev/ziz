@@ -108,7 +108,7 @@ func calendarTools() []tool {
 		{
 			def: claude.Tool{
 				Name:        "calendar_delete_event",
-				Description: "Удалить событие из календаря. ВЫЗЫВАЙ ТОЛЬКО после явного подтверждения человека — покажи, что удаляешь (название, время), дождись «да».",
+				Description: "Удалить событие из календаря по id. Сервер сам покажет карточку подтверждения с названием и временем — зови прямо так, без своего вопроса «да?».",
 				InputSchema: schema(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -125,8 +125,29 @@ func calendarTools() []tool {
 				}
 				return map[string]bool{"deleted": true}, nil
 			},
+			confirmSummary: calendarDeleteEventSummary,
 		},
 	}
+}
+
+// calendarDeleteEventSummary looks the event's own title/time up (a
+// read-only Get, nothing deleted yet) so the confirmation card
+// (docs/security-audit-2026-11.md #9) names what's actually being removed,
+// not just an opaque id.
+func calendarDeleteEventSummary(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (string, error) {
+	var p struct{ ID string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	if a.calendar == nil {
+		return "", errNoCalendar
+	}
+	provider, _ := a.calendar.Provider(tc.handle)
+	event, err := provider.Get(ctx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	return truncateSummary(fmt.Sprintf("Удалить встречу «%s» %s", event.Title, event.Start.In(a.loc).Format("02.01 15:04"))), nil
 }
 
 func runCalendarList(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {

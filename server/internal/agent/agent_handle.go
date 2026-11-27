@@ -281,7 +281,7 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 		*names = append(*names, call.Name)
 	}
 	start := time.Now()
-	out, err := t.run(ctx, a, tc, call.Input)
+	out, err := a.invoke(ctx, tc, call.Name, t, call.Input)
 	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" {
 		// Memory content is personal: never put a fact or search query in logs.
 		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "err", err)

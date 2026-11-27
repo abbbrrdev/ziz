@@ -94,7 +94,7 @@ var cyrillicScanExcludeLines = map[string]map[int]bool{
 	"internal/app/telegram.go":          {70: true},
 	"internal/app/telegram_business.go": {299: true},
 	"internal/app/mobile_http.go":       {294: true, 359: true},
-	"internal/app/mobile_chat.go":       {296: true, 304: true},
+	"internal/app/mobile_chat.go":       {313: true, 321: true},
 	"internal/app/mobile_skills.go":     {90: true},
 }
 

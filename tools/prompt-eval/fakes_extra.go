@@ -218,8 +218,7 @@ func (evalMyData) Export(context.Context, string) error { return nil }
 func (evalMyData) RequestDelete(context.Context, string) (string, error) {
 	return "Подтвердите удаление тестовых данных.", nil
 }
-func (evalMyData) ConfirmDelete(string) bool { return true }
-func (evalMyData) Delete(context.Context, string, string) (string, error) {
+func (evalMyData) Delete(context.Context, string) (string, error) {
 	return "Тестовые данные удалены.", nil
 }
 func (evalMyData) DeleteDocuments(context.Context, string) (int, error) { return 0, nil }

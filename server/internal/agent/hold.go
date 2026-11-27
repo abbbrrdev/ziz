@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -59,8 +60,19 @@ func holdTools() []tool {
 				"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"},
 				"task_id":{"type":"string","description":"если это шаг существующего долгого дела — его id"}}}`),
 		},
-		run: runHoldForMe,
+		run:            runHoldForMe,
+		confirmSummary: holdForMeSummary,
 	}}
+}
+
+// holdForMeSummary builds the confirmation card's text from the tool's own
+// arguments (docs/security-audit-2026-11.md #9), never the model's words.
+func holdForMeSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
+	var p struct{ Business, Goal string }
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	return truncateSummary(fmt.Sprintf("Повисеть на линии «%s»: %s", p.Business, p.Goal)), nil
 }
 
 func runHoldForMe(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {

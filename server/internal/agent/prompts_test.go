@@ -93,12 +93,9 @@ type fakeMyData struct{}
 func (fakeMyData) Summary(context.Context, string) (string, error)       { return "", nil }
 func (fakeMyData) Export(context.Context, string) error                  { return nil }
 func (fakeMyData) RequestDelete(context.Context, string) (string, error) { return "", nil }
-func (fakeMyData) ConfirmDelete(string) bool                             { return false }
-func (fakeMyData) Delete(context.Context, string, string) (string, error) {
-	return "", nil
-}
-func (fakeMyData) DeleteDocuments(context.Context, string) (int, error) { return 0, nil }
-func (fakeMyData) DeleteSites(context.Context, string) (int, error)     { return 0, nil }
+func (fakeMyData) Delete(context.Context, string) (string, error)        { return "", nil }
+func (fakeMyData) DeleteDocuments(context.Context, string) (int, error)  { return 0, nil }
+func (fakeMyData) DeleteSites(context.Context, string) (int, error)      { return 0, nil }
 
 type fakeFlights struct{}
 
