@@ -219,6 +219,8 @@
   "sites.ui.meetup_host": "I can host at my place",
   "sites.ui.meetup_host_note": "Address or anything important (optional)",
   "mobile.login_required": "App sign-in required",
+  "mobile.auth_handle_required": "Enter a handle",
+  "mobile.auth_credentials_required": "Enter a handle and code",
   "mobile.session_expired": "Session expired, sign in again",
   "mobile.technical_error": "Technical error, try again later",
   "mobile.too_many_device_requests": "Too many requests from this device, try again in an hour",

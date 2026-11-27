@@ -220,6 +220,8 @@
   "sites.ui.meetup_host": "Могу принять у себя",
   "sites.ui.meetup_host_note": "Адрес или важные детали (необязательно)",
   "mobile.login_required": "Нужен вход в приложение",
+  "mobile.auth_handle_required": "Укажите handle",
+  "mobile.auth_credentials_required": "Укажите handle и код",
   "mobile.session_expired": "Сессия истекла, войдите заново",
   "mobile.technical_error": "Техническая ошибка, попробуйте позже",
   "mobile.too_many_device_requests": "Слишком много запросов с этого устройства, попробуйте через час",

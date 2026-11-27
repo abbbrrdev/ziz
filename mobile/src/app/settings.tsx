@@ -13,6 +13,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
 import { useT } from '@/i18n';
 import { forgetPushToken, getPermissionStatus, supportsPush, syncPushToken } from '@/lib/push';
+import { auth } from '@/api/http';
 import { useSettings, type Appearance, type LanguageSetting } from '@/store/settings';
 import { useColors } from '@/theme/use-theme';
 
@@ -48,7 +49,10 @@ export default function SettingsScreen() {
   }
 
   async function onSignOut() {
-    if (s.serverUrl && s.token) await forgetPushToken(s.serverUrl, s.token);
+    if (s.serverUrl && s.token) {
+      await forgetPushToken(s.serverUrl, s.token);
+      await auth.logout(s.serverUrl, s.token);
+    }
     s.signOut();
     qc.clear();
   }

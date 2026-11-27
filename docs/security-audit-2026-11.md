@@ -109,3 +109,10 @@
 - **Шифрование:** AES-GCM с nonce (`server/internal/crypt/crypt.go:32-43`); memory и group history зашифрованы (`server/internal/memory/storage.go:111-126`, `server/internal/grouphistory/history.go:302-323`), `business.json` целиком (`server/internal/business/business.go:326-339`), Google encrypts значения, но map handles видимы (`server/internal/google/google.go:163-184`), connectors — поля токенов, metadata открыты (`server/internal/connector/connector.go:79-105`), Platonus — пароль (`server/internal/platonus/store.go:65-76`). `groups.json` содержит опросы и голоса (`server/internal/group/group.go:93-127`); состав таблиц WhatsApp отдельно не исследовался.
 - **История Git:** `git log --all -p` для `.env` не вернул изменений. Машинный просмотр добавленных строк всей доступной истории по характерным форматам OpenAI/GitHub/Google/Slack и PEM нашёл один маркер в документации `docs/tasks/todo/task-28.md` (commit `0dafd05`): это шаблон поиска, без тела ключа. Значения не выводились; другие форматы, недоступные refs и бинарные данные могут быть пропущены.
 - **Порты botest:** конфигурационные дефолты HTTP `127.0.0.1:8787` и public `127.0.0.1:8790` (`server/internal/config/config.go:365`, `server/internal/config/config_secrets.go:15`); desktop и iMessage — условные `ZIZ_DESKTOP_ADDR`/`ZIZ_IMESSAGE_ADDR` (`server/internal/config/config.go:102,131`). При включённой телефонии SIP и RTP открывают UDP/IPv4 на всех интерфейсах с выбранными ОС портами (`server/internal/voice/dialer.go:77`, `server/internal/voice/call.go:296`, `server/internal/voice/incoming.go:173`); эти порты нельзя вывести численно из кода. Сервис `server/deploy/ziz.service` не задаёт сетевые адреса или firewall. Это не измерение сервера: `.env`, proxy/Funnel, SIP, firewall и реальные слушатели могут менять картину. Сервер не опрашивался.
+
+
+## Статус исправлений в worktree codex/security-fixes
+
+- №2 и №6 выполнены и покрыты Go-тестами.
+- №3+№4 выполнены и покрыты полным `go vet ./... && go test ./...`; см. коммит security-fixes. Принятый остаточный риск №2 описан выше.
+- №10 — безопасные Gmail/OAuth логи и рекомендации по доступу и сроку хранения журнала; исправления впереди.

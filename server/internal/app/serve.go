@@ -252,6 +252,7 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	a.registerMyDataRoutes()
 	if a.cfg.Mobile {
 		a.registerMobileRoutes(r)
+		a.startMobileAuthDelivery(ctx, wg)
 	}
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)

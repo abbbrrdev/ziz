@@ -218,6 +218,8 @@
   "sites.ui.meetup_host": "Өзімде қабылдай аламын",
   "sites.ui.meetup_host_note": "Мекенжай немесе маңызды ескертпе (міндетті емес)",
   "mobile.login_required": "Қолданбаға кіру керек",
+  "mobile.auth_handle_required": "Handle көрсетіңіз",
+  "mobile.auth_credentials_required": "Handle мен кодты көрсетіңіз",
   "mobile.session_expired": "Сессия мерзімі өтті, қайта кір",
   "mobile.technical_error": "Техникалық қате, сәлден соң қайта көр",
   "mobile.too_many_device_requests": "Бұл құрылғыдан тым көп сұрау, бір сағаттан соң қайта көр",
