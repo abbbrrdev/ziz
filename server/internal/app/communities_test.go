@@ -23,7 +23,7 @@ func newCommunityTestSetup(t *testing.T, tgHandler http.HandlerFunc) (*community
 	if err != nil {
 		t.Fatal(err)
 	}
-	commStore, err := communities.Open(t.TempDir(), []string{"футбол", "бег"}, 2)
+	commStore, err := communities.Open(t.TempDir(), testKey, []string{"футбол", "бег"}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

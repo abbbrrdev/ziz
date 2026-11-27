@@ -418,7 +418,7 @@ func setup() (*app, error) {
 		a.boardgamesStore = bgStore
 	}
 	if cfg.Communities {
-		commStore, err := communities.Open(cfg.DataDir, cfg.CommunityTopics, cfg.CommunityReportThreshold)
+		commStore, err := communities.Open(cfg.DataDir, cfg.SecretKey, cfg.CommunityTopics, cfg.CommunityReportThreshold)
 		if err != nil {
 			return nil, fmt.Errorf("communities: %w", err)
 		}
