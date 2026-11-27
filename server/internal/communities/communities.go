@@ -89,7 +89,7 @@ func Open(dir string, key []byte, topics []string, reportThreshold int) (*Store,
 	}
 	s := &Store{path: filepath.Join(dir, "communities.json"), key: append([]byte(nil), key...), now: time.Now, topics: clean, reportThreshold: reportThreshold}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "communities", backupDir, &s.disk); err != nil {
 		return nil, fmt.Errorf("communities.json: %w", err)
 	}
 	return s, nil
@@ -260,7 +260,7 @@ func (s *Store) byIDLocked(id string) int {
 }
 
 func (s *Store) saveLocked() error {
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "communities", s.disk)
 }
 
 func randomID() (string, error) {

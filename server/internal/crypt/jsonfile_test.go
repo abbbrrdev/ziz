@@ -20,11 +20,11 @@ func TestSaveLoadJSONRoundTrip(t *testing.T) {
 	path := filepath.Join(dir, "state.json")
 	key := testKey()
 	want := testRecord{Name: "секрет", N: 42}
-	if err := SaveJSON(path, key, want); err != nil {
+	if err := SaveJSON(path, key, "test", want); err != nil {
 		t.Fatal(err)
 	}
 	var got testRecord
-	if err := LoadJSON(path, key, &got); err != nil {
+	if err := LoadJSON(path, key, "test", &got); err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
@@ -35,7 +35,7 @@ func TestSaveLoadJSONRoundTrip(t *testing.T) {
 func TestSaveJSONNeverWritesPlaintextMarker(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
-	if err := SaveJSON(path, testKey(), testRecord{Name: "очень секретное имя", N: 1}); err != nil {
+	if err := SaveJSON(path, testKey(), "test", testRecord{Name: "очень секретное имя", N: 1}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -49,7 +49,7 @@ func TestSaveJSONNeverWritesPlaintextMarker(t *testing.T) {
 
 func TestLoadJSONMissingFileIsErrNotExist(t *testing.T) {
 	var v testRecord
-	err := LoadJSON(filepath.Join(t.TempDir(), "missing.json"), testKey(), &v)
+	err := LoadJSON(filepath.Join(t.TempDir(), "missing.json"), testKey(), "test", &v)
 	if !os.IsNotExist(err) {
 		t.Fatalf("err = %v, want os.ErrNotExist", err)
 	}
@@ -58,13 +58,13 @@ func TestLoadJSONMissingFileIsErrNotExist(t *testing.T) {
 func TestLoadJSONWrongKeyFails(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state.json")
-	if err := SaveJSON(path, testKey(), testRecord{Name: "x"}); err != nil {
+	if err := SaveJSON(path, testKey(), "test", testRecord{Name: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	other := testKey()
 	other[0] ^= 1
 	var v testRecord
-	if err := LoadJSON(path, other, &v); err == nil {
+	if err := LoadJSON(path, other, "test", &v); err == nil {
 		t.Fatal("want an error decrypting with the wrong key")
 	}
 }
@@ -76,7 +76,7 @@ func TestLoadJSONRejectsPlainJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v testRecord
-	if err := LoadJSON(path, testKey(), &v); err == nil {
+	if err := LoadJSON(path, testKey(), "test", &v); err == nil {
 		t.Fatal("LoadJSON must not silently accept a plaintext file — that's LoadOrMigrateJSON's job")
 	}
 }
@@ -92,7 +92,7 @@ func TestLoadOrMigrateJSONMigratesLegacyPlaintext(t *testing.T) {
 	key := testKey()
 
 	var v testRecord
-	migrated, err := LoadOrMigrateJSON(path, key, backup, &v)
+	migrated, err := LoadOrMigrateJSON(path, key, "test", backup, &v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestLoadOrMigrateJSONMigratesLegacyPlaintext(t *testing.T) {
 
 	// A normal LoadJSON on the now-encrypted path works.
 	var reloaded testRecord
-	if err := LoadJSON(path, key, &reloaded); err != nil {
+	if err := LoadJSON(path, key, "test", &reloaded); err != nil {
 		t.Fatal(err)
 	}
 	if reloaded != v {
@@ -143,7 +143,7 @@ func TestLoadOrMigrateJSONIsIdempotent(t *testing.T) {
 	key := testKey()
 
 	var v1 testRecord
-	if migrated, err := LoadOrMigrateJSON(path, key, backup, &v1); err != nil || !migrated {
+	if migrated, err := LoadOrMigrateJSON(path, key, "test", backup, &v1); err != nil || !migrated {
 		t.Fatalf("first migration: migrated=%v err=%v", migrated, err)
 	}
 	encryptedBytes, err := os.ReadFile(path)
@@ -153,7 +153,7 @@ func TestLoadOrMigrateJSONIsIdempotent(t *testing.T) {
 
 	// A second run (service restart) must not re-migrate or alter the file.
 	var v2 testRecord
-	migrated, err := LoadOrMigrateJSON(path, key, backup, &v2)
+	migrated, err := LoadOrMigrateJSON(path, key, "test", backup, &v2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestLoadOrMigrateJSONIsIdempotent(t *testing.T) {
 func TestLoadOrMigrateJSONMissingFileIsNoop(t *testing.T) {
 	dir := t.TempDir()
 	var v testRecord
-	migrated, err := LoadOrMigrateJSON(filepath.Join(dir, "missing.json"), testKey(), filepath.Join(dir, "backup"), &v)
+	migrated, err := LoadOrMigrateJSON(filepath.Join(dir, "missing.json"), testKey(), "test", filepath.Join(dir, "backup"), &v)
 	if err != nil || migrated {
 		t.Fatalf("migrated=%v err=%v, want false/nil", migrated, err)
 	}
@@ -193,7 +193,7 @@ func TestLoadOrMigrateJSONCorruptFileErrorsWithoutTouchingDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v testRecord
-	migrated, err := LoadOrMigrateJSON(path, testKey(), backup, &v)
+	migrated, err := LoadOrMigrateJSON(path, testKey(), "test", backup, &v)
 	if err == nil {
 		t.Fatal("want an error for a corrupt file")
 	}
@@ -214,10 +214,10 @@ func TestSaveLoadBytesRoundTrip(t *testing.T) {
 	path := filepath.Join(dir, "photo.enc")
 	key := testKey()
 	data := []byte{0xff, 0xd8, 0xff, 0xe0, 1, 2, 3} // not real JPEG, just binary content
-	if err := SaveBytes(path, key, data); err != nil {
+	if err := SaveBytes(path, key, "test", data); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadBytes(path, key)
+	got, err := LoadBytes(path, key, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,14 +236,14 @@ func TestLoadOrMigrateBytesMigratesLegacyBinary(t *testing.T) {
 	}
 	key := testKey()
 	validateAny := func([]byte) bool { return true }
-	got, migrated, err := LoadOrMigrateBytes(path, key, backup, validateAny)
+	got, migrated, err := LoadOrMigrateBytes(path, key, "test", backup, validateAny)
 	if err != nil || !migrated {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
 	if string(got) != string(data) {
 		t.Fatalf("got %v, want %v", got, data)
 	}
-	reread, err := LoadBytes(path, key)
+	reread, err := LoadBytes(path, key, "test")
 	if err != nil || string(reread) != string(data) {
 		t.Fatalf("reread=%v err=%v", reread, err)
 	}
@@ -284,17 +284,17 @@ func TestMigrateFileMigratesWithoutReturningPlaintext(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := testKey()
-	migrated, err := MigrateFile(path, key, backup, func([]byte) bool { return true })
+	migrated, err := MigrateFile(path, key, "test", backup, func([]byte) bool { return true })
 	if err != nil || !migrated {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
-	got, err := LoadBytes(path, key)
+	got, err := LoadBytes(path, key, "test")
 	if err != nil || string(got) != string(data) {
 		t.Fatalf("got=%v err=%v", got, err)
 	}
 
 	// Second call: already encrypted, not migrated again.
-	migrated, err = MigrateFile(path, key, backup, func([]byte) bool { return true })
+	migrated, err = MigrateFile(path, key, "test", backup, func([]byte) bool { return true })
 	if err != nil || migrated {
 		t.Fatalf("second call: migrated=%v err=%v, want false/nil", migrated, err)
 	}
@@ -312,7 +312,7 @@ func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
 		if err := os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+		if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
 			t.Fatalf("%s: migrated=%v err=%v", name, migrated, err)
 		}
 		got, err := os.ReadFile(filepath.Join(backup, name))
@@ -325,7 +325,7 @@ func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
 	if err := os.WriteFile(path, replacement, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err == nil || migrated {
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err == nil || migrated {
 		t.Fatalf("existing backup must prevent migration: migrated=%v err=%v", migrated, err)
 	}
 	got, _ := os.ReadFile(path)
@@ -352,7 +352,7 @@ func TestMigrationReusesMatchingBackup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(backup, "state.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
 }
@@ -375,10 +375,76 @@ func TestMigrationRelativeDataPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	backup := filepath.Join(relDir, "backup")
-	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), backup, json.Valid); err != nil || !migrated {
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
 	if _, err := os.Stat(filepath.Join(backup, "nested", "state.json")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMigrationRejectsDamagedEnvelope(t *testing.T) {
+	for _, raw := range []string{`{"version":2,"ciphertext":"x"}`, `{"version":1,"ciphertext":""}`, `{"version":1,"ciphertext":`} {
+		t.Run(raw, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "data.json")
+			if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", filepath.Join(dir, "backup"), func([]byte) bool { return true })
+			if err == nil || migrated {
+				t.Fatalf("expected rejection, got migrated=%v err=%v", migrated, err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != raw {
+				t.Fatalf("original changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestFileContextIsolation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	if err := SaveBytes(path, testKey(), "first", []byte("secret")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBytes(path, testKey(), "second"); err == nil {
+		t.Fatal("wrong context accepted")
+	}
+}
+
+func TestLegacyEnvelopeReadThenSaveUsesV2(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	legacy, err := Encrypt(testKey(), []byte(`{"name":"legacy","n":7}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(EncryptedFile{Version: 1, Ciphertext: legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var value testRecord
+	if _, err := LoadOrMigrateJSON(path, testKey(), "test", filepath.Join(filepath.Dir(path), "backup"), &value); err != nil {
+		t.Fatal(err)
+	}
+	if value.Name != "legacy" || value.N != 7 {
+		t.Fatalf("unexpected legacy content: %+v", value)
+	}
+	if err := SaveJSON(path, testKey(), "test", value); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env EncryptedFile
+	if err := json.Unmarshal(b, &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Version != 1 || !strings.HasPrefix(env.Ciphertext, "ziz2:") {
+		t.Fatal("new save did not preserve envelope and write v2 ciphertext")
 	}
 }

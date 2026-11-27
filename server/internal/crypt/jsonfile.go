@@ -44,20 +44,20 @@ type EncryptedFile struct {
 // SaveJSON encrypts v as JSON and atomically writes the envelope to path
 // (temp file + rename, same pattern as every unencrypted store already
 // uses). 0600 — only the service's own user can read it even without the key.
-func SaveJSON(path string, key []byte, v any) error {
+func SaveJSON(path string, key []byte, context string, v any) error {
 	plain, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	return SaveBytes(path, key, plain)
+	return SaveBytes(path, key, context, plain)
 }
 
 // SaveBytes is SaveJSON for data that is already a byte slice (photos,
 // documents) — it skips JSON-marshaling (and the base64 that would add to
 // []byte) the payload a second time; the envelope itself still base64s the
 // ciphertext once, same as SaveJSON.
-func SaveBytes(path string, key, plain []byte) error {
-	ciphertext, err := Encrypt(key, plain)
+func SaveBytes(path string, key []byte, context string, plain []byte) error {
+	ciphertext, err := EncryptContext(key, context, plain)
 	if err != nil {
 		return err
 	}
@@ -76,8 +76,8 @@ func SaveBytes(path string, key, plain []byte) error {
 // missing file returns the underlying os.ErrNotExist (errors.Is works),
 // matching os.ReadFile's convention so callers keep their existing
 // "no state yet" branch unchanged.
-func LoadJSON(path string, key []byte, v any) error {
-	plain, err := LoadBytes(path, key)
+func LoadJSON(path string, key []byte, context string, v any) error {
+	plain, err := LoadBytes(path, key, context)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func LoadJSON(path string, key []byte, v any) error {
 
 // LoadBytes is LoadJSON without the final JSON decode — for photos/documents
 // stored as raw encrypted bytes.
-func LoadBytes(path string, key []byte) ([]byte, error) {
+func LoadBytes(path string, key []byte, context string) ([]byte, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func LoadBytes(path string, key []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s is not a recognized encrypted file", path)
 	}
-	plain, err := Decrypt(key, env.Ciphertext)
+	plain, err := DecryptContext(key, context, env.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt %s: %w", path, err)
 	}
@@ -110,13 +110,19 @@ func parseEnvelope(raw []byte) (EncryptedFile, bool) {
 	return env, true
 }
 
+// LooksLikeEncryptedFile conservatively identifies even malformed envelopes.
+// An ambiguous legacy file is rejected rather than overwritten.
+func LooksLikeEncryptedFile(raw []byte) bool {
+	return bytes.Contains(raw, []byte(`"ciphertext"`))
+}
+
 // LoadOrMigrateJSON loads path into v, transparently migrating a legacy
 // plaintext JSON file to the encrypted envelope SaveJSON/LoadJSON use. See
 // LoadOrMigrateBytes for the exact migration sequence (copy → encrypt →
 // verify → atomic replace) — this is that same sequence with a JSON decode
 // on both ends, so v ends up populated either way.
-func LoadOrMigrateJSON(path string, key []byte, backupDir string, v any) (migrated bool, err error) {
-	plain, migrated, err := LoadOrMigrateBytes(path, key, backupDir, json.Valid)
+func LoadOrMigrateJSON(path string, key []byte, context string, backupDir string, v any) (migrated bool, err error) {
+	plain, migrated, err := LoadOrMigrateBytes(path, key, context, backupDir, json.Valid)
 	if err != nil {
 		return false, err
 	}
@@ -149,7 +155,7 @@ func LoadOrMigrateJSON(path string, key []byte, backupDir string, v any) (migrat
 //     atomic step. Any failure before this point leaves path's plaintext
 //     untouched; the backup copy already made in step 4 is left for the
 //     caller's retention policy to clean up later.
-func LoadOrMigrateBytes(path string, key []byte, backupDir string, validate func([]byte) bool) (plain []byte, migrated bool, err error) {
+func LoadOrMigrateBytes(path string, key []byte, context string, backupDir string, validate func([]byte) bool) (plain []byte, migrated bool, err error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
@@ -158,16 +164,19 @@ func LoadOrMigrateBytes(path string, key []byte, backupDir string, validate func
 		return nil, false, err
 	}
 	if env, ok := parseEnvelope(raw); ok {
-		plain, err := Decrypt(key, env.Ciphertext)
+		plain, err := DecryptContext(key, context, env.Ciphertext)
 		if err != nil {
 			return nil, false, fmt.Errorf("decrypt %s: %w", path, err)
 		}
 		return plain, false, nil
 	}
+	if LooksLikeEncryptedFile(raw) {
+		return nil, false, fmt.Errorf("%s has a damaged or unsupported encrypted envelope", path)
+	}
 	if !validate(raw) {
 		return nil, false, fmt.Errorf("%s is neither a valid encrypted file nor valid plaintext — refusing to touch it", path)
 	}
-	if err := migrateToEncrypted(path, key, backupDir, raw); err != nil {
+	if err := migrateToEncrypted(path, key, context, backupDir, raw); err != nil {
 		return nil, false, err
 	}
 	return raw, true, nil
@@ -177,13 +186,13 @@ func LoadOrMigrateBytes(path string, key []byte, backupDir string, validate func
 // migration side effect, not the plaintext itself — e.g. encrypting many
 // existing per-document files at startup without holding each one's full
 // content around just to discard it.
-func MigrateFile(path string, key []byte, backupDir string, validate func([]byte) bool) (migrated bool, err error) {
-	_, migrated, err = LoadOrMigrateBytes(path, key, backupDir, validate)
+func MigrateFile(path string, key []byte, context string, backupDir string, validate func([]byte) bool) (migrated bool, err error) {
+	_, migrated, err = LoadOrMigrateBytes(path, key, context, backupDir, validate)
 	return migrated, err
 }
 
 // migrateToEncrypted implements steps 4–6 of LoadOrMigrateBytes' flow.
-func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) error {
+func migrateToEncrypted(path string, key []byte, context string, backupDir string, raw []byte) error {
 	rel, err := filepath.Rel(filepath.Dir(backupDir), path)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("backup %s: path must be inside the data directory", path)
@@ -210,7 +219,7 @@ func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) e
 	if !bytes.Equal(backup, raw) {
 		return fmt.Errorf("verify backup %s: existing backup differs from plaintext", path)
 	}
-	ciphertext, err := Encrypt(key, raw)
+	ciphertext, err := EncryptContext(key, context, raw)
 	if err != nil {
 		return fmt.Errorf("encrypt %s: %w", path, err)
 	}
@@ -232,7 +241,7 @@ func migrateToEncrypted(path string, key []byte, backupDir string, raw []byte) e
 		os.Remove(tmp)
 		return fmt.Errorf("verify migrated %s: wrote an invalid envelope", path)
 	}
-	verifyPlain, err := Decrypt(key, verifyEnv.Ciphertext)
+	verifyPlain, err := DecryptContext(key, context, verifyEnv.Ciphertext)
 	if err != nil || !bytes.Equal(verifyPlain, raw) {
 		os.Remove(tmp)
 		return fmt.Errorf("verify migrated %s: round-trip mismatch, aborting", path)

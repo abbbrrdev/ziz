@@ -15,7 +15,7 @@ func (s *Store) saveLocked(value disk) error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "sites", plain)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func (s *Store) saveLocked(value disk) error {
 func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardErr error) {
 	var env crypt.EncryptedFile
 	if json.Unmarshal(b, &env) == nil && env.Version == 1 && env.Ciphertext != "" {
-		plain, err := crypt.Decrypt(s.key, env.Ciphertext)
+		plain, err := crypt.DecryptContext(s.key, "sites", env.Ciphertext)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt sites.json: %w", err)
 		}
@@ -48,11 +48,14 @@ func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardE
 		}
 		return nil, nil
 	}
+	if crypt.LooksLikeEncryptedFile(b) {
+		return nil, fmt.Errorf("sites: damaged or unsupported encrypted envelope")
+	}
 	if err := json.Unmarshal(b, &s.disk); err != nil {
 		return err, nil
 	}
 	backupDir := crypt.PreEncryptBackupDir(dataDir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "sites", backupDir, &s.disk); err != nil {
 		return nil, fmt.Errorf("migrate sites.json: %w", err)
 	}
 	return nil, nil

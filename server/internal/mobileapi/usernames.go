@@ -55,7 +55,7 @@ func OpenUsernameStore(dataDir string, key []byte) (*UsernameStore, error) {
 	if err := json.Unmarshal(b, &wrapped); err != nil {
 		return nil, fmt.Errorf("mobileapi: parse usernames file: %w", err)
 	}
-	plain, err := crypt.Decrypt(key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(key, "mobile-usernames", wrapped.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("mobileapi: decrypt usernames file: %w", err)
 	}
@@ -76,7 +76,7 @@ func (s *UsernameStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "mobile-usernames", plain)
 	if err != nil {
 		return err
 	}

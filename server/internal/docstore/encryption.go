@@ -3,7 +3,6 @@ package docstore
 import (
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/rauan/ziz/internal/crypt"
@@ -20,7 +19,7 @@ import (
 func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardErr error) {
 	var env crypt.EncryptedFile
 	if json.Unmarshal(b, &env) == nil && env.Version == 1 && env.Ciphertext != "" {
-		plain, err := crypt.Decrypt(s.key, env.Ciphertext)
+		plain, err := crypt.DecryptContext(s.key, "docstore-index", env.Ciphertext)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt docs.json: %w", err)
 		}
@@ -29,11 +28,14 @@ func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardE
 		}
 		return nil, nil
 	}
+	if crypt.LooksLikeEncryptedFile(b) {
+		return nil, fmt.Errorf("docstore: damaged or unsupported encrypted envelope")
+	}
 	if err := json.Unmarshal(b, &s.disk); err != nil {
 		return err, nil
 	}
 	backupDir := crypt.PreEncryptBackupDir(dataDir, time.Now())
-	if _, err := crypt.MigrateFile(s.path, s.key, backupDir, json.Valid); err != nil {
+	if _, err := crypt.MigrateFile(s.path, s.key, "docstore-index", backupDir, json.Valid); err != nil {
 		return nil, fmt.Errorf("migrate docs.json: %w", err)
 	}
 	return nil, nil
@@ -42,19 +44,18 @@ func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardE
 // migrateBlobsLocked encrypts every known document's spec.json and rendered
 // file that is still legacy plaintext. Called once at Open, after docs.json
 // itself is loaded — s.disk.Docs is the only source of valid document ids,
-// so this never has to list directories or guess at content. A single
-// document's migration failure is logged and skipped rather than blocking
-// startup — same "optional feature store" resilience as the index itself;
-// the next Open retries it.
-func (s *Store) migrateBlobsLocked() {
+// so this never has to list directories or guess at content. Errors must
+// stop Open so unreadable encrypted data is never silently ignored.
+func (s *Store) migrateBlobsLocked() error {
 	backupDir := crypt.PreEncryptBackupDir(s.dir, time.Now())
 	alwaysValid := func([]byte) bool { return true }
 	for _, d := range s.disk.Docs {
-		if _, err := crypt.MigrateFile(s.specPath(d.ID), s.key, backupDir, json.Valid); err != nil {
-			slog.Default().Error("docstore: migrate spec", "id", d.ID, "err", err)
+		if _, err := crypt.MigrateFile(s.specPath(d.ID), s.key, "docstore-spec", backupDir, json.Valid); err != nil {
+			return fmt.Errorf("docstore: migrate spec %s: %w", d.ID, err)
 		}
-		if _, err := crypt.MigrateFile(s.filePath(d.ID, d.Kind), s.key, backupDir, alwaysValid); err != nil {
-			slog.Default().Error("docstore: migrate file", "id", d.ID, "err", err)
+		if _, err := crypt.MigrateFile(s.filePath(d.ID, d.Kind), s.key, "docstore-file", backupDir, alwaysValid); err != nil {
+			return fmt.Errorf("docstore: migrate file %s: %w", d.ID, err)
 		}
 	}
+	return nil
 }

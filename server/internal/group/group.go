@@ -123,7 +123,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	s := &Store{path: filepath.Join(dir, "groups.json"), key: append([]byte(nil), key...)}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "group", backupDir, &s.disk); err != nil {
 		return nil, fmt.Errorf("groups.json: %w", err)
 	}
 	if s.disk.Groups == nil {
@@ -173,7 +173,7 @@ func (s *Store) MarkTestWarned(groupID string) (bool, error) {
 }
 
 func (s *Store) saveLocked() error {
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "group", s.disk)
 }
 
 func newID() string {

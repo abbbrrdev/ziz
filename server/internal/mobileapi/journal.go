@@ -100,7 +100,7 @@ func (j *Journal) readLocked(handle string) (journalFile, error) {
 	if err := json.Unmarshal(b, &wrapped); err != nil {
 		return journalFile{}, fmt.Errorf("mobileapi: parse journal: %w", err)
 	}
-	plain, err := crypt.Decrypt(j.key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(j.key, "mobile-journal", wrapped.Ciphertext)
 	if err != nil {
 		return journalFile{}, fmt.Errorf("mobileapi: decrypt journal: %w", err)
 	}
@@ -117,7 +117,7 @@ func (j *Journal) writeLocked(handle string, f journalFile) error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(j.key, plain)
+	ciphertext, err := crypt.EncryptContext(j.key, "mobile-journal", plain)
 	if err != nil {
 		return err
 	}

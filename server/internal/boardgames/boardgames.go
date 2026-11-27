@@ -92,7 +92,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	s := &Store{path: filepath.Join(dir, "boardgames.json"), dir: dir, key: append([]byte(nil), key...), now: time.Now}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "boardgames", backupDir, &s.disk); err != nil {
 		return nil, fmt.Errorf("boardgames.json: %w", err)
 	}
 	return s, nil
@@ -256,7 +256,7 @@ func (s *Store) byIDLocked(id string) int {
 }
 
 func (s *Store) saveLocked() error {
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "boardgames", s.disk)
 }
 
 func randomID() (string, error) {

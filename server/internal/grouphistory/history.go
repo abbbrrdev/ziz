@@ -303,7 +303,7 @@ func (s *Store) encryptJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	encoded, err := crypt.Encrypt(s.key, plain)
+	encoded, err := crypt.EncryptContext(s.key, "group-history", plain)
 	if err != nil {
 		return err
 	}
@@ -311,7 +311,7 @@ func (s *Store) encryptJSON(path string, value any) error {
 }
 
 func (s *Store) decryptJSON(encoded []byte, value any) error {
-	plain, err := crypt.Decrypt(s.key, string(encoded))
+	plain, err := crypt.DecryptContext(s.key, "group-history", string(encoded))
 	if err != nil {
 		return err
 	}

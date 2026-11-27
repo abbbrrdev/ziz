@@ -99,10 +99,10 @@ func Open(dir string, key []byte) (*Store, error) {
 		path: filepath.Join(dir, "onboarding.json"), waitPath: filepath.Join(dir, "waitlist.json"), now: time.Now, key: append([]byte(nil), key...),
 		disk: admissionDisk{Users: map[string]User{}, Invites: map[string]Invite{}},
 	}
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "onboarding-admissions", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, fmt.Errorf("onboarding: %w", err)
 	}
-	if _, err := crypt.LoadOrMigrateJSON(s.waitPath, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.wait); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.waitPath, s.key, "onboarding-waitlist", crypt.PreEncryptBackupDir(dir, time.Now()), &s.wait); err != nil {
 		return nil, fmt.Errorf("waitlist: %w", err)
 	}
 	if s.disk.Users == nil {
@@ -352,8 +352,8 @@ func (s *Store) DeleteUser(handle string) error {
 	return s.saveWaitlistLocked()
 }
 
-func (s *Store) saveAdmissionsLocked() error { return crypt.SaveJSON(s.path, s.key, s.disk) }
-func (s *Store) saveWaitlistLocked() error   { return crypt.SaveJSON(s.waitPath, s.key, s.wait) }
+func (s *Store) saveAdmissionsLocked() error { return crypt.SaveJSON(s.path, s.key, "onboarding-admissions", s.disk) }
+func (s *Store) saveWaitlistLocked() error   { return crypt.SaveJSON(s.waitPath, s.key, "onboarding-waitlist", s.wait) }
 
 func newCode() (string, error) {
 	b := make([]byte, 8)

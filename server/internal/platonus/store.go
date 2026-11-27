@@ -46,7 +46,7 @@ func Open(dir string, key []byte) (*Store, error) {
 		if s.rows[i].Password == "" {
 			continue
 		}
-		p, err := crypt.Decrypt(key, s.rows[i].Password)
+		p, err := crypt.DecryptContext(key, "platonus", s.rows[i].Password)
 		if err != nil {
 			return nil, err
 		}
@@ -62,7 +62,7 @@ func (s *Store) saveLocked() error {
 		if out[i].Password == "" {
 			continue
 		}
-		enc, err := crypt.Encrypt(s.key, []byte(out[i].Password))
+		enc, err := crypt.EncryptContext(s.key, "platonus", []byte(out[i].Password))
 		if err != nil {
 			return err
 		}

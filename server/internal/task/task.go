@@ -136,7 +136,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	s := &Store{path: filepath.Join(dir, "tasks.json"), dir: dir, key: append([]byte(nil), key...), now: time.Now}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.tasks); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "task", backupDir, &s.tasks); err != nil {
 		return nil, fmt.Errorf("tasks.json: %w", err)
 	}
 	return s, nil
@@ -146,7 +146,7 @@ func (s *Store) save() error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(s.path, s.key, s.tasks)
+	return crypt.SaveJSON(s.path, s.key, "task", s.tasks)
 }
 
 // Create starts a new active deal for owner.

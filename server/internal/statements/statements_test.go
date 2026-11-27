@@ -99,7 +99,7 @@ func TestStoreContainsOnlyConsentedSummary(t *testing.T) {
 	if strings.Contains(string(b), "Netflix") {
 		t.Fatal("stored summary contains plaintext")
 	}
-	plain, err := crypt.LoadBytes(filepath.Join(dir, "statements.json"), []byte("01234567890123456789012345678901"))
+	plain, err := crypt.LoadBytes(filepath.Join(dir, "statements.json"), []byte("01234567890123456789012345678901"), "statements")
 	if err != nil || strings.Contains(string(plain), "4400430012345678") || !strings.Contains(string(plain), "**** 5678") {
 		t.Fatalf("unsafe stored summary: %v", err)
 	}

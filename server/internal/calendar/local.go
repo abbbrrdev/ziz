@@ -38,7 +38,7 @@ func OpenStore(dir string, key []byte) (*Store, error) {
 	}
 	st := &Store{path: filepath.Join(dir, "calendar.json"), dir: dir, key: append([]byte(nil), key...), s: map[string]*handleCal{}}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, backupDir, &st.s); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, "calendar", backupDir, &st.s); err != nil {
 		return nil, fmt.Errorf("calendar.json: %w", err)
 	}
 	return st, nil
@@ -48,7 +48,7 @@ func (st *Store) save() error {
 	if err := os.MkdirAll(st.dir, 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(st.path, st.key, st.s)
+	return crypt.SaveJSON(st.path, st.key, "calendar", st.s)
 }
 
 func (st *Store) handleLocked(handle string) *handleCal {

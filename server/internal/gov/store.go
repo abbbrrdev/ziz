@@ -62,7 +62,7 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "gov.json"), key: append([]byte(nil), key...)}
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "gov", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -72,7 +72,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "gov", s.disk)
 }
 
 // Add creates or replaces a document of the same type and vehicle. Changing

@@ -130,7 +130,7 @@ func Open(dir string, ttlDays int, key []byte) (*Store, error) {
 	if encrypted.Version != 1 || encrypted.Ciphertext == "" {
 		return nil, errors.New("business.json is not encrypted; remove it before enabling Telegram Business")
 	}
-	plain, err := crypt.Decrypt(s.key, encrypted.Ciphertext)
+	plain, err := crypt.DecryptContext(s.key, "business", encrypted.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt business.json: %w", err)
 	}
@@ -327,7 +327,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "business", plain)
 	if err != nil {
 		return fmt.Errorf("encrypt business.json: %w", err)
 	}

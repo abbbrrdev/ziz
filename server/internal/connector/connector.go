@@ -63,14 +63,14 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	for i := range s.rows {
 		if s.rows[i].Token != "" {
-			p, e := crypt.Decrypt(key, s.rows[i].Token)
+			p, e := crypt.DecryptContext(key, "connector", s.rows[i].Token)
 			if e != nil {
 				return nil, e
 			}
 			s.rows[i].Token = string(p)
 		}
 		if s.rows[i].RefreshToken != "" {
-			p, e := crypt.Decrypt(key, s.rows[i].RefreshToken)
+			p, e := crypt.DecryptContext(key, "connector", s.rows[i].RefreshToken)
 			if e != nil {
 				return nil, e
 			}
@@ -83,14 +83,14 @@ func (s *Store) saveLocked() error {
 	out := slices.Clone(s.rows)
 	for i := range out {
 		if out[i].Token != "" {
-			x, e := crypt.Encrypt(s.key, []byte(out[i].Token))
+			x, e := crypt.EncryptContext(s.key, "connector", []byte(out[i].Token))
 			if e != nil {
 				return e
 			}
 			out[i].Token = x
 		}
 		if out[i].RefreshToken != "" {
-			x, e := crypt.Encrypt(s.key, []byte(out[i].RefreshToken))
+			x, e := crypt.EncryptContext(s.key, "connector", []byte(out[i].RefreshToken))
 			if e != nil {
 				return e
 			}

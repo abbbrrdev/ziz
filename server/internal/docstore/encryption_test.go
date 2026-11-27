@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/docgen"
 )
 
@@ -161,5 +162,43 @@ func TestResolvePhotosMigratesLegacyPlaintextPendingPhoto(t *testing.T) {
 	}
 	if strings.Contains(string(onDisk), "личные") {
 		t.Fatalf("plaintext still on disk after migration: %s", onDisk)
+	}
+}
+
+func TestOpenRejectsUnreadableEncryptedBlob(t *testing.T) {
+	for _, blob := range []string{"spec", "file"} {
+		t.Run(blob, func(t *testing.T) {
+			dir := t.TempDir()
+			s, err := Open(dir, testKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := Doc{ID: "d1", Kind: docgen.Xlsx}
+			s.disk.Docs = []Doc{doc}
+			if err := s.saveLocked(); err != nil {
+				t.Fatal(err)
+			}
+			path, context := s.specPath(doc.ID), "docstore-spec"
+			if blob == "file" {
+				path, context = s.filePath(doc.ID, doc.Kind), "docstore-file"
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := crypt.SaveBytes(path, []byte("11234567890123456789012345678901"), context, []byte("data")); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(dir, testKey); err == nil {
+				t.Fatal("expected unreadable blob to prevent opening")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || string(before) != string(after) {
+				t.Fatal("encrypted blob changed")
+			}
+		})
 	}
 }

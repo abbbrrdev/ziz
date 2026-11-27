@@ -153,7 +153,7 @@ func Open(dir string, cfg Config, key []byte, publicURL func(string) string) (*S
 		return nil, fmt.Errorf("google.json: %w", err)
 	}
 	for handle, enc := range stored {
-		pt, err := crypt.Decrypt(key, enc)
+		pt, err := crypt.DecryptContext(key, "google", enc)
 		if err != nil {
 			return nil, fmt.Errorf("google.json: decrypt %s: %w (wrong ZIZ_SECRET_KEY?)", handle, err)
 		}
@@ -173,7 +173,7 @@ func (s *Service) save() error {
 		if err != nil {
 			return err
 		}
-		enc, err := crypt.Encrypt(s.key, pt)
+		enc, err := crypt.EncryptContext(s.key, "google", pt)
 		if err != nil {
 			return err
 		}

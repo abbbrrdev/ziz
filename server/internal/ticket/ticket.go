@@ -66,12 +66,12 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "tickets.json"), key: append([]byte(nil), key...), now: time.Now}
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.tickets); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "ticket", crypt.PreEncryptBackupDir(dir, time.Now()), &s.tickets); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
-func (s *Store) saveLocked() error { return crypt.SaveJSON(s.path, s.key, s.tickets) }
+func (s *Store) saveLocked() error { return crypt.SaveJSON(s.path, s.key, "ticket", s.tickets) }
 func copyTicket(t Ticket) Ticket   { t.Messages = slices.Clone(t.Messages); return t }
 func id() string                   { b := make([]byte, 6); _, _ = rand.Read(b); return "t_" + hex.EncodeToString(b) }
 func (s *Store) Create(t Ticket) (Ticket, error) {

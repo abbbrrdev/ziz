@@ -93,7 +93,7 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "elders.json"), key: append([]byte(nil), key...)}
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "elder", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -103,7 +103,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "elder", s.disk)
 }
 
 // Add creates a new profile. All three consents always start false: a

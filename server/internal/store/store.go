@@ -134,7 +134,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	st := &Store{path: filepath.Join(dir, "state.json"), key: append([]byte(nil), key...), s: state{Users: map[string]*User{}}}
 	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, backupDir, &st.s); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, "state", backupDir, &st.s); err != nil {
 		return nil, fmt.Errorf("state.json: %w", err)
 	}
 	if st.s.Users == nil {
@@ -145,7 +145,7 @@ func Open(dir string, key []byte) (*Store, error) {
 
 // saveLocked must be called with mu held.
 func (st *Store) saveLocked() error {
-	return crypt.SaveJSON(st.path, st.key, st.s)
+	return crypt.SaveJSON(st.path, st.key, "state", st.s)
 }
 
 func (st *Store) Cursor() int64 {

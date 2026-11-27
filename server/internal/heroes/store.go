@@ -99,7 +99,7 @@ func OpenStore(dataDir string, key []byte) (*Store, error) {
 	if e.Version != 1 {
 		return nil, errors.New("heroes: unsupported envelope version")
 	}
-	plain, err := crypt.Decrypt(s.key, e.Ciphertext)
+	plain, err := crypt.DecryptContext(s.key, "heroes", e.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("heroes: decrypt: %w", err)
 	}
@@ -135,7 +135,7 @@ func (s *Store) save(d disk) error {
 	if err != nil {
 		return err
 	}
-	c, err := crypt.Encrypt(s.key, b)
+	c, err := crypt.EncryptContext(s.key, "heroes", b)
 	if err != nil {
 		return err
 	}

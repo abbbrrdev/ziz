@@ -107,7 +107,9 @@ func Open(dir string, key []byte) (*Store, error) {
 		s.disk = disk{}
 		return s, nil
 	}
-	s.migrateBlobsLocked()
+	if err := s.migrateBlobsLocked(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -120,7 +122,7 @@ func (s *Store) SetPerUserLimit(n int) {
 }
 
 func (s *Store) saveLocked() error {
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "docstore-index", s.disk)
 }
 
 func (s *Store) blobDir(id string) string  { return filepath.Join(s.dir, "docs", id) }
@@ -187,10 +189,10 @@ func (s *Store) writeBlob(id string, kind docgen.Kind, spec docgen.Spec, data []
 	if err != nil {
 		return err
 	}
-	if err := crypt.SaveBytes(s.specPath(id), s.key, specJSON); err != nil {
+	if err := crypt.SaveBytes(s.specPath(id), s.key, "docstore-spec", specJSON); err != nil {
 		return err
 	}
-	return crypt.SaveBytes(s.filePath(id, kind), s.key, data)
+	return crypt.SaveBytes(s.filePath(id, kind), s.key, "docstore-file", data)
 }
 
 // Create validates, renders and stores a brand-new document. It returns
@@ -304,7 +306,7 @@ func (s *Store) UpdatePatch(owner, id, title string, ops []docgen.XlsxPatchOp) (
 	if doc.Kind != docgen.Xlsx {
 		return Doc{}, nil, fmt.Errorf("patch-операции доступны только для xlsx, а этот документ — %s", doc.Kind)
 	}
-	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key)
+	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key, "docstore-spec")
 	if err != nil {
 		return Doc{}, nil, err
 	}
@@ -370,7 +372,7 @@ func (s *Store) Get(owner, id string) (Doc, docgen.Spec, error) {
 		return Doc{}, docgen.Spec{}, err
 	}
 	doc := s.disk.Docs[idx]
-	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key)
+	raw, err := crypt.LoadBytes(s.specPath(doc.ID), s.key, "docstore-spec")
 	if err != nil {
 		return Doc{}, docgen.Spec{}, err
 	}
@@ -425,7 +427,7 @@ func (s *Store) Export(owner string) ([]ExportedDoc, error) {
 		if err != nil {
 			return nil, err
 		}
-		data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key)
+		data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key, "docstore-file")
 		if err != nil {
 			return nil, err
 		}
@@ -482,7 +484,7 @@ func (s *Store) GetByToken(token string) (Doc, []byte, error) {
 	if !found {
 		return Doc{}, nil, ErrNotFound
 	}
-	data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key)
+	data, err := crypt.LoadBytes(s.filePath(doc.ID, doc.Kind), s.key, "docstore-file")
 	if err != nil {
 		return Doc{}, nil, err
 	}

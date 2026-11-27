@@ -60,7 +60,7 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "people.json"), key: append([]byte(nil), key...)}
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "people", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, fmt.Errorf("people.json: %w", err)
 	}
 	if s.disk.GoogleImports == nil {
@@ -73,7 +73,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(s.path, s.key, s.disk)
+	return crypt.SaveJSON(s.path, s.key, "people", s.disk)
 }
 
 // Upsert stores a person without duplicating the same owner/name pair.

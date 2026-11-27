@@ -30,7 +30,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	s := &Store{path: filepath.Join(dir, "statements.json"), owners: make(map[string][]Subscription), key: append([]byte(nil), key...)}
 	var d disk
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, crypt.PreEncryptBackupDir(dir, time.Now()), &d); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "statements", crypt.PreEncryptBackupDir(dir, time.Now()), &d); err != nil {
 		return nil, err
 	}
 	if d.Owners != nil {
@@ -70,7 +70,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return crypt.SaveJSON(s.path, s.key, disk{Owners: s.owners})
+	return crypt.SaveJSON(s.path, s.key, "statements", disk{Owners: s.owners})
 }
 
 func safeSubscriptions(in []Subscription) []Subscription {

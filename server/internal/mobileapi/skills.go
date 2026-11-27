@@ -63,7 +63,7 @@ func OpenSkillsStore(dataDir string, key []byte) (*SkillsStore, error) {
 	}
 	s := &SkillsStore{path: filepath.Join(dir, "skills.json"), dir: dir, key: append([]byte(nil), key...), d: skillsDisk{Overrides: map[string]map[string]bool{}}}
 	backupDir := crypt.PreEncryptBackupDir(dataDir, time.Now())
-	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, backupDir, &s.d); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "mobile-skills", backupDir, &s.d); err != nil {
 		return nil, fmt.Errorf("mobile/skills.json: %w", err)
 	}
 	if s.d.Overrides == nil {
@@ -73,7 +73,7 @@ func OpenSkillsStore(dataDir string, key []byte) (*SkillsStore, error) {
 }
 
 func (s *SkillsStore) saveLocked() error {
-	return crypt.SaveJSON(s.path, s.key, s.d)
+	return crypt.SaveJSON(s.path, s.key, "mobile-skills", s.d)
 }
 
 // enabledLocked is a skill's effective state for handle: the person's own
