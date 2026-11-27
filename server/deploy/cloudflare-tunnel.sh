@@ -31,7 +31,7 @@ if [[ -e $config_dir || -L $config_dir || -e $unit || -L $unit ]]; then
   echo 'Existing Ziz tunnel configuration found; refusing to overwrite it' >&2; exit 1
 fi
 if $dry_run; then
-  printf 'Would configure tunnel %s for %s -> http://127.0.0.1:8790\n' "$tunnel" "$hostname"
+  printf 'Would configure tunnel %s for %s -> http://127.0.0.1:8791\n' "$tunnel" "$hostname"
   printf 'Would install %s and %s, then enable and start ziz-cloudflared.service\n' "$config_dir" "$unit"
   echo 'DNS and Tailscale Funnel are unchanged; forwarded headers are not trusted by this script.'
   exit 0
@@ -45,7 +45,7 @@ tunnel: $tunnel
 credentials-file: $config_dir/credentials.json
 ingress:
   - hostname: $hostname
-    service: http://127.0.0.1:8790
+    service: http://127.0.0.1:8791
   - service: http_status:404
 EOF
 cat > "$unit" <<EOF

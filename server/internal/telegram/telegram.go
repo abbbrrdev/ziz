@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -22,11 +23,12 @@ import (
 const maxText = 4096 // Telegram limit per message
 
 type Client struct {
-	Token         string
-	BaseURL       string
-	HTTP          *http.Client
-	Log           *slog.Logger
-	IncludeGroups bool // only operator-mode callers opt in; private chat remains the default
+	lastSuccessfulPoll atomic.Int64
+	Token              string
+	BaseURL            string
+	HTTP               *http.Client
+	Log                *slog.Logger
+	IncludeGroups      bool // only operator-mode callers opt in; private chat remains the default
 }
 
 func New(token string, log *slog.Logger) *Client {
@@ -38,12 +40,12 @@ func New(token string, log *slog.Logger) *Client {
 
 // Message is one incoming text message from a private chat.
 type Message struct {
-	ChatID       int64
-	MessageID    int64
-	UserID       int64
-	ChatType     string
-	Username     string // without "@", may be empty
-	FirstName    string
+	ChatID    int64
+	MessageID int64
+	UserID    int64
+	ChatType  string
+	Username  string // without "@", may be empty
+	FirstName string
 	// LanguageCode is Telegram's IETF tag for the sender's client language
 	// (e.g. "en", "kk", "ru-RU") — see tgUser.LanguageCode.
 	LanguageCode string

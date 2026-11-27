@@ -10,7 +10,7 @@ printf '{}\n' > "$tmp/credentials.json"
 export PATH="$tmp/bin:$PATH"
 uuid=01234567-89ab-cdef-0123-456789abcdef
 out=$(bash "$script" --dry-run "$uuid" ziz.example.com "$tmp/credentials.json")
-[[ $out == *'http://127.0.0.1:8790'* && $out == *'Funnel are unchanged'* ]]
+[[ $out == *'http://127.0.0.1:8791'* && $out == *'Funnel are unchanged'* ]]
 for invalid in 'bad' 'a..example.com' '-a.example.com' 'a.example.com/bad'; do
   if bash "$script" --dry-run "$uuid" "$invalid" "$tmp/credentials.json" >/dev/null 2>&1; then
     echo "Accepted invalid hostname: $invalid" >&2; exit 1

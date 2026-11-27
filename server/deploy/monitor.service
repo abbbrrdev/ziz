@@ -1,0 +1,15 @@
+[Unit]
+Description=Ziz independent health monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/ziz-monitor.conf
+ExecStart=/usr/bin/python3 /usr/local/sbin/ziz-monitor
+StateDirectory=ziz-monitor
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

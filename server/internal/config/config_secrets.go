@@ -13,6 +13,7 @@ import (
 func loadPublicURLAndSecret(c *Config) error {
 	var err error
 	c.PublicAddr = get("ZIZ_PUBLIC_ADDR", "127.0.0.1:8790")
+	c.TunnelAddr = get("ZIZ_TUNNEL_ADDR", "127.0.0.1:8791")
 	c.TrustedProxies = get("ZIZ_TRUSTED_PROXIES", "")
 	c.PublicURL = strings.TrimRight(get("ZIZ_PUBLIC_URL", ""), "/")
 	if (c.Sites || c.RecipeGallery || c.Helpers) && c.PublicURL == "" {
