@@ -14,7 +14,8 @@ import urllib.request
 
 STATE_DIR = os.environ.get('ZIZ_MONITOR_STATE_DIR', '/var/lib/ziz-monitor')
 LOCAL = os.environ.get('ZIZ_MONITOR_LOCAL_URL', 'http://127.0.0.1:8790/healthz')
-DETAILS = os.environ.get('ZIZ_MONITOR_DETAILS_URL', 'http://127.0.0.1:8788/healthz/details')
+HEALTH_ADDR = os.environ.get('ZIZ_HEALTH_ADDR') or '127.0.0.1:8792'
+DETAILS = f'http://{HEALTH_ADDR}/healthz/details'
 TELEGRAM_ENABLED = os.environ.get('ZIZ_MONITOR_TELEGRAM', 'on') == 'on'
 WHATSAPP_ENABLED = os.environ.get('ZIZ_MONITOR_WHATSAPP', 'on') == 'on'
 TELEGRAM_MAX_AGE = os.environ.get('ZIZ_MONITOR_TELEGRAM_MAX_AGE_SECONDS', '300')

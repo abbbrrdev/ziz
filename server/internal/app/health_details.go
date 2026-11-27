@@ -14,8 +14,6 @@ import (
 	"github.com/rauan/ziz/internal/config"
 )
 
-const detailsAddr = "127.0.0.1:8788"
-
 type sessionDetails struct {
 	Enabled     bool       `json:"enabled"`
 	LastSuccess *time.Time `json:"last_success"`
@@ -110,7 +108,7 @@ func detailsHandler(snapshot func() healthDetails) http.Handler {
 	})
 }
 func (a *app) startHealthDetails(ctx context.Context, r router, wg *sync.WaitGroup) error {
-	ln, err := net.Listen("tcp4", detailsAddr)
+	ln, err := net.Listen("tcp", a.cfg.HealthAddr)
 	if err != nil {
 		return err
 	}

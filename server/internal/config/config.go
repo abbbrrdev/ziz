@@ -37,6 +37,7 @@ type Config struct {
 	PrivacyVersion string          // ZIZ_PRIVACY_VERSION records the accepted policy
 	ChatDB         string
 	DataDir        string
+	HealthAddr     string
 	HTTPAddr       string
 	HTTPToken      string // ZIZ_HTTP_TOKEN: required Bearer token for /v1/chat and /v1/send
 	PollInterval   time.Duration
@@ -380,11 +381,12 @@ func Load(envFile string) (*Config, error) {
 		return nil, fmt.Errorf("ZIZ_HTTP_TOKEN: %w", err)
 	}
 	c := &Config{
-		ChatDB:    get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
-		DataDir:   get("ZIZ_DATA_DIR", "data"),
-		HTTPAddr:  get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
-		HTTPToken: httpToken,
-		Reasoning: get("ZIZ_REASONING", "low"),
+		ChatDB:     get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
+		DataDir:    get("ZIZ_DATA_DIR", "data"),
+		HTTPAddr:   get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
+		HealthAddr: get("ZIZ_HEALTH_ADDR", "127.0.0.1:8792"),
+		HTTPToken:  httpToken,
+		Reasoning:  get("ZIZ_REASONING", "low"),
 	}
 	if c.Reasoning == "off" {
 		c.Reasoning = ""
@@ -482,5 +484,8 @@ func Load(envFile string) (*Config, error) {
 		return nil, err
 	}
 
+	if err := validateListeners(c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }

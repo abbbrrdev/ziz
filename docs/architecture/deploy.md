@@ -82,6 +82,21 @@ sudo sqlite3 /opt/ziz/data/whatsapp.db 'PRAGMA integrity_check;'
 Если systemd на чистой машине отсутствует, самостоятельно убедиться, что никакой
 процесс Ziz не работает; скрипт не запускает сервис после восстановления.
 
+## Порты и адреса слушателей
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `ZIZ_HTTP_ADDR` | `127.0.0.1:8787` | Локальный HTTP API |
+| `ZIZ_DESKTOP_ADDR` | пусто, выключен; пример `0.0.0.0:8788` | Приём компьютеров |
+| `ZIZ_IMESSAGE_ADDR` | пусто, выключен; пример `100.95.143.21:8789` | iMessage relay при `ZIZ_IMESSAGE=on` |
+| `ZIZ_PUBLIC_ADDR` | `127.0.0.1:8790` | Публичный backend для Funnel |
+| `ZIZ_TUNNEL_ADDR` | `127.0.0.1:8791` | Backend Cloudflare, только loopback |
+| `ZIZ_HEALTH_ADDR` | `127.0.0.1:8792` | Локальный `/healthz/details`, только loopback |
+
+Для браузерного прокси используется отдельный временный TCP-порт на `127.0.0.1`, выбираемый ОС.
+
+Адреса TCP на пересекающихся интерфейсах не могут занимать один порт; конфигурация проверяется до запуска. Например, `0.0.0.0:8788` пересекается с `127.0.0.1:8788`. При включённых звонках SIP и RTP используют отдельные UDP-порты, выбираемые ОС. Проверьте фактически занятые порты на сервере перед настройкой; проверка конфигурации не определяет порты других программ.
+
 ## Адрес клиента за прокси
 
 `ZIZ_TRUSTED_PROXIES` — список IP/CIDR через запятую; по умолчанию пуст и любые
@@ -110,16 +125,16 @@ Resolver идёт справа налево по цепочке от довер�
 
 `ZIZ_DOMAIN` — плейсхолдер: подставить реальный домен во всех командах и в `mobile/app.json` перед публикацией приложения. В Cloudflare добавить домен и DNS-зону. На сервере установить cloudflared, выполнить `cloudflared tunnel login`, `cloudflared tunnel create ziz`, затем `cloudflared tunnel route dns ziz ZIZ_DOMAIN`. Из вывода взять UUID и путь к JSON credentials; хранить credentials закрыто.
 
-Установить бинарник с этой ветки и `ZIZ_TUNNEL_ADDR=127.0.0.1:8791`, затем запустить `bash cloudflare-tunnel.sh --dry-run UUID ZIZ_DOMAIN credentials.json`, после проверки — `sudo bash cloudflare-tunnel.sh UUID ZIZ_DOMAIN credentials.json`. Сервис туннеля использует 8791; прежний Funnel продолжает работать через 8790. Скрипт не меняет Funnel и DNS; при неудачной установке могут остаться частично созданные файлы. Вручную проверить статус `ziz-cloudflared`, HTTPS `/healthz` и `/privacy` по обоим адресам с внешнего устройства.
+В конфигурации сервера задать `ZIZ_TUNNEL_ADDR` при отличии от умолчания. Скрипту установки передать то же значение через окружение: `ZIZ_TUNNEL_ADDR=127.0.0.1:8791 bash cloudflare-tunnel.sh --dry-run UUID ZIZ_DOMAIN credentials.json`, после проверки — `sudo env ZIZ_TUNNEL_ADDR=127.0.0.1:8791 bash cloudflare-tunnel.sh UUID ZIZ_DOMAIN credentials.json`; здесь показан адрес по умолчанию. Установочный скрипт принимает только `127.0.0.1` или `[::1]` с портом; используйте один и тот же адрес в сервере и скрипте. При изменении адреса после установки необходимо согласованно обновить конфиг туннеля и сервер. Funnel остаётся на `ZIZ_PUBLIC_ADDR`. Скрипт не меняет Funnel и DNS; при неудачной установке могут остаться частично созданные файлы. Вручную проверить статус `ziz-cloudflared`, HTTPS `/healthz` и `/privacy` по обоим адресам с внешнего устройства.
 
-На 8791 `CF-Connecting-IP` принимается только от loopback; на 8790 этот заголовок игнорируется и действует прежний `ZIZ_TRUSTED_PROXIES`. **Любой локальный процесс с доступом к 8791 может подделать заголовок**: ограничьте доступ к серверу и изолируйте локальные процессы; loopback сам по себе не доказывает идентичность cloudflared. Прямой доступ к обоим портам из сети запрещён.
+На `ZIZ_TUNNEL_ADDR` `CF-Connecting-IP` принимается только от loopback; на `ZIZ_PUBLIC_ADDR` этот заголовок игнорируется и действует прежний `ZIZ_TRUSTED_PROXIES`. **Любой локальный процесс с доступом к адресу туннеля может подделать заголовок**: ограничьте доступ к серверу и изолируйте локальные процессы; loopback сам по себе не доказывает идентичность cloudflared. Прямой доступ к обоим портам из сети запрещён.
 
 До смены `ZIZ_PUBLIC_URL` зарегистрировать `https://ZIZ_DOMAIN/oauth/google/callback` в Google OAuth; проверить ограничения callback GitHub OAuth App и совместимость старых начатых авторизаций, затем настроить `https://ZIZ_DOMAIN/oauth/github/callback`. Проверить явный `ZIZ_PRIVACY_URL`, обновить URL политики в BotFather и подставить домен в `mobile/app.json`. Сохранённые настройки уже установленных приложений не обновляются автоматически. Оставить старый Funnel включённым, вручную проверить ранее выданные ссылки и новую авторизацию. Перезапуск приложения и начатые OAuth-сессии требуют отдельной проверки; абсолютный zero downtime не подтверждён.
 
 ## Мониторинг
 
-Установить на сервере `server/deploy/monitor.py` как `/usr/local/sbin/ziz-monitor` (0755), `monitor.service` и `monitor.timer` как одноимённые файлы в `/etc/systemd/system/` (0644). Создать `/etc/ziz-monitor.conf` с правами 0600 и значениями `TELEGRAM_BOT_TOKEN`, `ZIZ_OPERATORS` (например `tg:123=Имя`) и `ZIZ_MONITOR_EXTERNAL_URL=https://ZIZ_DOMAIN/healthz`, подставив действительный домен. Не публиковать содержимое файла. По желанию `ZIZ_MONITOR_TELEGRAM_MAX_AGE_SECONDS=300`; каналы автоматически пропускаются, если выключены в Ziz. `ZIZ_MONITOR_TELEGRAM=off` или `ZIZ_MONITOR_WHATSAPP=off` отключают соответствующий сигнал.
+Установить на сервере `server/deploy/monitor.py` как `/usr/local/sbin/ziz-monitor` (0755), `monitor.service` и `monitor.timer` как одноимённые файлы в `/etc/systemd/system/` (0644). Создать `/etc/ziz-monitor.conf` с правами 0600 и значениями `TELEGRAM_BOT_TOKEN`, `ZIZ_OPERATORS` (например `tg:123=Имя`) и `ZIZ_MONITOR_EXTERNAL_URL=https://ZIZ_DOMAIN/healthz`, подставив действительный домен. Не публиковать содержимое файла. При изменении `ZIZ_HEALTH_ADDR` обязательно указать такое же значение в `/etc/ziz-monitor.conf` и перезапустить timer/service; настройки окружения мониторинга и Ziz независимы. Если изменён `ZIZ_PUBLIC_ADDR`, задать `ZIZ_MONITOR_LOCAL_URL` на соответствующий локальный `/healthz`. По желанию `ZIZ_MONITOR_TELEGRAM_MAX_AGE_SECONDS=300`; каналы автоматически пропускаются, если выключены в Ziz. `ZIZ_MONITOR_TELEGRAM=off` или `ZIZ_MONITOR_WHATSAPP=off` отключают соответствующий сигнал.
 
-Локальный `http://127.0.0.1:8788/healthz/details` выдаёт время последнего успешного Telegram getUpdates, состояние и время последнего события WhatsApp, systemd-результат и время последнего backup, заполнение диска. Он обслуживается отдельным loopback listener и не является публичным маршрутом. Неизвестные значения считаются сбоями; без успешного backup будет тревога. Для сухого прогона без отправки сообщений и изменения состояния выполнить с той же конфигурацией `ZIZ_MONITOR_DRY_RUN=on python3 /usr/local/sbin/ziz-monitor`, затем `sudo systemctl daemon-reload` и `sudo systemctl enable --now monitor.timer`. Проверить `systemctl list-timers monitor.timer` и `systemctl status monitor.service`.
+Локальный `/healthz/details` на `ZIZ_HEALTH_ADDR` (по умолчанию `127.0.0.1:8792`) выдаёт время последнего успешного Telegram getUpdates, состояние и время последнего события WhatsApp, systemd-результат и время последнего backup, заполнение диска. Он обслуживается отдельным loopback listener и не является публичным маршрутом. Неизвестные значения считаются сбоями; без успешного backup будет тревога. Для сухого прогона без отправки сообщений и изменения состояния выполнить с той же конфигурацией `ZIZ_MONITOR_DRY_RUN=on python3 /usr/local/sbin/ziz-monitor`, затем `sudo systemctl daemon-reload` и `sudo systemctl enable --now monitor.timer`. Проверить `systemctl list-timers monitor.timer` и `systemctl status monitor.service`.
 
 **Проверить вручную:** доставку тестовых тревог и одиночного сообщения о восстановлении каждому оператору, ограничение повторов 30 минут, сбой сессий, занятие диска и неудачный backup. Проверка внешнего URL идёт с того же сервера; полный отказ хоста или недоступность Telegram могут помешать уведомлению, поэтому нужен независимый внешний монитор. Успешный systemd backup не доказывает наличие удалённой копии или её восстановимость. Штатный backup временно останавливает Ziz, что может вызвать тревогу при его выполнении.

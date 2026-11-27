@@ -25,13 +25,24 @@ if ! command -v cloudflared >/dev/null 2>&1; then echo 'Install cloudflared firs
 cloudflared_bin=$(command -v cloudflared)
 if [[ $cloudflared_bin != /* || $cloudflared_bin == *[[:space:]]* ]]; then echo 'cloudflared must have an absolute path without whitespace' >&2; exit 1; fi
 
+# Accept only canonical loopback addresses and a numeric, nonzero TCP port.
+tunnel_addr=${ZIZ_TUNNEL_ADDR:-127.0.0.1:8791}
+if [[ $tunnel_addr =~ ^(127\.0\.0\.1|\[::1\]):([0-9]{1,5})$ ]]; then
+  port=${BASH_REMATCH[2]}
+  if (( 10#$port < 1 || 10#$port > 65535 )); then
+    echo 'Invalid ZIZ_TUNNEL_ADDR port' >&2; exit 2
+  fi
+else
+  echo 'ZIZ_TUNNEL_ADDR must be 127.0.0.1:port or [::1]:port' >&2; exit 2
+fi
+
 config_dir=/etc/ziz-cloudflared
 unit=/etc/systemd/system/ziz-cloudflared.service
 if [[ -e $config_dir || -L $config_dir || -e $unit || -L $unit ]]; then
   echo 'Existing Ziz tunnel configuration found; refusing to overwrite it' >&2; exit 1
 fi
 if $dry_run; then
-  printf 'Would configure tunnel %s for %s -> http://127.0.0.1:8791\n' "$tunnel" "$hostname"
+  printf 'Would configure tunnel %s for %s -> http://%s\n' "$tunnel" "$hostname" "$tunnel_addr"
   printf 'Would install %s and %s, then enable and start ziz-cloudflared.service\n' "$config_dir" "$unit"
   echo 'DNS and Tailscale Funnel are unchanged; forwarded headers are not trusted by this script.'
   exit 0
@@ -45,7 +56,7 @@ tunnel: $tunnel
 credentials-file: $config_dir/credentials.json
 ingress:
   - hostname: $hostname
-    service: http://127.0.0.1:8791
+    service: http://$tunnel_addr
   - service: http_status:404
 EOF
 cat > "$unit" <<EOF
