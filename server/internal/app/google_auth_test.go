@@ -43,7 +43,7 @@ func TestInvalidGoogleGrantSendsOneReconnectLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := start[strings.LastIndex(start, "/")+1:]
-	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testGoogleCallback(gsvc, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 

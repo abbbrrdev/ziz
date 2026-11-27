@@ -313,6 +313,10 @@
   "research.sensitive_disclaimer": "Это не консультация специалиста — для решений используй официальные источники или обратись к специалисту.",
   "research.chat_partial_notice": "\n\n⚠️ Не успел закончить все подвопросы за отведённое время — отчёт частичный.",
   "research.run_failed": "Не получилось закончить исследование: %s",
+  "google.oauth_preview_description": "Доступ к сервису Google, который ты запросил — почте, календарю, задачам или Classroom.",
+  "google.oauth_connected_title": "Google подключён",
+  "google.oauth_reconnected_body": "<p>Доступ восстановлен. Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>",
+  "google.oauth_connected_body": "<p>Готово! Можешь закрыть эту страницу и вернуться в чат с Ziz.</p>",
   "google.reauth_notice": "Доступ к Google истёк — подключи заново: %s",
   "platonus.update_notice": "В Platonus что-то обновилось:\n%s",
   "photo.unsupported_format": "Этот формат фото пока не поддерживаю. Пришли JPEG, PNG или GIF; фото с iPhone в HEIC iMessage преобразует сам.",
@@ -390,5 +394,15 @@
   "docs.size_bytes": "%d Б",
   "docs.size_kb": "%d КБ",
   "docs.size_mb": "%.1f МБ",
-  "ticketon.verification_screenshot": "Экран проверки Ticketon"
+  "ticketon.verification_screenshot": "Экран проверки Ticketon",
+  "oauth.account_unknown": "аккаунт не определён",
+  "oauth.connected": "Подключён %s: %s",
+  "oauth.not_me": "Это не я — отключить",
+  "oauth.disconnect_failed": "Не удалось подтвердить отзыв доступа. Попробуй отключить сервис снова или отзови доступ в настройках провайдера.",
+  "oauth.disconnected": "%s отключён.",
+  "oauth.disconnect_stale": "Это уведомление относится к старому подключению. Текущее подключение не изменено.",
+  "oauth.disconnect_manual": "Доступ в Ziz отключён. Провайдер не поддерживает отзыв здесь: отзови доступ в его настройках.",
+  "oauth.notice_failed_title": "Не удалось подключить сервис",
+  "oauth.notice_failed_body": "Не удалось уведомить тебя в чате. Подключение отключено в Ziz; попробуй ещё раз.",
+  "oauth.google_revoke_all": "Отключение отзовёт доступ Ziz ко всем подключённым сервисам этого аккаунта Google."
 }

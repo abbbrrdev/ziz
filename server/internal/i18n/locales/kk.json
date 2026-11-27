@@ -311,6 +311,10 @@
   "research.sensitive_disclaimer": "Бұл маман кеңесі емес — шешім қабылдау үшін ресми дереккөздерді пайдаланыңыз немесе маманға жүгініңіз.",
   "research.chat_partial_notice": "\n\n⚠️ Берілген уақытта барлық сұрақтарды үлгертіп бітіре алмадым — есеп ішінара.",
   "research.run_failed": "Зерттеуді аяқтай алмадым: %s",
+  "google.oauth_preview_description": "Өзің сұраған Google қызметіне — поштаға, күнтізбеге, тапсырмаларға немесе Classroom-ға қолжетімділік.",
+  "google.oauth_connected_title": "Google қосылды",
+  "google.oauth_reconnected_body": "<p>Қолжетімділік қалпына келтірілді. Бұл бетті жауып, Ziz-пен чатқа орала аласың.</p>",
+  "google.oauth_connected_body": "<p>Дайын! Бұл бетті жауып, Ziz-пен чатқа орала аласың.</p>",
   "google.reauth_notice": "Google қолжетімділігінің мерзімі өтті — қайта қос: %s",
   "platonus.update_notice": "Platonus-та бірдеңе жаңарды:\n%s",
   "photo.unsupported_format": "Бұл фото форматын әлі қолдамаймын. JPEG, PNG немесе GIF жібер; iPhone-ның HEIC форматын iMessage өзі түрлендіреді.",
@@ -388,5 +392,15 @@
   "docs.size_bytes": "%d Б",
   "docs.size_kb": "%d КБ",
   "docs.size_mb": "%.1f МБ",
-  "ticketon.verification_screenshot": "Ticketon тексеру экраны"
+  "ticketon.verification_screenshot": "Ticketon тексеру экраны",
+  "oauth.account_unknown": "аккаунт анықталмады",
+  "oauth.connected": "Қосылды %s: %s",
+  "oauth.not_me": "Бұл мен емес — ажырату",
+  "oauth.disconnect_failed": "Қолжетімділіктің қайтарылғанын растау мүмкін болмады. Қайта көр немесе провайдер баптауларында қолжетімділікті қайтар.",
+  "oauth.disconnected": "%s ажыратылды.",
+  "oauth.disconnect_stale": "Бұл хабарлама бұрынғы қосылымға қатысты. Қазіргі қосылым өзгерген жоқ.",
+  "oauth.disconnect_manual": "Ziz ішіндегі қолжетімділік өшірілді. Провайдердің баптауларында да қолжетімділікті қайтар.",
+  "oauth.notice_failed_title": "Қызметті қосу мүмкін болмады",
+  "oauth.notice_failed_body": "Чатқа хабарлама жіберілмеді. Ziz ішіндегі қосылым өшірілді; қайта көр.",
+  "oauth.google_revoke_all": "Ажыратқанда Ziz-тің осы Google аккаунтындағы барлық қосылған қызметтерге қолжетімділігі қайтарылады."
 }

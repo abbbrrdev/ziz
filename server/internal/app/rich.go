@@ -375,6 +375,9 @@ func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router,
 		}
 	}
 	_ = r.tg.AnswerCallback(ctx, m.CallbackID, "")
+	if groupID == "" && a.handleOAuthNoticeAction(ctx, r, owner, act) {
+		return
+	}
 	text := a.resolvedMessage(act)
 	if groupID == "" {
 		a.incomingNamed(d, r, owner, text, m.FirstName)

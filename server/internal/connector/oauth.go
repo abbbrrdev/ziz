@@ -27,9 +27,10 @@ import (
 
 type pendingOAuth struct {
 	Owner, Name, Resource, Verifier, ClientID, TokenEndpoint string
-	ClientSecret                                             string
+	ClientSecret, RevocationEndpoint                         string
 	Created                                                  time.Time
 	AuthorizationURL, Binding                                string
+	Started                                                  bool
 }
 
 const (
@@ -143,7 +144,7 @@ func (o *OAuth) Start(ctx context.Context, owner, name, resource string) (string
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {o.PublicURL("/oauth/mcp/callback")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {resource}}
 	authorizationURL := meta.AuthorizationEndpoint + "?" + q.Encode()
-	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, Created: o.currentTime(), AuthorizationURL: authorizationURL, Binding: binding}); err != nil {
+	if err := o.rememberPending(state, pendingOAuth{Owner: owner, Name: name, Resource: resource, Verifier: verifier, ClientID: clientID, TokenEndpoint: meta.TokenEndpoint, RevocationEndpoint: meta.RevocationEndpoint, Created: o.currentTime(), AuthorizationURL: authorizationURL, Binding: binding}); err != nil {
 		return "", err
 	}
 	return o.PublicURL("/oauth/mcp/start/" + state), nil
@@ -157,17 +158,31 @@ func (o *OAuth) StartAuthorization(state string) (authorizationURL, binding, own
 	defer o.mu.Unlock()
 	o.purgePendingLocked(o.currentTime())
 	pending, ok := o.pending[state]
-	if !ok || pending.AuthorizationURL == "" || pending.Binding == "" {
+	if !ok || pending.Started || pending.AuthorizationURL == "" || pending.Binding == "" {
 		return "", "", "", "", false
 	}
 	return pending.AuthorizationURL, pending.Binding, pending.Owner, pending.Name, true
+}
+
+// BeginAuthorization atomically spends the start link while retaining the callback state.
+func (o *OAuth) BeginAuthorization(state string) (authorizationURL, binding string, ok bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.purgePendingLocked(o.currentTime())
+	p, ok := o.pending[state]
+	if !ok || p.Started || p.AuthorizationURL == "" || p.Binding == "" {
+		return "", "", false
+	}
+	p.Started = true
+	o.pending[state] = p
+	return p.AuthorizationURL, p.Binding, true
 }
 
 func (o *OAuth) Callback(ctx context.Context, code, state, binding string) (Connector, error) {
 	o.mu.Lock()
 	o.purgePendingLocked(o.currentTime())
 	p, ok := o.pending[state]
-	if !ok || !sameBinding(p.Binding, binding) {
+	if !ok || !p.Started || !sameBinding(p.Binding, binding) {
 		o.mu.Unlock()
 		return Connector{}, errors.New("oauth link expired")
 	}
@@ -218,7 +233,7 @@ func (o *OAuth) Callback(ctx context.Context, code, state, binding string) (Conn
 	return o.Store.Add(ctx, Connector{
 		Owner: p.Owner, Name: p.Name, URL: p.Resource, Auth: "oauth", Token: token.AccessToken,
 		RefreshToken: token.RefreshToken, ExpiresAt: tokenExpiry(o.currentTime(), token.ExpiresIn),
-		OAuthTokenEndpoint: p.TokenEndpoint, OAuthClientID: p.ClientID, OAuthGitHub: p.ClientSecret != "",
+		OAuthTokenEndpoint: p.TokenEndpoint, OAuthRevocationEndpoint: p.RevocationEndpoint, OAuthClientID: p.ClientID, OAuthGitHub: p.ClientSecret != "",
 		Tools: tools,
 	})
 }

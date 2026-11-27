@@ -98,6 +98,7 @@ type Agent struct {
 	connectorOAuthStart   func(context.Context, string, string, string) (string, error)
 	connectorGitHubStart  func(context.Context, string) (string, error)
 	connectorRefresh      func(context.Context, connector.Connector, bool) (connector.Connector, error)
+	connectorDisconnect   func(context.Context, string, string) error
 	connectorOpen         connectorOpener
 	connectorPendingMu    sync.Mutex
 	connectorPending      map[string]pendingConnectorAction
@@ -382,6 +383,9 @@ func (a *Agent) SetConnectorGitHubStart(f func(context.Context, string) (string,
 }
 func (a *Agent) SetConnectorRefresh(f func(context.Context, connector.Connector, bool) (connector.Connector, error)) {
 	a.connectorRefresh = f
+}
+func (a *Agent) SetConnectorDisconnect(f func(context.Context, string, string) error) {
+	a.connectorDisconnect = f
 }
 
 // GroupActions is supplied by app. It keeps messenger-specific polls and

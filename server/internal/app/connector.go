@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"html"
 	"html/template"
 	"net/http"
@@ -12,7 +14,6 @@ import (
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mcp"
 	"github.com/rauan/ziz/internal/ogimage"
-	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/web"
 )
 
@@ -84,19 +85,17 @@ func (a *app) handleConnectorOAuthCallback(w http.ResponseWriter, r *http.Reques
 		web.WriteHTML(w, 404, lang, i18n.T(lang, "connector.unavailable_title"), i18n.T(lang, "connector.unavailable_body"))
 		return
 	}
-	x, err := a.connectorOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "mcp"))
-	clearOAuthBindingCookie(w, "mcp")
+	x, err := a.connectorOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "mcp", r.URL.Query().Get("state")))
+	clearOAuthBindingCookie(w, "mcp", r.URL.Query().Get("state"))
 	if err != nil {
 		lang := connectorLang(r)
 		web.WriteHTML(w, 400, lang, i18n.T(lang, "connector.connect_failed_title"), "<p>"+html.EscapeString(err.Error())+"</p>")
 		return
 	}
 	lang := a.userLang(x.Owner)
-	text := i18n.T(lang, "connector.connected_notice", x.Name)
-	if err := d.out.Send(r.Context(), x.Owner, text); err != nil {
-		a.log.Warn("connector: send connected notice", "owner", x.Owner, "err", err)
-	} else {
-		_ = a.store.AppendHistory(x.Owner, store.Turn{Role: "assistant", Text: text, At: a.now()})
+	if err := a.notifyOAuthConnected(r.Context(), d, x.Owner, "mcp", x.Name); err != nil {
+		web.WriteMessage(w, http.StatusServiceUnavailable, lang, i18n.T(lang, "oauth.notice_failed_title"), i18n.T(lang, "oauth.notice_failed_body"))
+		return
 	}
 	web.WriteHTML(w, 200, lang, i18n.T(lang, "connector.connected_title"), i18n.T(lang, "connector.oauth_connected_body", html.EscapeString(x.Name)))
 }
@@ -107,29 +106,23 @@ func (a *app) handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request, 
 		web.WriteHTML(w, 404, lang, i18n.T(lang, "connector.github_unavailable_title"), i18n.T(lang, "connector.github_unavailable_body"))
 		return
 	}
-	x, err := a.githubOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "github"))
-	clearOAuthBindingCookie(w, "github")
+	x, err := a.githubOAuth.Callback(r.Context(), r.URL.Query().Get("code"), r.URL.Query().Get("state"), oauthBindingCookie(r, "github", r.URL.Query().Get("state")))
+	clearOAuthBindingCookie(w, "github", r.URL.Query().Get("state"))
 	if err != nil {
 		lang := connectorLang(r)
 		web.WriteHTML(w, 400, lang, i18n.T(lang, "connector.github_connect_failed_title"), "<p>"+html.EscapeString(err.Error())+"</p>")
 		return
 	}
 	lang := a.userLang(x.Owner)
-	text := i18n.T(lang, "connector.github_connected_notice")
-	_ = d.out.Send(r.Context(), x.Owner, text)
-	_ = a.store.AppendHistory(x.Owner, store.Turn{Role: "assistant", Text: text, At: a.now()})
+	if err := a.notifyOAuthConnected(r.Context(), d, x.Owner, "github", x.Name); err != nil {
+		web.WriteMessage(w, http.StatusServiceUnavailable, lang, i18n.T(lang, "oauth.notice_failed_title"), i18n.T(lang, "oauth.notice_failed_body"))
+		return
+	}
 	web.WriteHTML(w, 200, lang, i18n.T(lang, "connector.github_connected_title"), i18n.T(lang, "connector.github_connected_body"))
 }
 
-// handleConnectorOAuthStart renders an OG-tagged preview page instead of
-// redirecting straight to the provider: iMessage/Telegram/WhatsApp build
-// their chat link preview from a GET on the link Ziz sends, so that GET must
-// see Ziz's own title/image, not the provider's. StartAuthorization is a
-// read-only lookup (see internal/connector.OAuth) — repeating this GET, as a
-// preview fetcher does, never spends the one-time pending auth; only
-// Callback does. The visible button and meta refresh continue to
-// /oauth/<provider>/go/<state>, not straight to the provider, because that
-// step must also set the HttpOnly binding cookie Callback checks.
+// handleConnectorOAuthStart renders a preview without spending the link.
+// The user submits a POST to /go to atomically start the authorization.
 func (a *app) handleConnectorOAuthStart(w http.ResponseWriter, r *http.Request, oauth *connector.OAuth, provider string) {
 	_, _, owner, name, ok := oauth.StartAuthorization(r.PathValue("state"))
 	if !ok {
@@ -143,31 +136,30 @@ func (a *app) handleConnectorOAuthStart(w http.ResponseWriter, r *http.Request, 
 		displayName, image, note = "GitHub", "github", githubScopeNote(lang)
 	}
 	web.WritePreview(w, web.Preview{
-		Lang:        lang,
-		Title:       i18n.T(lang, "connector.oauth_preview_title", displayName),
-		Description: i18n.T(lang, "connector.oauth_preview_description", maskedOwner(owner), displayName),
-		ImageURL:    a.web.URL("/og/" + image + ".png"),
-		ImageWidth:  ogimage.Width,
-		ImageHeight: ogimage.Height,
-		ButtonLabel: i18n.T(lang, "connector.oauth_preview_button", displayName),
-		TargetURL:   a.web.URL("/oauth/" + provider + "/go/" + r.PathValue("state")),
-		Note:        note,
+		Lang:           lang,
+		Title:          i18n.T(lang, "connector.oauth_preview_title", displayName),
+		Description:    i18n.T(lang, "connector.oauth_preview_description", maskedOwner(owner), displayName),
+		ImageURL:       a.web.URL("/og/" + image + ".png"),
+		ImageWidth:     ogimage.Width,
+		ImageHeight:    ogimage.Height,
+		ButtonLabel:    i18n.T(lang, "connector.oauth_preview_button", displayName),
+		FormPost:       true,
+		NoAutoRedirect: true,
+		TargetURL:      a.web.URL("/oauth/" + provider + "/go/" + r.PathValue("state")),
+		Note:           note,
 	})
 }
 
-// handleConnectorOAuthGo is the one step that actually leaves Ziz: it sets
-// the binding cookie Callback verifies and 302s to the provider's real
-// authorization URL. Reached only via the start page's button or its meta
-// refresh — never linked anywhere a preview fetcher would see it.
+// handleConnectorOAuthGo consumes the link and binds its callback to this browser.
 func (a *app) handleConnectorOAuthGo(w http.ResponseWriter, r *http.Request, oauth *connector.OAuth, provider string) {
-	authorizationURL, binding, _, _, ok := oauth.StartAuthorization(r.PathValue("state"))
+	authorizationURL, binding, ok := oauth.BeginAuthorization(r.PathValue("state"))
 	if !ok {
 		lang := connectorLang(r)
 		web.WriteHTML(w, http.StatusNotFound, lang, i18n.T(lang, "connector.link_expired_title"), i18n.T(lang, "connector.link_expired_body"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     oauthBindingCookieName(provider),
+		Name:     oauthBindingCookieName(provider, r.PathValue("state")),
 		Value:    binding,
 		Path:     "/oauth/" + provider + "/callback",
 		MaxAge:   int((10 * time.Minute).Seconds()),
@@ -178,18 +170,21 @@ func (a *app) handleConnectorOAuthGo(w http.ResponseWriter, r *http.Request, oau
 	http.Redirect(w, r, authorizationURL, http.StatusFound)
 }
 
-func oauthBindingCookieName(provider string) string { return "ziz_oauth_" + provider }
+func oauthBindingCookieName(provider, state string) string {
+	sum := sha256.Sum256([]byte(state))
+	return "ziz_oauth_" + provider + "_" + base64.RawURLEncoding.EncodeToString(sum[:12])
+}
 
-func oauthBindingCookie(r *http.Request, provider string) string {
-	cookie, err := r.Cookie(oauthBindingCookieName(provider))
+func oauthBindingCookie(r *http.Request, provider, state string) string {
+	cookie, err := r.Cookie(oauthBindingCookieName(provider, state))
 	if err != nil {
 		return ""
 	}
 	return cookie.Value
 }
 
-func clearOAuthBindingCookie(w http.ResponseWriter, provider string) {
-	http.SetCookie(w, &http.Cookie{Name: oauthBindingCookieName(provider), Value: "", Path: "/oauth/" + provider + "/callback", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+func clearOAuthBindingCookie(w http.ResponseWriter, provider, state string) {
+	http.SetCookie(w, &http.Cookie{Name: oauthBindingCookieName(provider, state), Value: "", Path: "/oauth/" + provider + "/callback", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
 func maskedOwner(owner string) string {

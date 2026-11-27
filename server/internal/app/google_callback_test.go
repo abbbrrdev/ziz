@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/kino"
@@ -47,8 +48,12 @@ func newGoogleCallbackTestApp(t *testing.T) (*app, *google.Service, *stubLLM) {
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
+	actions, err := action.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	a := &app{log: log, store: st, agent: ag, google: gsvc}
+	a := &app{log: log, store: st, agent: ag, google: gsvc, actions: actions, oauthIdentityClient: &http.Client{Transport: identityTestTransport{}}}
 	return a, gsvc, llm
 }
 
@@ -84,16 +89,23 @@ func TestHandleGoogleCallbackBranchesByProduct(t *testing.T) {
 			d := &dispatcher{ctx: ctx, a: a, out: sender, queues: map[string]chan dispatchMsg{}, wg: &wg}
 
 			req := httptest.NewRequest(http.MethodGet, "/oauth/google/callback?code=abc&state="+state, nil)
+			_, binding, _ := gsvc.BeginAuthorization(state)
+			req.AddCookie(&http.Cookie{Name: oauthBindingCookieName("google", state), Value: binding})
 			w := httptest.NewRecorder()
 			a.handleGoogleCallback(w, req, d)
 
 			if w.Code != http.StatusOK {
 				t.Fatalf("status = %d, body=%s", w.Code, w.Body.String())
 			}
-			waitForSent(t, sender, 1)
+			waitForSent(t, sender, 2)
 			if prompt := llm.lastPrompt(); !strings.Contains(prompt, tc.want) {
 				t.Fatalf("internal nudge should mention %q, prompt was: %s", tc.want, prompt)
 			}
 		})
 	}
+}
+
+func testGoogleCallback(s *google.Service, ctx context.Context, code, state string) (string, []string, error) {
+	_, binding, _ := s.BeginAuthorization(state)
+	return s.Callback(ctx, code, state, binding)
 }

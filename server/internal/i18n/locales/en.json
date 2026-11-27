@@ -312,6 +312,10 @@
   "research.sensitive_disclaimer": "This isn't professional advice — use official sources or consult a specialist for decisions.",
   "research.chat_partial_notice": "\n\n⚠️ Didn't finish every question in the time it had — this report is partial.",
   "research.run_failed": "Couldn't finish the research: %s",
+  "google.oauth_preview_description": "Access to the Google service you requested: mail, calendar, tasks or Classroom.",
+  "google.oauth_connected_title": "Google connected",
+  "google.oauth_reconnected_body": "<p>Access has been restored. You can close this page and return to your chat with Ziz.</p>",
+  "google.oauth_connected_body": "<p>Done! You can close this page and return to your chat with Ziz.</p>",
   "google.reauth_notice": "Google access expired — reconnect it: %s",
   "platonus.update_notice": "Something changed in Platonus:\n%s",
   "photo.unsupported_format": "I don't support this photo format yet. Send JPEG, PNG or GIF; an iPhone's HEIC converts itself in iMessage.",
@@ -389,5 +393,15 @@
   "docs.size_bytes": "%d B",
   "docs.size_kb": "%d KB",
   "docs.size_mb": "%.1f MB",
-  "ticketon.verification_screenshot": "Ticketon verification screen"
+  "ticketon.verification_screenshot": "Ticketon verification screen",
+  "oauth.account_unknown": "account unavailable",
+  "oauth.connected": "Connected %s: %s",
+  "oauth.not_me": "Not me — disconnect",
+  "oauth.disconnect_failed": "Could not confirm access was revoked. Try disconnecting again or revoke access in the provider settings.",
+  "oauth.disconnected": "%s disconnected.",
+  "oauth.disconnect_stale": "This notice refers to an older connection. Your current connection was not changed.",
+  "oauth.disconnect_manual": "Access in Ziz is disabled. This provider cannot revoke access here; revoke it in its settings.",
+  "oauth.notice_failed_title": "Could not connect service",
+  "oauth.notice_failed_body": "We could not notify you in chat. The connection was disabled in Ziz; please try again.",
+  "oauth.google_revoke_all": "Disconnecting revokes Ziz access to all connected services on this Google account."
 }

@@ -44,6 +44,7 @@ func connectedMail(t *testing.T, a *Agent, mode, testTo string) *http.ServeMux {
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
+	gsvc.RevokeEndpoint = oauth.URL
 
 	raw, err := gsvc.Connect("tg:1", mailScopes)
 	if err != nil {
@@ -51,7 +52,7 @@ func connectedMail(t *testing.T, a *Agent, mode, testTo string) *http.ServeMux {
 	}
 	u, _ := url.Parse(raw)
 	state := u.Path[strings.LastIndex(u.Path, "/")+1:] // short /oauth/google/start/<state> link now, not a query param
-	if _, _, err := gsvc.Callback(context.Background(), "code", state); err != nil {
+	if _, _, err := testAgentGoogleCallback(gsvc, context.Background(), "code", state); err != nil {
 		t.Fatal(err)
 	}
 
