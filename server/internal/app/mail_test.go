@@ -77,7 +77,7 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

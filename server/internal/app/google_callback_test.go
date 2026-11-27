@@ -48,7 +48,7 @@ func newGoogleCallbackTestApp(t *testing.T) (*app, *google.Service, *stubLLM) {
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
