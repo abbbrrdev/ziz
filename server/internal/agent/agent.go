@@ -125,6 +125,7 @@ type Agent struct {
 	govToolsRegistered    bool
 	sites                 SitesActions
 	boardgames            BoardgameActions
+	communities           CommunityActions
 	watches               WatchActions
 	watchToolsRegistered  bool
 	flights               FlightActions

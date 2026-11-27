@@ -21,6 +21,7 @@ import (
 	"github.com/rauan/ziz/internal/calendar"
 	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/codeagent"
+	"github.com/rauan/ziz/internal/communities"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/connector"
 	"github.com/rauan/ziz/internal/desktop"
@@ -185,19 +186,20 @@ type app struct {
 	elders             *elder.Store            // nil unless ZIZ_ELDER=on
 	helpers            *helpers.Store          // nil unless ZIZ_HELPERS=on
 	helperMeal         *helpers.MealClassifier
-	sites              *sites.Service    // nil unless ZIZ_SITES=on
-	sitesRecovered     bool              // corrupt sites.json was isolated at startup
-	boardgamesStore    *boardgames.Store // nil unless ZIZ_BOARDGAMES=on (задача 50)
-	photos             photoReceiver     // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
-	photoShop          photoShopper      // nil unless the configured search MCP exposes web_search
-	photoPairs         *photoPairer      // joins a bare photo with its adjacent reference text
-	photoEdit          *photoEditManager // nil unless ZIZ_PHOTO_EDIT=on (задача 38)
-	flightsManager     *flightManager    // nil unless ZIZ_FLIGHTS=on and a token is configured (задача 47)
-	statements         *statementManager // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
-	business           *businessManager  // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
-	docStore           *docstore.Store   // nil unless ZIZ_DOCS=on (задача 30)
-	mcpServers         []agent.MCPServer // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
-	shortlinks         *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
+	sites              *sites.Service     // nil unless ZIZ_SITES=on
+	sitesRecovered     bool               // corrupt sites.json was isolated at startup
+	boardgamesStore    *boardgames.Store  // nil unless ZIZ_BOARDGAMES=on (задача 50)
+	communitiesStore   *communities.Store // nil unless ZIZ_COMMUNITIES=on (задача 53)
+	photos             photoReceiver      // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
+	photoShop          photoShopper       // nil unless the configured search MCP exposes web_search
+	photoPairs         *photoPairer       // joins a bare photo with its adjacent reference text
+	photoEdit          *photoEditManager  // nil unless ZIZ_PHOTO_EDIT=on (задача 38)
+	flightsManager     *flightManager     // nil unless ZIZ_FLIGHTS=on and a token is configured (задача 47)
+	statements         *statementManager  // nil unless ZIZ_STATEMENTS=on; source PDFs remain memory-only
+	business           *businessManager   // nil unless ZIZ_TG_BUSINESS=on; private messages stay outside state.json
+	docStore           *docstore.Store    // nil unless ZIZ_DOCS=on (задача 30)
+	mcpServers         []agent.MCPServer  // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
+	shortlinks         *shortlink.Store   // 📍 "на карте" links, instead of printing raw coordinates
 	actions            *action.Store
 	pending            *pending.Store  // docs/security-audit-2026-11.md #9 — see confirm.go
 	confirm            *confirmManager // same, nil unless richManager is (needs actions+pending)
@@ -414,6 +416,13 @@ func setup() (*app, error) {
 			return nil, fmt.Errorf("boardgames: %w", err)
 		}
 		a.boardgamesStore = bgStore
+	}
+	if cfg.Communities {
+		commStore, err := communities.Open(cfg.DataDir, cfg.CommunityTopics, cfg.CommunityReportThreshold)
+		if err != nil {
+			return nil, fmt.Errorf("communities: %w", err)
+		}
+		a.communitiesStore = commStore
 	}
 	if len(cfg.SecretKey) == 32 && cfg.PublicURL != "" {
 		cs, err := connector.Open(cfg.DataDir, cfg.SecretKey)
