@@ -99,3 +99,17 @@ Resolver идёт справа налево по цепочке от довер�
 заголовкам. PROXY protocol требует отдельной поддержки backend и здесь не включён.
 Без доверенного прокси применяется RemoteAddr: при общем loopback лимит клиентов
 может быть общим до корректной настройки.
+
+## Journald
+
+`server/deploy/journal.sh --dry-run` показывает будущую настройку; на сервере `sudo bash journal.sh --install` создаёт drop-in journald с `SystemMaxUse=500M` и `MaxRetentionSec=14day` и перезапускает journald. Настройка действует на весь журнал. Проверить `systemd-analyze cat-config systemd/journald.conf` и `journalctl --disk-usage`. Старые экспортированные копии журналов она не удаляет.
+
+`sudo bash journal.sh --check` ищет распространённые форматы токенов и поля текста, выводя только количество совпавших строк; `--check 'СВОЙ_ERE'` проверяет дополнительный шаблон. Проверка эвристическая: ноль совпадений не доказывает отсутствие секретов или сообщений. Не пересылайте сырой журнал.
+
+## Cloudflare Tunnel: подготовка
+
+В Cloudflare добавьте свой домен и настройте DNS по инструкции провайдера. На сервере установите `cloudflared`, выполните `cloudflared tunnel login`, `cloudflared tunnel create ziz` и `cloudflared tunnel route dns ziz <имя_своего_домена>`. Возьмите UUID созданного туннеля и путь к его JSON credentials из вывода cloudflared; credentials храните закрыто. Скопируйте `server/deploy/cloudflare-tunnel.sh` на сервер и сначала выполните `bash cloudflare-tunnel.sh --dry-run <UUID> <домен> <credentials.json>`, затем `sudo bash cloudflare-tunnel.sh <UUID> <домен> <credentials.json>`. Проверьте `systemctl status ziz-cloudflared` и HTTPS `/healthz` и `/privacy` извне. DNS и Funnel скрипт не меняет; старый адрес оставьте включённым. При ошибке установки возможны частично созданные файлы: сначала проверьте состояние, прежде чем повторять.
+
+Скрипт не включает доверие `CF-Connecting-IP`: общий loopback не доказывает, что заголовок пришёл от cloudflared. До изоляции источников и реализации проверки не добавляйте loopback в `ZIZ_TRUSTED_PROXIES` ради Cloudflare. Лимиты по IP могут объединять клиентов и требование безопасной передачи реального IP остаётся невыполненным. Переключать запуск на публичных пользователей до решения нельзя.
+
+После проверки обоих адресов замените `ZIZ_PUBLIC_URL` и проверьте явный `ZIZ_PRIVACY_URL`, если задан. Добавьте Google redirect `https://<домен>/oauth/google/callback`, прежде чем менять конфигурацию; в GitHub OAuth App проверьте доступный callback и переход старых авторизаций отдельно: два независимых callback нельзя предполагать без проверки. Обновите privacy URL в BotFather и `mobile/app.json` (`extra.defaultServerUrl`); существующие сохранённые настройки приложений автоматически не меняются. Уже выданные ссылки должны продолжать открываться на старом адресе. Перезапуск приложения при изменении URL и состояние начатых OAuth-сессий требуют отдельной проверки — абсолютный zero downtime не подтверждён.
