@@ -109,13 +109,13 @@ func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *di
 	case slices.Contains(scopes, google.ScopeGmailReadonly):
 		a.finishMailConnect(r.Context(), d, handle)
 	case slices.Contains(scopes, google.ScopeCalendarEvents):
-		a.log.Info("calendar connected", "handle", handle)
+		a.log.Info("Google Calendar connected")
 		d.dispatchSystem(handle, handle, "[Google Calendar подключён. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeTasks):
-		a.log.Info("tasks connected", "handle", handle)
+		a.log.Info("Google Tasks connected")
 		d.dispatchSystem(handle, handle, "[Google Задачи подключены. Коротко подтверди человеку.]")
 	case slices.Contains(scopes, google.ScopeClassroomCourseWorkMe):
-		a.log.Info("classroom connected", "handle", handle)
+		a.log.Info("Google Classroom connected")
 		d.dispatchSystem(handle, handle, "[Google Classroom подключён. Коротко подтверди человеку, что теперь можешь показывать задания и дедлайны.]")
 	}
 	lang := a.userLang(handle)
@@ -134,13 +134,13 @@ func (a *app) finishMailConnect(ctx context.Context, d *dispatcher, handle strin
 				addr = email
 			}
 		} else {
-			a.log.Warn("mail: profile after connect", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "connect_profile")
 		}
 	}
 	if err := a.store.SetMailNotify(handle, true); err != nil {
-		a.log.Warn("mail: set notify", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "save_notify")
 	}
-	a.log.Info("mail connected", "handle", handle)
+	a.log.Info("mail connected")
 	d.dispatchSystem(handle, handle, fmt.Sprintf("[Почта подключена: %s. Коротко подтверди человеку и скажи, что будешь присылать важные письма "+
 		"(можно выключить фразой).]", addr))
 }
@@ -184,7 +184,7 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 	}
 	token, err := a.google.Token(ctx, handle)
 	if err != nil {
-		a.log.Warn("mail: token", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "get_token")
 		return
 	}
 	since := a.mailWatch.HistoryID(handle)
@@ -196,14 +196,14 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 	}
 	ids, newHistoryID, err := a.mail.History(ctx, token, since)
 	if err != nil {
-		a.log.Warn("mail: history", "handle", handle, "err", err)
+		a.log.Warn("mail operation failed", "operation", "history")
 		return
 	}
 	today := now.Format(time.DateOnly)
 	for _, id := range ids {
 		full, err := a.mail.Get(ctx, token, id)
 		if err != nil {
-			a.log.Warn("mail: get", "handle", handle, "id", id, "err", err)
+			a.log.Warn("mail operation failed", "operation", "get_message")
 			continue
 		}
 		if !mail.Candidate(full.Message) {
@@ -217,22 +217,22 @@ func (a *app) pollMail(ctx context.Context, d *dispatcher, handle string) {
 		}
 		important, reason, err := a.agent.JudgeEmail(usage.With(ctx, handle, usage.FeatureMail), full.From, full.Subject, full.Snippet)
 		if err != nil {
-			a.log.Warn("mail: judge", "handle", handle, "id", id, "err", err)
+			a.log.Warn("mail operation failed", "operation", "judge_message")
 			continue
 		}
 		if !important {
 			continue
 		}
 		if err := a.mailWatch.MarkNotified(handle, today); err != nil {
-			a.log.Warn("mail: mark notified", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "mark_notified")
 		}
-		a.log.Info("mail: important message", "handle", handle, "from", full.From, "subject", full.Subject)
+		a.log.Info("mail: important message")
 		d.dispatchSystem(handle, handle, fmt.Sprintf("[Пришло письмо от %s: «%s» — %s. Спроси, нужно ли ответить "+
 			"(email_read %s — подробнее, email_draft_reply — ответ).]", full.From, full.Subject, reason, full.ID))
 	}
 	if newHistoryID != "" {
 		if err := a.mailWatch.Advance(handle, newHistoryID); err != nil {
-			a.log.Warn("mail: advance", "handle", handle, "err", err)
+			a.log.Warn("mail operation failed", "operation", "advance_history")
 		}
 	}
 }

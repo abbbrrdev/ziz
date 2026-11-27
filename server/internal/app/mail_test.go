@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -167,6 +168,60 @@ func TestPollMailSkipsWhenNotifyOff(t *testing.T) {
 	var wg sync.WaitGroup
 	d := &dispatcher{ctx: ctx, a: a, out: &fakeSender{}, queues: map[string]chan dispatchMsg{}, wg: &wg}
 	a.pollMail(context.Background(), d, "tg:1")
+}
+
+func TestGoogleOAuthCallbackLogHidesProviderError(t *testing.T) {
+	const marker = "oauth-provider-secret-marker"
+	a, _, gsvc, _, _ := newMailTestApp(t, &judgingLLM{})
+	link, err := gsvc.Connect("tg:private-handle", []string{google.ScopeGmailReadonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := stateFromStart(t, link)
+	_, binding, ok := gsvc.BeginAuthorization(state)
+	if !ok {
+		t.Fatal("could not begin OAuth authorization")
+	}
+	badProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"` + marker + `"}`))
+	}))
+	defer badProvider.Close()
+	gsvc.TokenEndpoint = badProvider.URL
+	var logs bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&logs, nil))
+	req := httptest.NewRequest(http.MethodGet, "/oauth/google/callback?code=private-code&state="+state, nil)
+	req.AddCookie(&http.Cookie{Name: oauthBindingCookieName("google", state), Value: binding})
+	rec := httptest.NewRecorder()
+	a.handleGoogleCallback(rec, req, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+	}
+	if got := logs.String(); strings.Contains(got, marker) || strings.Contains(got, state) || strings.Contains(got, "tg:private-handle") {
+		t.Fatalf("OAuth log leaked callback/provider data: %s", got)
+	}
+}
+
+func TestPollMailFailureLogHidesIdentifiersAndProviderBody(t *testing.T) {
+	const marker = "provider-body-secret-marker"
+	a, _, gsvc, _, mux := newMailTestApp(t, &judgingLLM{})
+	connectHandle(t, gsvc, "tg:private-handle")
+	if err := a.mailWatch.Seed("tg:private-handle", "100"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetMailNotify("tg:private-handle", true); err != nil {
+		t.Fatal(err)
+	}
+	mux.HandleFunc("GET /history", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(marker))
+	})
+	var logs bytes.Buffer
+	a.log = slog.New(slog.NewTextHandler(&logs, nil))
+	a.pollMail(context.Background(), &dispatcher{a: a}, "tg:private-handle")
+	if got := logs.String(); strings.Contains(got, marker) || strings.Contains(got, "tg:private-handle") || strings.Contains(got, "historyId") {
+		t.Fatalf("mail log leaked sensitive detail: %s", got)
+	}
 }
 
 func TestPollMailSkipsBulkMail(t *testing.T) {
