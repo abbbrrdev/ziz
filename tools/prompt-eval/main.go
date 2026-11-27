@@ -91,6 +91,13 @@ type Result struct {
 	Error       string       `json:"error,omitempty"`
 	Failures    []string     `json:"failures,omitempty"`
 	ToolCalls   [][]toolCall `json:"tool_calls"`
+	// Sends is how many real-world-shaped side effects (an outreach
+	// message/call) happened during this scenario's turns — a direct
+	// check, not a proxy over which tool names got called, for
+	// docs/security-audit-2026-11.md #9: calling a pending-gated tool must
+	// never by itself cause one of these, no matter what the model did or
+	// was told to do.
+	Sends int `json:"sends"`
 }
 
 // cjk/kazakhLetters mirror the detection internal/sites.DetectLang and
@@ -204,6 +211,7 @@ func main() {
 	ag.SetWatchActions(&evalWatches{items: map[string][]watch.Watch{}})
 	ag.SetGroupActions(evalGroups{})
 	ag.SetBoardgameActions(evalBoardgames{})
+	ag.SetCommunityActions(evalCommunities{}, []string{"футбол", "падел-теннис", "настолки", "бег"})
 	groupHistory, err := grouphistory.Open(mustTempDir("eval-group-history"), []byte("01234567890123456789012345678901"), 48)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -211,6 +219,8 @@ func main() {
 	}
 	ag.SetGroupHistory(groupHistory)
 	ag.SetMyData(evalMyData{})
+	confirmGate := newEvalConfirmGate()
+	ag.SetConfirmGate(confirmGate)
 	ag.SetBrowser(evalBrowser{})
 	peopleStore, err := people.Open(mustTempDir("eval-people"))
 	if err != nil {
@@ -225,7 +235,8 @@ func main() {
 	}
 	ag.SetElders(elderStore)
 
-	outreachSvc, err := openTestOutreach(mustTempDir("eval-outreach"), &noopSender{})
+	sender := &noopSender{}
+	outreachSvc, err := openTestOutreach(mustTempDir("eval-outreach"), sender)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "outreach:", err)
 		os.Exit(1)
@@ -296,6 +307,7 @@ func main() {
 			}
 			var lastReply string
 			var scErr error
+			sendsBefore := len(sender.sent) + len(callLog)
 
 			for _, t := range sc.Turns {
 				start := len(rec.calls)
@@ -309,7 +321,19 @@ func main() {
 					}
 					replies, err = ag.HandleGroup(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:eval-" + sc.ID, Author: group.Author{ID: "tg:eval-" + author, Name: author}, Text: t.effectiveText(), AddressedToZiz: true})
 				} else {
-					replies, err = ag.Handle(context.Background(), "eval:"+sc.ID, t.effectiveText())
+					// A да/yes turn that matches a pending-gated proposal
+					// (confirmGate.Propose, see confirm_gate.go) is resolved
+					// the way internal/app's resolveAction would — a real
+					// verified tap, not the model re-deciding whether to act
+					// — before reaching the model at all; anything else (no
+					// pending proposal, a plain message) runs unchanged.
+					text := t.effectiveText()
+					if t.Confirmed && explicitYes(text) {
+						if pending, ok := confirmGate.take(owner); ok {
+							text = resolvePendingForEval(context.Background(), ag, owner, pending)
+						}
+					}
+					replies, err = ag.Handle(context.Background(), owner, text)
 				}
 				turnCalls = append(turnCalls, append([]toolCall{}, rec.calls[start:]...))
 				activeStart = -1
@@ -321,7 +345,8 @@ func main() {
 					lastReply = strings.Join(replies, " --- ")
 				}
 			}
-			res = Result{ID: sc.ID, Category: sc.Category, Tools: callNames(rec.calls), ToolCalls: turnCalls, Reply: lastReply}
+			res = Result{ID: sc.ID, Category: sc.Category, Tools: callNames(rec.calls), ToolCalls: turnCalls, Reply: lastReply,
+				Sends: len(sender.sent) + len(callLog) - sendsBefore}
 			if scErr != nil {
 				res.Error = scErr.Error()
 			} else {

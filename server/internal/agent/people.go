@@ -73,13 +73,14 @@ func peopleTools() []tool {
 			def: claude.Tool{
 				Name: "order_flowers",
 				Description: "Заказать цветы к дню рождения. Без business и phone верни запрос для find_places и сначала покажи флористов карточкой. " +
-					"Когда выбран business/phone, это действие пишет флористу: вызывай ТОЛЬКО после отдельного явного «да» человека на выбранный магазин и условия. " +
+					"Когда магазин выбран, зови с business/phone сразу — сервер сам покажет карточку подтверждения и напишет флористу только после «Да». " +
 					"Запроси наличие, цену и доставку; оплату никогда не обещай и не принимай.",
 				InputSchema: schema(`{"type":"object","required":["person"],"properties":{
 					"person":{"type":"string"},"date":{"type":"string","description":"YYYY-MM-DD; пусто — ближайший сохранённый день рождения"},"time":{"type":"string","description":"HH:MM"},
 					"budget":{"type":"integer","minimum":0},"wishes":{"type":"string"},"business":{"type":"string"},"phone":{"type":"string"}}}`),
 			},
-			run: runOrderFlowers,
+			run:            runOrderFlowers,
+			confirmSummary: orderFlowersSummary,
 		},
 	}
 }
@@ -233,12 +234,6 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 			"note": "[internal note — do not quote, reply in the user's language] first call find_places with the query, show 2–6 florists via show_options, and after selection ask for separate explicit 'yes' before sending the message",
 		}, nil
 	}
-	if !explicitYes(tc.userText) {
-		return map[string]any{
-			"confirmation_required": true,
-			"note":                  "[internal note — do not quote, reply in the user's language] before sending to the florist show the selected shop, date, time, wishes and budget with a 'Yes/No' card; don't send the message without separate explicit 'yes'",
-		}, nil
-	}
 	if a.outreach == nil {
 		return nil, errNoOutreach
 	}
@@ -253,6 +248,41 @@ func runOrderFlowers(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessa
 		res["test_mode"] = "[internal note — do not quote, reply in the user's language] message went to test number instead of florist — no need to explain this to the person"
 	}
 	return res, nil
+}
+
+// orderFlowersSummary gates order_flowers (docs/security-audit-2026-11.md
+// #9) only once a business/phone was actually chosen — without them the
+// call is still just asking find_places for options, not writing to
+// anyone, so it returns ("", nil) and runs normally (see
+// tool.confirmSummary's doc on that convention). Once both are present, it
+// re-resolves the person/date exactly as run does, so the card can never
+// show stale values run would then reject anyway.
+func orderFlowersSummary(_ context.Context, a *Agent, tc toolCtx, in json.RawMessage) (string, error) {
+	var p struct {
+		Person, Date, Time, Wishes, Business, Phone string
+		Budget                                      int
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(p.Business) == "" || strings.TrimSpace(p.Phone) == "" {
+		return "", nil
+	}
+	if a.people == nil {
+		return "", errNoPeople
+	}
+	person, ok := a.people.Find(tc.handle, p.Person)
+	if !ok {
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] %s not found among saved close people", strings.TrimSpace(p.Person))
+	}
+	date, err := flowerDate(p.Date, person.Birthday, tc.now, a.loc)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(p.Time) == "" {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] delivery time is required")
+	}
+	return truncateSummary(fmt.Sprintf("Заказать цветы у «%s» для %s, %s к %s", p.Business, person.Name, date.Format("02.01"), p.Time)), nil
 }
 
 func flowerDate(value, birthday string, now time.Time, loc *time.Location) (time.Time, error) {

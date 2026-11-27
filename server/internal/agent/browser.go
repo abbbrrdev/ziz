@@ -15,7 +15,7 @@ import (
 
 func browserTools() []tool {
 	return []tool{
-		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам показывает ask_choice с точным содержимым — продолжай с confirmed=true только после нажатия «Да» в этой карточке. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"true только после подтверждения ожидающего действия в чате"}}}`)}, run: runWebTask},
+		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам покажет карточку подтверждения с точным содержимым и продолжит сам после настоящего «Да» — вызов этого инструмента с confirmed=true от тебя самого ничего не делает, сервер проверяет нажатие независимо. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"не указывай сам — сервер сам продолжает после настоящего «Да»"}}}`)}, run: runWebTask},
 		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.browser == nil {
 				return nil, errors.New("[internal note — do not quote, reply in the user's language] cloud browser is not set up")
@@ -64,8 +64,14 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if tc.group != nil {
 		owner = tc.author.ID
 	}
-	if p.Confirmed && (!explicitYes(tc.userText) || requiresButton(a.browser) && !buttonYes(tc.userText) || !a.browser.Confirm(owner, linkID)) {
-		return nil, errors.New("[internal note — do not quote, reply in the user's language] I don't see a pending action to confirm; ask the person again")
+	// tc.confirmed is true only via Agent.RunConfirmedTool, strictly after a
+	// verified Да consumed the matching pending action exactly once
+	// (confirm.go, docs/security-audit-2026-11.md #9) — p.Confirmed is
+	// whatever the model's own call claims, which proves nothing by itself.
+	// a.browser.Confirm is a second, independent check that Browserbase's
+	// own paused session still agrees there's something to resume.
+	if p.Confirmed && (!tc.confirmed || !a.browser.Confirm(owner, linkID)) {
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] I don't see a verified confirmation for this action; ask the person again")
 	}
 	id, err := a.browser.StartAt(ctx, owner, linkID, p.Instruction, p.Site, p.Confirmed)
 	if err != nil {
@@ -88,17 +94,6 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 		a.groups.LinkBrowser(*tc.group, id)
 	}
 	return map[string]any{"started": true, "session_id": id, "note": "[internal note — do not quote, reply in the user's language] cloud browser is working; tell the person I'll handle this and send the result"}, nil
-}
-
-type buttonConfirmationBrowser interface{ RequiresButtonConfirmation() bool }
-
-func requiresButton(b BrowserTasks) bool {
-	guard, ok := b.(buttonConfirmationBrowser)
-	return ok && guard.RequiresButtonConfirmation()
-}
-
-func buttonYes(text string) bool {
-	return strings.HasPrefix(strings.TrimSpace(text), "[Нажал «") && explicitYes(text)
 }
 
 func explicitYes(text string) bool {

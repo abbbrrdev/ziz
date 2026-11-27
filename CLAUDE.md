@@ -99,6 +99,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `flights.md` — `internal/flights`: поиск и слежение за ценой авиабилетов (`ZIZ_FLIGHTS=on`)
 - `mobile-api.md` — `internal/mobileapi`: API мобильного приложения (`ZIZ_MOBILE=on`)
 - `boardgames.md` — `internal/boardgames`: собрать компанию на настолки, опрос/ссылка, поиск места (`ZIZ_BOARDGAMES=on`)
+- `communities.md` — `internal/communities`: сообщества по интересам (`ZIZ_COMMUNITIES=on`)
 - `prompt-eval.md` — сценарная проверка промптов и стоимость
 - `code-context.md` — локальный MCP-сервер поиска по коду (`tools/code-context`)
 - `platonus.md` — `internal/platonus`: личный кабинет вуза (`ZIZ_PLATONUS=on`)

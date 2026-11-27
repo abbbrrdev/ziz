@@ -80,7 +80,14 @@ func TestGroupCannotRememberAnotherPersonsBirthday(t *testing.T) {
 	}
 }
 
-func TestOrderFlowersRequiresSeparateConfirmationAndUsesTestOutreach(t *testing.T) {
+// TestOrderFlowersSearchModeRunsDirectlyGatedModeNeedsConfirmation covers
+// docs/security-audit-2026-11.md #9's order_flowers case: without a chosen
+// business/phone it's still just asking find_places (confirmSummary
+// returns "", nil — see tool.confirmSummary's doc), so it runs normally;
+// once a shop is chosen, the call must not itself write to the florist —
+// only RunConfirmedTool, standing in for internal/app's resolution of a
+// verified Да, does, and it must reflect exactly the proposed arguments.
+func TestOrderFlowersSearchModeRunsDirectlyGatedModeNeedsConfirmation(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	p := newTestPeople(t, a)
 	if _, err := p.Upsert(people.Person{Owner: "tg:1", Name: "Дана", Birthday: "03-14", Likes: []string{"пионы"}, Source: "chat"}); err != nil {
@@ -92,23 +99,28 @@ func TestOrderFlowersRequiresSeparateConfirmationAndUsesTestOutreach(t *testing.
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
 
-	tc := toolCtx{handle: "tg:1", now: a.now(), userText: "закажи Дане цветы"}
+	tc := toolCtx{handle: "tg:1", now: a.now()}
 	search := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "search", Name: "order_flowers", Input: json.RawMessage(`{"person":"Дана","time":"10:00"}`)})
-	if search.IsError || !strings.Contains(search.Content, "florists") || len(wa.to) != 0 {
-		t.Fatalf("first flower step = %+v, sends=%v", search, wa.to)
+	if search.IsError || !strings.Contains(search.Content, "florists") || len(wa.to) != 0 || len(gate.calls) != 0 {
+		t.Fatalf("first flower step = %+v, sends=%v, gate=%+v", search, wa.to, gate.calls)
 	}
 
 	selected := json.RawMessage(`{"person":"Дана","date":"2027-03-14","time":"10:00","budget":30000,"business":"Цветы","phone":"+77011112233"}`)
-	wait := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "wait", Name: "order_flowers", Input: selected})
-	if wait.IsError || !strings.Contains(wait.Content, "confirmation_required") || len(wa.to) != 0 {
-		t.Fatalf("flower shop must wait for confirmation: %+v, sends=%v", wait, wa.to)
+	shown := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "wait", Name: "order_flowers", Input: selected})
+	if shown.IsError || len(wa.to) != 0 || len(gate.calls) != 1 || !strings.Contains(gate.calls[0].summary, "Цветы") {
+		t.Fatalf("flower shop must wait for confirmation: shown=%+v sends=%v gate=%+v", shown, wa.to, gate.calls)
 	}
 
-	tc.userText = "да, отправляй"
-	sent := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "send", Name: "order_flowers", Input: selected})
-	if sent.IsError || !strings.Contains(sent.Content, `"sent":true`) {
-		t.Fatalf("confirmed order = %+v", sent)
+	sentOut, err := a.RunConfirmedTool(context.Background(), "order_flowers", "tg:1", "", gate.calls[0].args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sentJSON, _ := json.Marshal(sentOut)
+	if !strings.Contains(string(sentJSON), `"sent":true`) {
+		t.Fatalf("confirmed order = %s", sentJSON)
 	}
 	if len(wa.to) != 1 || wa.to[0] != "wa:+77713061616" || !strings.Contains(wa.text[0], "наличие") {
 		t.Fatalf("test outreach = to:%v text:%v", wa.to, wa.text)

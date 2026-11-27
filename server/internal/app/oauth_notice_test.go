@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/rauan/ziz/internal/action"
+	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/google"
+	"github.com/rauan/ziz/internal/telegram"
 )
 
 func TestOAuthNoticeIsOwnerBoundAndCannotRevokeReplacement(t *testing.T) {
@@ -96,6 +99,64 @@ func (failingNoticeSender) Send(context.Context, string, string) error {
 }
 func (failingNoticeSender) Typing(context.Context, string)                        {}
 func (failingNoticeSender) OfferLocation(context.Context, string, string, string) {}
+
+func TestOAuthNoticeButtonUsesSharedActionResolver(t *testing.T) {
+	a, svc, _ := newGoogleCallbackTestApp(t)
+	owner := "tg:42"
+	state := callbackState(t, svc, owner, []string{google.ScopeCalendarEvents})
+	if _, _, err := testGoogleCallback(svc, context.Background(), "code", state); err != nil {
+		t.Fatal(err)
+	}
+	generation, err := svc.Generation(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := 0
+	revokeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { revoked++; w.WriteHeader(http.StatusOK) }))
+	defer revokeServer.Close()
+	svc.RevokeEndpoint = revokeServer.URL
+	var callbackData string
+	telegramServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+			var body struct {
+				ReplyMarkup struct {
+					InlineKeyboard [][]struct {
+						CallbackData string `json:"callback_data"`
+					} `json:"inline_keyboard"`
+				} `json:"reply_markup"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			for _, row := range body.ReplyMarkup.InlineKeyboard {
+				for _, button := range row {
+					if strings.HasPrefix(button.CallbackData, "btn:") {
+						callbackData = strings.TrimPrefix(button.CallbackData, "btn:")
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":7}}`))
+	}))
+	defer telegramServer.Close()
+	tg := telegram.New("fake-token", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	tg.BaseURL = telegramServer.URL
+	a.cfg = &config.Config{}
+	r := router{tg: tg}
+	d := &dispatcher{out: r}
+	if err := a.sendOAuthNotice(context.Background(), d, owner, "google", "Google Calendar", "owner@example.test", generation); err != nil {
+		t.Fatal(err)
+	}
+	if callbackData == "" {
+		t.Fatal("OAuth notice did not use a Telegram action button")
+	}
+	// Resolve the real button payload through the shared Telegram card path.
+	a.handleTelegramOption(context.Background(), d, r, telegram.Message{ChatID: 42, CallbackID: "callback"}, callbackData)
+	if revoked != 1 || svc.Connected(owner) {
+		t.Fatalf("shared button resolution did not revoke grant: revoked=%d connected=%v", revoked, svc.Connected(owner))
+	}
+}
 
 func TestFailedOAuthNoticeDisablesGrant(t *testing.T) {
 	a, svc, _ := newGoogleCallbackTestApp(t)

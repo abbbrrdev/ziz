@@ -27,17 +27,28 @@ func (f *fakeRFQActions) Choose(context.Context, string, string, string) (rfq.RF
 }
 func (f *fakeRFQActions) Cancel(context.Context, string, string) (rfq.RFQ, error) { return f.last, nil }
 
-func TestRequestQuotesNeedsExplicitYes(t *testing.T) {
+// TestRequestQuotesNeedsConfirmation covers docs/security-audit-2026-11.md
+// #9: request_quotes is pending-gated, so calling it through the normal
+// dispatch (a.invoke, same path a.runTool/Agent.Handle use) must not write
+// to any venue by itself — only RunConfirmedTool, standing in for
+// internal/app's resolution of a verified Да, does.
+func TestRequestQuotesNeedsConfirmation(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	f := &fakeRFQActions{}
 	a.SetRFQActions(f)
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
 	in := json.RawMessage(`{"brief":{"date":"2026-11-14","time":"19:00","people":15},"venues":[{"name":"Первый"},{"name":"Второй"}]}`)
-	_, err := runRequestQuotes(context.Background(), a, toolCtx{handle: "tg:1", userText: "пиши"}, in)
-	if err == nil || f.called {
-		t.Fatalf("unconfirmed request err=%v called=%v", err, f.called)
+
+	_, err := a.invoke(context.Background(), toolCtx{handle: "tg:1"}, "request_quotes", a.toolIndex["request_quotes"], in)
+	if err != nil || f.called || len(gate.calls) != 1 {
+		t.Fatalf("unconfirmed request err=%v called=%v calls=%+v", err, f.called, gate.calls)
 	}
-	_, err = runRequestQuotes(context.Background(), a, toolCtx{handle: "tg:1", userText: "да, пиши им"}, in)
-	if err != nil || !f.called || f.last.Owner != "tg:1" {
+	if !strings.Contains(gate.calls[0].summary, "Первый") || !strings.Contains(gate.calls[0].summary, "Второй") {
+		t.Fatalf("summary must name the venues: %q", gate.calls[0].summary)
+	}
+
+	if _, err := a.RunConfirmedTool(context.Background(), "request_quotes", "tg:1", "", gate.calls[0].args); err != nil || !f.called || f.last.Owner != "tg:1" {
 		t.Fatalf("confirmed request err=%v called=%v last=%+v", err, f.called, f.last)
 	}
 }

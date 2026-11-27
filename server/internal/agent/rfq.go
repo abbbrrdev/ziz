@@ -31,13 +31,15 @@ func rfqTools() []tool {
 			def: claude.Tool{
 				Name: "request_quotes",
 				Description: "Разослать один и тот же запрос предложений 2–8 заведениям: WhatsApp тем, у кого он есть, остальным — звонок в рабочие часы. " +
-					"Вызывай ТОЛЬКО после явного «да» человека на вопрос «пишу им?». Бриф должен быть окончательным: изменение даты, бюджета или предоплаты потом согласуется с человеком.",
+					"Зови с готовым брифом и местами — сервер сам покажет карточку подтверждения со списком и разошлёт только после «Да». " +
+					"Бриф должен быть окончательным: изменение даты, бюджета или предоплаты потом согласуется с человеком.",
 				InputSchema: schema(`{"type":"object","required":["brief","venues"],"properties":{
 					"brief":{"type":"object","required":["date","time","people"],"properties":{"date":{"type":"string","description":"YYYY-MM-DD"},"time":{"type":"string","description":"HH:MM"},"people":{"type":"integer","minimum":1},"budget":{"type":"integer","description":"общий бюджет в тенге"},"area":{"type":"string"},"wishes":{"type":"string"}}},
 					"venues":{"type":"array","minItems":2,"maxItems":8,"items":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"address":{"type":"string"},"phone":{"type":"string"},"whatsapp":{"type":"string"},"rating":{"type":"number"},"url":{"type":"string"},"map_url":{"type":"string"},"hours":{"type":"string"}}}}
 				}}`),
 			},
-			run: runRequestQuotes,
+			run:            runRequestQuotes,
+			confirmSummary: requestQuotesSummary,
 		},
 		{
 			def: claude.Tool{
@@ -108,9 +110,6 @@ func runRequestQuotes(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	if a.rfqs == nil {
 		return nil, errNoRFQ
 	}
-	if !explicitYes(tc.userText) {
-		return nil, errors.New("[internal note — do not quote, reply in the user's language] need explicit 'yes' from the person to send to all venues — first show the list and ask 'should I write to them?'")
-	}
 	for i := range p.Venues {
 		p.Venues[i].Name = strings.TrimSpace(p.Venues[i].Name)
 	}
@@ -120,6 +119,24 @@ func runRequestQuotes(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	}
 	return map[string]any{"id": r.ID, "task_id": r.TaskID, "deadline": r.Deadline.Format("2006-01-02 15:04"), "venues": len(r.Venues),
 		"note": "[internal note — do not quote, reply in the user's language] requests sent in parallel; don't ask consent for each venue separately and don't promise prepayment"}, nil
+}
+
+// requestQuotesSummary builds the confirmation card's text from the
+// brief/venues the model itself gave (docs/security-audit-2026-11.md #9).
+func requestQuotesSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
+	var p struct {
+		Brief  rfq.Brief
+		Venues []rfq.Venue
+	}
+	if err := json.Unmarshal(in, &p); err != nil {
+		return "", err
+	}
+	names := make([]string, 0, len(p.Venues))
+	for _, v := range p.Venues {
+		names = append(names, strings.TrimSpace(v.Name))
+	}
+	return truncateSummary(fmt.Sprintf("Разослать запрос %d местам: %s — %s %s, на %d",
+		len(p.Venues), strings.Join(names, ", "), p.Brief.Date, p.Brief.Time, p.Brief.People)), nil
 }
 
 // ExtractQuote asks the configured chat model for a single JSON-schema tool

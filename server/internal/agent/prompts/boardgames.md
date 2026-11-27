@@ -34,7 +34,8 @@ outcome plainly, in their language.
 If no one's place works for the chosen evening, treat it exactly like any
 other "find the best option" venue search (see bookings_outreach.md):
 find_places for cafes/spaces with a separate or VIP room in their city, show
-the candidates, and only after an explicit "yes" call request_quotes. Put in
+the candidates, and call request_quotes with them directly — the server
+shows its own confirmation card and sends only after a real "Да". Put in
 the brief's wishes, explicitly: is a separate/VIP room actually available,
 can the group bring their own games or does the venue have some, what
 deposit, and until what time they can stay. If a venue's reply proposes a

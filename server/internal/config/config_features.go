@@ -117,6 +117,23 @@ func loadFeatureToggles(c *Config) error {
 	default:
 		return errors.New("ZIZ_BOARDGAMES must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_COMMUNITIES", "off")) {
+	case "", "off", "false", "0":
+		c.Communities = false
+	case "on", "true", "1":
+		c.Communities = true
+	default:
+		return errors.New("ZIZ_COMMUNITIES must be on or off")
+	}
+	c.CommunityTopics = nil
+	for _, topic := range strings.Split(get("ZIZ_COMMUNITY_TOPICS", "футбол,падел-теннис,настолки,бег"), ",") {
+		if topic = strings.TrimSpace(topic); topic != "" {
+			c.CommunityTopics = append(c.CommunityTopics, topic)
+		}
+	}
+	if c.CommunityReportThreshold, err = strconv.Atoi(get("ZIZ_COMMUNITY_REPORT_THRESHOLD", "3")); err != nil || c.CommunityReportThreshold < 1 {
+		return errors.New("ZIZ_COMMUNITY_REPORT_THRESHOLD must be a positive integer")
+	}
 	switch strings.ToLower(get("ZIZ_RECIPE_GALLERY", "off")) {
 	case "", "off", "false", "0":
 		c.RecipeGallery = false

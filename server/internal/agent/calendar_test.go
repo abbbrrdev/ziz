@@ -200,10 +200,27 @@ func TestCalendarUpdateAndDeleteEvent(t *testing.T) {
 		t.Fatalf("%+v", updated)
 	}
 
-	deleted := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "z", Name: "calendar_delete_event",
+	// calendar_delete_event is pending-gated (docs/security-audit-2026-11.md
+	// #9) — a fresh fakeConfirmGate proves the card names the right event
+	// (confirmSummary's own provider.Get lookup), then RunConfirmedTool
+	// simulates the verified Да that actually deletes it.
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
+	shown := a.runTool(context.Background(), tc, claude.Block{Type: "tool_use", ID: "z", Name: "calendar_delete_event",
 		Input: json.RawMessage(`{"id":"` + out.Created.ID + `"}`)})
-	if deleted.IsError || !strings.Contains(deleted.Content, "true") {
-		t.Fatalf("%+v", deleted)
+	if shown.IsError || len(gate.calls) != 1 || !strings.Contains(gate.calls[0].summary, "перенесена") {
+		t.Fatalf("shown=%+v calls=%+v", shown, gate.calls)
+	}
+	provider, _ := a.calendar.Provider("tg:1")
+	if events, err := provider.List(context.Background(), time.Date(2026, 11, 13, 0, 0, 0, 0, a.loc), time.Date(2026, 11, 14, 0, 0, 0, 0, a.loc)); err != nil || len(events) != 1 {
+		t.Fatalf("event must still exist before confirmation: events=%+v err=%v", events, err)
+	}
+
+	if _, err := a.RunConfirmedTool(context.Background(), "calendar_delete_event", "tg:1", "", gate.calls[0].args); err != nil {
+		t.Fatal(err)
+	}
+	if events, err := provider.List(context.Background(), time.Date(2026, 11, 13, 0, 0, 0, 0, a.loc), time.Date(2026, 11, 14, 0, 0, 0, 0, a.loc)); err != nil || len(events) != 0 {
+		t.Fatalf("event should be deleted after confirmation: events=%+v err=%v", events, err)
 	}
 }
 
@@ -224,6 +241,10 @@ func TestCloseBusinessChatSchedulesCalendarEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	// contact_business is pending-gated (docs/security-audit-2026-11.md
+	// #9); this test is about close_business_chat's own calendar side
+	// effect, not the gate, so auto-approve the setup call.
+	a.SetConfirmGate(autoApproveGate{a})
 
 	if _, err := a.Handle(context.Background(), "tg:1", "забронируй Хинкальную"); err != nil {
 		t.Fatal(err)

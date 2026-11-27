@@ -82,6 +82,12 @@ type Agent struct {
 	mail       *mail.Client
 	mailMode   string // cfg.Outreach (off|test|live): test mode redirects replies to strangers
 	mailTestTo string // ZIZ_MAIL_TEST_TO: where those replies go while mailMode == test
+	// mailDraftMu/mailDraftPreviews cache email_draft_reply's recipient/
+	// subject/body by Gmail draft id — see mail_draft_cache.go — so
+	// email_send_draft's confirmation card (docs/security-audit-2026-11.md
+	// #9) can show them without a bare, meaningless draft_id.
+	mailDraftMu       sync.Mutex
+	mailDraftPreviews map[string]mailDraftPreview
 
 	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
 
@@ -111,6 +117,7 @@ type Agent struct {
 	memory                *memory.Store
 	memoryToolsRegistered bool
 	rich                  RichActions
+	confirmGate           ConfirmGate // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
 	briefingSender        BriefingSender
 	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)
 	rfqs                  RFQActions // nil: parallel requests for proposals disabled
@@ -119,6 +126,7 @@ type Agent struct {
 	govToolsRegistered    bool
 	sites                 SitesActions
 	boardgames            BoardgameActions
+	communities           CommunityActions
 	watches               WatchActions
 	watchToolsRegistered  bool
 	flights               FlightActions
@@ -216,13 +224,18 @@ type PlatonusAccount interface {
 }
 
 // MyDataActions is app-owned because export delivery and deletion touch many
-// stores and must not expose their credentials to the model.
+// stores and must not expose their credentials to the model. RequestDelete
+// sends the detailed plan as its own message and returns a short summary
+// for the confirmation card (internal/agent/confirm.go); Delete performs
+// the real erasure — by the time it's called, Agent.RunConfirmedTool has
+// already verified a person's "Да" on that exact card (see
+// docs/security-audit-2026-11.md #9), so Delete itself needs no
+// confirmation token.
 type MyDataActions interface {
 	Summary(context.Context, string) (string, error)
 	Export(context.Context, string) error
 	RequestDelete(context.Context, string) (string, error)
-	ConfirmDelete(string) bool
-	Delete(context.Context, string, string) (string, error)
+	Delete(context.Context, string) (string, error)
 	DeleteDocuments(context.Context, string) (int, error)
 	DeleteSites(context.Context, string) (int, error)
 }

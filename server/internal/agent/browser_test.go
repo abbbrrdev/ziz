@@ -49,10 +49,6 @@ func (alreadyRunningBrowser) StartAt(context.Context, string, string, string, st
 func (alreadyRunningBrowser) Stop(string) bool            { return false }
 func (alreadyRunningBrowser) Confirm(string, string) bool { return false }
 
-type buttonOnlyBrowser struct{ fakeBrowser }
-
-func (buttonOnlyBrowser) RequiresButtonConfirmation() bool { return true }
-
 func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetTasks(newTestTasks(t))
@@ -75,35 +71,41 @@ func TestWebTaskStartsAndLinksToTask(t *testing.T) {
 	}
 }
 
+// TestWebTaskRequiresExplicitChatApprovalForBooking also covers
+// docs/security-audit-2026-11.md #9: confirmed:true in the model's OWN
+// arguments proves nothing — only tc.confirmed, set exclusively by
+// Agent.RunConfirmedTool after a verified Да, may approve a resume.
 func TestWebTaskRequiresExplicitChatApprovalForBooking(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	f := &fakeBrowser{}
+	f := &fakeBrowser{confirmOK: true}
 	a.SetBrowser(f)
 	input := json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)
-	blocked := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: input})
+	blocked := a.runTool(context.Background(), toolCtx{handle: "tg:1"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: input})
 	if !blocked.IsError || f.owner != "" {
-		t.Fatalf("approval without pending action accepted: %+v", blocked)
+		t.Fatalf("a model-claimed confirmed:true without tc.confirmed was accepted: %+v", blocked)
 	}
-	// The browser's confirmation gate must have a pending irreversible action.
-	f.confirmOK = true
-	approved := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да подтверждаю"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: input})
-	if approved.IsError || !f.confirmed {
-		t.Fatalf("explicit approval not forwarded: %+v", approved)
+	approved, err := a.RunConfirmedTool(context.Background(), "web_task", "tg:1", "", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.confirmed {
+		t.Fatalf("verified confirmation not forwarded: %+v browser=%+v", approved, f)
 	}
 }
 
-func TestWebTaskBrowserbaseRequiresResolvedConfirmationButton(t *testing.T) {
+// TestWebTaskConfirmRequiresBrowserAgreement covers the second,
+// independent check: even with tc.confirmed true, a.browser.Confirm must
+// also agree there's a live paused session to resume.
+func TestWebTaskConfirmRequiresBrowserAgreement(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	f := &buttonOnlyBrowser{fakeBrowser: fakeBrowser{confirmOK: true}}
+	f := &fakeBrowser{confirmOK: false}
 	a.SetBrowser(f)
-	in := json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)
-	plain := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: in})
-	if !plain.IsError || f.owner != "" {
-		t.Fatalf("plain text must not approve Browserbase submit: %+v browser=%+v", plain, f)
+	input := json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)
+	if _, err := a.RunConfirmedTool(context.Background(), "web_task", "tg:1", "", input); err == nil {
+		t.Fatal("browser disagreeing there's a pending session must still refuse")
 	}
-	button := a.runTool(context.Background(), toolCtx{handle: "tg:1", userText: "[Нажал «✅ Да» в карточке «Отправить это?»] да"}, claude.Block{Type: "tool_use", ID: "w2", Name: "web_task", Input: in})
-	if button.IsError || !f.confirmed {
-		t.Fatalf("resolved button did not approve Browserbase submit: %+v browser=%+v", button, f)
+	if f.owner != "" {
+		t.Fatalf("browser=%+v", f)
 	}
 }
 
@@ -112,7 +114,7 @@ func TestGroupWebTaskConfirmationBelongsToRequestAuthor(t *testing.T) {
 	f := &fakeBrowser{confirmOK: true, confirmOwner: "tg:author"}
 	a.SetBrowser(f)
 	message := &group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:other", Name: "Бек"}}
-	got := a.runTool(context.Background(), toolCtx{handle: "tgg:1", group: message, author: message.Author, userText: "да"}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)})
+	got := a.runTool(context.Background(), toolCtx{handle: "tgg:1", group: message, author: message.Author}, claude.Block{Type: "tool_use", ID: "w", Name: "web_task", Input: json.RawMessage(`{"instruction":"нажми забронировать","confirmed":true}`)})
 	if !got.IsError || f.owner != "" {
 		t.Fatalf("another participant confirmed action: %+v browser=%+v", got, f)
 	}

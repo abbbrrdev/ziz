@@ -93,6 +93,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 		rm = newRichManager(a, r, groups)
 		a.agent.SetRichActions(rm)
 		a.agent.SetBriefingSender(rm)
+		if a.pending != nil {
+			a.confirm = newConfirmManager(a, rm)
+			a.agent.SetConfirmGate(a.confirm)
+		}
 	}
 	if (a.cfg.Photos || a.cfg.PhotoShop) && rm != nil {
 		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg, a.usage)), a.photoShop)
@@ -106,6 +110,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	if a.boardgamesStore != nil {
 		a.agent.SetBoardgameActions(newBoardgameManager(a, a.boardgamesStore, groups))
+	}
+	if a.communitiesStore != nil {
+		a.agent.SetCommunityActions(newCommunityManager(a, a.communitiesStore, r), a.cfg.CommunityTopics)
 	}
 	if a.cfg.Watchers && a.watches != nil {
 		a.watchManager = newWatchManager(a, r, a.watches)
@@ -151,7 +158,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
 		return err
 	}
-	a.startMyData(r, rm)
+	a.startMyData(r)
 
 	if err := a.startWatchers(ctx, d, r, &wg); err != nil {
 		return err
