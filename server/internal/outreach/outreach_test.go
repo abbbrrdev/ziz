@@ -58,7 +58,7 @@ func TestTestModeRedirectsAndRoutesReplies(t *testing.T) {
 	if _, err := s.Reply(ctx, "tg:1", th.ID, "Давайте 19:30, на имя Рауан"); err != nil {
 		t.Fatal(err)
 	}
-	if last := f.out[len(f.out)-1]; last.to != "wa:77713061616@s.whatsapp.net" || strings.Contains(last.text, "ТЕСТ") {
+	if last := f.out[len(f.out)-1]; last.to != "wa:+77713061616" || strings.Contains(last.text, "ТЕСТ") {
 		t.Fatalf("reply = %+v", last)
 	}
 	if _, err := s.Reply(ctx, "tg:2", th.ID, "чужой"); err == nil {

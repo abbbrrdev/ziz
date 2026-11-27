@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/elder"
+
+	"github.com/rauan/ziz/internal/outreach"
 )
 
 const (
@@ -105,8 +107,7 @@ type Service struct {
 	// MaxCallTime caps how long one call may run; 0 falls back to maxCallTime.
 	MaxCallTime time.Duration
 	// HoldMax caps a «повиси на линии» call (ZIZ_HOLD_MAX, default 60m);
-	// HoldAllow lists numbers that may really be dialled in test mode
-	// (ZIZ_HOLD_ALLOW) — everything else goes to TestTo. See hold.go.
+	// HoldAllow is retained for config compatibility; test calls always use TestTo.
 	HoldMax   time.Duration
 	HoldAllow []string
 	// ZadarmaKey/ZadarmaSecret, if set, are checked before placing a call —
@@ -190,7 +191,7 @@ func (s *Service) Enabled() error {
 		return errors.New("звонки не настроены: нужны ZIZ_SIP_USER и ZIZ_SIP_PASSWORD")
 	case s.RT.Key == "":
 		return errors.New("звонки не настроены: нужен OPENAI_API_KEY (голосовая модель)")
-	case s.Mode == ModeTest && s.TestTo == "":
+	case s.Mode == ModeTest && outreach.NormalizePhone(s.TestTo) == "":
 		return errors.New("тестовый режим звонков без номера: задай ZIZ_OUTREACH_TEST_TO=+7…")
 	case s.Mode != ModeTest && s.Mode != ModeLive:
 		return fmt.Errorf("неизвестный ZIZ_CALLS=%q (off | test | live)", s.Mode)
@@ -218,7 +219,7 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 	}
 	target = req.Phone
 	if s.Mode == ModeTest {
-		target = s.TestTo
+		target = outreach.NormalizePhone(s.TestTo)
 	}
 	select {
 	case s.slots <- struct{}{}:

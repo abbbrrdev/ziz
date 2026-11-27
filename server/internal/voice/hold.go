@@ -10,6 +10,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/rauan/ziz/internal/outreach"
 )
 
 // «Повиси на линии за меня» (задача 15): Ziz dials a call centre, walks the
@@ -61,7 +63,7 @@ type HoldEvent struct {
 
 // StartHold places the hold call in the background; onEvent receives
 // progress and, last, the "done" event. In test mode the call centre number
-// is redirected to TestTo unless listed in HoldAllow.
+// is redirected to TestTo.
 func (s *Service) StartHold(ctx context.Context, req HoldRequest, onEvent func(HoldRequest, HoldEvent)) (target string, err error) {
 	if err := s.Enabled(); err != nil {
 		return "", err
@@ -85,19 +87,15 @@ func (s *Service) StartHold(ctx context.Context, req HoldRequest, onEvent func(H
 	return target, nil
 }
 
-// holdTarget applies test mode: only TestTo and explicitly allowed numbers
-// (ZIZ_HOLD_ALLOW — e.g. your second phone with an IVR) may really be dialled.
+// holdTarget never permits an exception to the test destination.
 func (s *Service) holdTarget(phone string) string {
-	if s.Mode != ModeTest {
+	if s.Mode == ModeLive {
 		return phone
 	}
-	d := digits(phone)
-	for _, a := range s.HoldAllow {
-		if digits(a) == d && d != "" {
-			return phone
-		}
+	if s.Mode == ModeTest {
+		return outreach.NormalizePhone(s.TestTo)
 	}
-	return s.TestTo
+	return ""
 }
 
 func (s *Service) holdCall(ctx context.Context, req HoldRequest, target string, emit func(HoldEvent)) {
@@ -203,6 +201,9 @@ type personLeg struct {
 }
 
 func (s *Service) dialPerson(ctx context.Context, target string, log *slog.Logger) *personLeg {
+	if target == "" {
+		return &personLeg{err: errors.New("звонки выключены или тестовый номер неверен")}
+	}
 	// own socket lifetime (see holdCall): BYE must still go out after the
 	// hold's context is cancelled
 	sockCtx, sockCancel := context.WithCancel(context.Background())
