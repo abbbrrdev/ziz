@@ -52,7 +52,7 @@ func newTaskTestApp(t *testing.T, llm agent.LLM) (*app, *agent.Agent, *task.Stor
 	loc, _ := time.LoadLocation("Asia/Almaty")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

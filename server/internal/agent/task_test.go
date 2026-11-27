@@ -14,7 +14,7 @@ import (
 
 func newTestTasks(t *testing.T) *task.Store {
 	t.Helper()
-	st, err := task.Open(t.TempDir())
+	st, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

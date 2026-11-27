@@ -14,7 +14,7 @@ import (
 func newHoldAgent(t *testing.T) (*Agent, *task.Store) {
 	t.Helper()
 	a, st := newTestAgent(t, &scriptedLLM{})
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestHoldForMeCancelsDealWhenCallRefused(t *testing.T) {
 // connect the operator to — the tool must refuse before dialling anything.
 func TestHoldForMeNeedsSavedPhone(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -215,7 +215,7 @@ func doctor(ctx context.Context, plugins []Channel) error {
 		}
 	}
 
-	if taskStore, err := task.Open(cfg.DataDir); err != nil {
+	if taskStore, err := task.Open(cfg.DataDir, cfg.SecretKey); err != nil {
 		ok("долгие дела", err)
 	} else {
 		active := 0

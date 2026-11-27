@@ -334,7 +334,7 @@ func setup() (*app, error) {
 	a.calendar = calSvc
 	ag.SetCalendar(calSvc)
 
-	taskStore, err := task.Open(cfg.DataDir)
+	taskStore, err := task.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: %w", err)
 	}

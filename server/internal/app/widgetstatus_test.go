@@ -47,7 +47,7 @@ func TestSyncTaskStatusWidgetSendsThenEditsSameMessage(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestSyncTaskStatusWidgetNoopsWhenDisabled(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
