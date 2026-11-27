@@ -219,7 +219,7 @@ func TestMobileConfirmCardResolvesByOpaqueID(t *testing.T) {
 	}
 	a.outreach = svc
 	a.agent.SetOutreach(svc)
-	pendingStore, err := pending.Open(t.TempDir())
+	pendingStore, err := pending.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

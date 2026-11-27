@@ -287,7 +287,7 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("actions: %w", err)
 	}
 	a.actions = actionStore
-	pendingStore, err := pending.Open(cfg.DataDir)
+	pendingStore, err := pending.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("pending actions: %w", err)
 	}

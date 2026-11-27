@@ -659,7 +659,7 @@ func newConfirmTestApp(t *testing.T, llm agent.LLM, wa *fakeSender) (*app, *disp
 	if err != nil {
 		t.Fatal(err)
 	}
-	pendingStore, err := pending.Open(t.TempDir())
+	pendingStore, err := pending.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

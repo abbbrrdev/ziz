@@ -9,7 +9,7 @@ import (
 
 func openTest(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestBindBatchNotFound(t *testing.T) {
 
 func TestOpenPersistsAcrossReopen(t *testing.T) {
 	dir := filepath.Join(t.TempDir())
-	s1, err := Open(dir)
+	s1, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestOpenPersistsAcrossReopen(t *testing.T) {
 	if err := s1.BindBatch(a.ID, "b1"); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := Open(dir)
+	s2, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
