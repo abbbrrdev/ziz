@@ -82,6 +82,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", defaultCSP)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -132,18 +133,14 @@ func writeText(w http.ResponseWriter, status int, body string) {
 }
 
 func writeHTML(w http.ResponseWriter, status int, lang, title, body string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%s</title></head>
-<body style="font-family:-apple-system,system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;line-height:1.5">
-<h1>%s</h1>%s</body></html>`, lang, title, title, body)
+	renderHTML(w, status, lang, title, body, true)
 }
 
 // WriteHTML renders a one-off page for routes registered elsewhere (e.g. the
 // Google OAuth callback, internal/app/connector.go), using the same minimal
-// styling as the built-in pages. lang is internal/i18n's code (e.g. from
+// styling as the built-in pages. body must be trusted HTML; escape all dynamic
+// values before inserting them. For plain text use WriteMessage.
+// lang is internal/i18n's code (e.g. from
 // store.User.Lang via the link's owner, or "ru" where a caller hasn't been
 // updated to resolve a real one yet — see docs/tasks/52-i18n.md's report).
 func WriteHTML(w http.ResponseWriter, status int, lang, title, body string) {
