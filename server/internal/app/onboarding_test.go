@@ -42,7 +42,7 @@ func newOnboardingTestApp(t *testing.T, cfg *config.Config) (*app, router, *fake
 		t.Fatal(err)
 	}
 	channel := &fakeChannel{}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

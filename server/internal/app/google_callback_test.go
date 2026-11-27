@@ -27,7 +27,7 @@ import (
 // "[... подключён]" nudge as the last prompt it was asked to answer.
 func newGoogleCallbackTestApp(t *testing.T) (*app, *google.Service, *stubLLM) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

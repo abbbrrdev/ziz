@@ -54,7 +54,7 @@ func (j *judgingLLM) Create(_ context.Context, r claude.Request) (*claude.Respon
 
 func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Service, *mail.Client, *http.ServeMux) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

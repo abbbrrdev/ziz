@@ -58,7 +58,7 @@ func TestPluginsAndRouting(t *testing.T) {
 }
 
 func TestLocationSetsCityOnly(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func (s *stubLLM) lastPrompt() string {
 }
 
 func newVoiceTestApp(t *testing.T, sp *speech.Client, llmText string) (*app, *dispatcher, *fakeSender, *stubLLM) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

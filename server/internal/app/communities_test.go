@@ -19,7 +19,7 @@ import (
 
 func newCommunityTestSetup(t *testing.T, tgHandler http.HandlerFunc) (*communityManager, *app) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

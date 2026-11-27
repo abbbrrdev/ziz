@@ -23,7 +23,7 @@ import (
 // making it render as if the owner had typed it themselves. dispatch (a real
 // incoming message) must still be journaled; dispatchSystem must not.
 func TestDispatchSystemNeverJournaledAsOwnerMessage(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

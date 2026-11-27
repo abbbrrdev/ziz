@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const maxHistory = 40 // messages kept per user
@@ -114,23 +115,27 @@ type state struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	s    state
 }
 
-func Open(dir string) (*Store, error) {
+// Open decrypts data/state.json with the server's AES-GCM key — history,
+// facts, reminders and phone numbers are personal data (находка №12,
+// docs/security-audit-2026-11.md), so this refuses to run at all without
+// the 32-byte ZIZ_SECRET_KEY. A legacy plaintext state.json is migrated in
+// place on first start (see internal/crypt.LoadOrMigrateJSON); every later
+// start just decrypts.
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "state.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	st := &Store{path: filepath.Join(dir, "state.json"), s: state{Users: map[string]*User{}}}
-	b, err := os.ReadFile(st.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return st, nil
-	case err != nil:
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &st.s); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", st.path, err)
+	st := &Store{path: filepath.Join(dir, "state.json"), key: append([]byte(nil), key...), s: state{Users: map[string]*User{}}}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(st.path, st.key, backupDir, &st.s); err != nil {
+		return nil, fmt.Errorf("state.json: %w", err)
 	}
 	if st.s.Users == nil {
 		st.s.Users = map[string]*User{}
@@ -140,15 +145,7 @@ func Open(dir string) (*Store, error) {
 
 // saveLocked must be called with mu held.
 func (st *Store) saveLocked() error {
-	b, err := json.MarshalIndent(st.s, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, st.path)
+	return crypt.SaveJSON(st.path, st.key, st.s)
 }
 
 func (st *Store) Cursor() int64 {

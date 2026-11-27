@@ -27,7 +27,7 @@ import (
 func newBoardgameTestSetup(t *testing.T) (*boardgameManager, *app) {
 	t.Helper()
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func (f *fakeComposer) Briefing(_ context.Context, handle string) (string, error
 }
 
 func newTestScheduler(t *testing.T) (*Scheduler, *store.Store, *fakeSender, *fakeComposer) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

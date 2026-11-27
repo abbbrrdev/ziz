@@ -464,7 +464,7 @@ func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
 	if _, _, err := actions.CreateBatch("wa:1", "", "", "", "options", "Кино", []string{"Дюна", "Аватар"}, []string{"Дюна в 19:30", "Аватар в 21:00"}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -777,7 +777,7 @@ func TestConfirmationArgumentChangeBurnsOldCard(t *testing.T) {
 
 func st2(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(t.TempDir())
+	s, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

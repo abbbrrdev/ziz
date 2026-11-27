@@ -28,7 +28,7 @@ func newMobileAuthTestApp(t *testing.T) (*app, *fakeChannel) {
 	if _, err := ob.Legacy("wa:1", "v1", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

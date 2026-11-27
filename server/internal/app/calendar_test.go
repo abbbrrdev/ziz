@@ -22,7 +22,7 @@ import (
 
 func newCalendarTestApp(t *testing.T) (*app, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

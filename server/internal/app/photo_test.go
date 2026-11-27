@@ -62,7 +62,7 @@ func newPhotoTestApp(t *testing.T) (*app, router, *richManager, *action.Store, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

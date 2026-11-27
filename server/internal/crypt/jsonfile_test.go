@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type testRecord struct {
@@ -244,5 +245,31 @@ func TestLoadOrMigrateBytesMigratesLegacyBinary(t *testing.T) {
 	reread, err := LoadBytes(path, key)
 	if err != nil || string(reread) != string(data) {
 		t.Fatalf("reread=%v err=%v", reread, err)
+	}
+}
+
+func TestRequireKey(t *testing.T) {
+	if err := RequireKey(testKey(), "state.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireKey(nil, "state.json"); err == nil || !strings.Contains(err.Error(), "state.json") {
+		t.Fatalf("err = %v, want a state.json-naming error", err)
+	}
+	if err := RequireKey(make([]byte, 16), "state.json"); err == nil {
+		t.Fatal("want an error for a wrong-length key")
+	}
+}
+
+func TestPreEncryptBackupDirIsOneSharedDatedDir(t *testing.T) {
+	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
+	got := PreEncryptBackupDir("/data", now)
+	if got != "/data/.pre-encrypt-2026-11-28" {
+		t.Fatalf("got %q", got)
+	}
+	// Same day, different moment → same directory, so every store migrated
+	// that day lands in one shared backup folder.
+	later := now.Add(5 * time.Hour)
+	if PreEncryptBackupDir("/data", later) != got {
+		t.Fatal("same UTC day must produce the same backup dir")
 	}
 }

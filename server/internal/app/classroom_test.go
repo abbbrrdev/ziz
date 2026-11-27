@@ -20,7 +20,7 @@ import (
 
 func newClassroomTestApp(t *testing.T) (*app, *http.ServeMux) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

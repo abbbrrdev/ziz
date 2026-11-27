@@ -7,7 +7,29 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
+
+// RequireKey is what every Open/OpenStore constructor in this repo calls
+// before touching disk: without ZIZ_SECRET_KEY the service must refuse to
+// start, never silently fall back to writing plaintext (находка №12,
+// docs/security-audit-2026-11.md). what names the caller's own file for a
+// clear error ("state.json needs ZIZ_SECRET_KEY...").
+func RequireKey(key []byte, what string) error {
+	if len(key) != 32 {
+		return fmt.Errorf("%s needs ZIZ_SECRET_KEY (32 bytes, base64) to encrypt data at rest — see docs/security-audit-2026-11.md №12", what)
+	}
+	return nil
+}
+
+// PreEncryptBackupDir is the one shared backup directory every store's
+// LoadOrMigrateJSON/LoadOrMigrateBytes call copies its legacy plaintext
+// into before encrypting — one dated directory per day, shared across every
+// store migrated that day, so a single retention sweep
+// (see internal/app's pre-encrypt cleanup) covers all of them.
+func PreEncryptBackupDir(dataDir string, now time.Time) string {
+	return filepath.Join(dataDir, ".pre-encrypt-"+now.UTC().Format("2006-01-02"))
+}
 
 // EncryptedFile is the on-disk envelope every encrypted store in this repo
 // uses (the same shape internal/business, internal/memory etc. already

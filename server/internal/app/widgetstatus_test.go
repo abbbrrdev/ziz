@@ -132,7 +132,7 @@ func TestSendBriefingWidget(t *testing.T) {
 	defer wSrv.Close()
 	wc := &weather.Client{HTTP: wSrv.Client(), ForecastURL: wSrv.URL + "/forecast", AirQualityURL: wSrv.URL + "/air-quality"}
 
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestBriefingSenderSendsExactlyOneMessage(t *testing.T) {
 		}))
 		wc := &weather.Client{HTTP: wSrv.Client(), ForecastURL: wSrv.URL + "/forecast", AirQualityURL: wSrv.URL + "/air-quality"}
 
-		st, err := store.Open(t.TempDir())
+		st, err := store.Open(t.TempDir(), testKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestRichManagerSendBriefingNow(t *testing.T) {
 	defer wSrv.Close()
 	wc := &weather.Client{HTTP: wSrv.Client(), ForecastURL: wSrv.URL + "/forecast", AirQualityURL: wSrv.URL + "/air-quality"}
 
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

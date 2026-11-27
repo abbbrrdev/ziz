@@ -5,8 +5,10 @@ import (
 	"time"
 )
 
+var testKey = []byte("01234567890123456789012345678901")
+
 func TestBriefingTimeAndDue(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestBriefingTimeAndDue(t *testing.T) {
 }
 
 func TestSetBriefingOff(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,7 @@ func TestSetBriefingOff(t *testing.T) {
 }
 
 func TestBriefingOffered(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +82,7 @@ func TestBriefingOffered(t *testing.T) {
 }
 
 func TestProactiveDefaultsOn(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +104,7 @@ func TestProactiveDefaultsOn(t *testing.T) {
 }
 
 func TestAllowProactiveDailyLimit(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestAllowProactiveDailyLimit(t *testing.T) {
 }
 
 func TestSetPhoneAndFindByPhone(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +150,7 @@ func TestSetPhoneAndFindByPhone(t *testing.T) {
 }
 
 func TestAllowCallTodayDailyLimit(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

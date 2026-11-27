@@ -3,7 +3,7 @@ package store
 import "testing"
 
 func TestDetectAndUpdateLangNeedsTwoInARow(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +16,7 @@ func TestDetectAndUpdateLangNeedsTwoInARow(t *testing.T) {
 }
 
 func TestDetectAndUpdateLangIgnoresLetterlessMessages(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestDetectAndUpdateLangIgnoresLetterlessMessages(t *testing.T) {
 }
 
 func TestDetectAndUpdateLangSwitchesBackAfterTwoMessages(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestDetectAndUpdateLangSwitchesBackAfterTwoMessages(t *testing.T) {
 }
 
 func TestSetLangIsImmediateAndResetsStreak(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestSetLangIsImmediateAndResetsStreak(t *testing.T) {
 }
 
 func TestSeedLangFromHintOnlySetsWhenUnclassified(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestSeedLangFromHintOnlySetsWhenUnclassified(t *testing.T) {
 }
 
 func TestSeedLangFromHintIgnoresNonRuKk(t *testing.T) {
-	st, err := Open(t.TempDir())
+	st, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

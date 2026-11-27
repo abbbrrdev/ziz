@@ -48,7 +48,7 @@ func textResponse(text string) *claude.Response {
 // would show up as a message to the real channel, not silently vanish.
 func newMobileChatTestApp(t *testing.T, llm agent.LLM) (*app, *fakeChannel) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

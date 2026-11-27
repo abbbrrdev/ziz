@@ -132,7 +132,7 @@ func TestEraseOwnerDataReturnsPendingErrorOnlyWhenDeleteSucceeded(t *testing.T) 
 func newMyDataTestApp(t *testing.T) *app {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(dir)
+	st, err := store.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

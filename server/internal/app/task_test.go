@@ -45,7 +45,7 @@ func (l *taskScriptedLLM) Create(_ context.Context, r claude.Request) (*claude.R
 
 func newTaskTestApp(t *testing.T, llm agent.LLM) (*app, *agent.Agent, *task.Store, *dispatcher, *fakeSender) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

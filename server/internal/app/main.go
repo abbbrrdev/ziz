@@ -233,7 +233,7 @@ func setup() (*app, error) {
 	if err != nil {
 		return nil, fmt.Errorf("my-data exports: %w", err)
 	}
-	st, err := store.Open(cfg.DataDir)
+	st, err := store.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}

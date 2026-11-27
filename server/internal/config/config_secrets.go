@@ -37,14 +37,18 @@ func loadPublicURLAndSecret(c *Config) error {
 	if c.SecretKey, err = crypt.ParseKey(secretKeyRaw); err != nil {
 		return fmt.Errorf("ZIZ_SECRET_KEY: %w (сгенерируй: openssl rand -base64 32)", err)
 	}
-	if c.GroupCatchup && len(c.SecretKey) == 0 {
-		return errors.New("ZIZ_GROUP_CATCHUP=on требует ZIZ_SECRET_KEY для шифрования истории")
-	}
-	if c.Memory && len(c.SecretKey) == 0 {
-		return errors.New("ZIZ_MEMORY=on требует ZIZ_SECRET_KEY для шифрования личной памяти")
-	}
-	if c.Platonus && len(c.SecretKey) == 0 {
-		return errors.New("ZIZ_PLATONUS=on требует ZIZ_SECRET_KEY для шифрования пароля")
+	// Unconditional since задача 54 (docs/security-audit-2026-11.md №12):
+	// state.json and every other personal-data store now require the key
+	// to even start — see internal/store, internal/task, internal/calendar
+	// and friends. Never suggest generating a NEW key here: if the service
+	// already ran, a fresh key cannot decrypt data already encrypted under
+	// the old one (business/connector/google/grouphistory/memory/mobileapi/
+	// platonus, now also state/calendar/tasks/docs/sites/communities/
+	// boardgames/pending/actions).
+	if len(c.SecretKey) == 0 {
+		return errors.New("ZIZ_SECRET_KEY не задан — нужен постоянный ключ (32 байта, base64) для шифрования личных данных на диске. " +
+			"Если сервис уже работал — используй СУЩЕСТВУЮЩИЙ ключ, не генерируй новый: новый ключ не расшифрует уже сохранённые данные. " +
+			"Для первой установки сгенерируй один раз (openssl rand -base64 32) и сохрани отдельно от сервера.")
 	}
 	if c.Memory && c.MemoryEmbeddings == "openai" && c.OpenAIKey == "" {
 		return errors.New("ZIZ_MEMORY_EMBEDDINGS=openai требует OPENAI_API_KEY")
