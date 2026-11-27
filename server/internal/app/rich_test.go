@@ -788,3 +788,52 @@ func jsonDecode(r *http.Request, v *map[string]any) error {
 	defer r.Body.Close()
 	return json.NewDecoder(r.Body).Decode(v)
 }
+
+// fakeWebTaskBrowser is agent.BrowserTasks, minimal enough to prove the
+// web_task resume path (internal/app/browserbase.go) threads a confirmed
+// tap through to a real StartAt call, without the full browserbase.Manager
+// step sequence.
+type fakeWebTaskBrowser struct {
+	owner, taskID string
+	confirmed     bool
+	confirmOK     bool
+}
+
+func (f *fakeWebTaskBrowser) Start(ctx context.Context, owner, taskID, instruction string, confirmed bool) (string, error) {
+	return f.StartAt(ctx, owner, taskID, instruction, "", confirmed)
+}
+func (f *fakeWebTaskBrowser) StartAt(_ context.Context, owner, taskID, _, _ string, confirmed bool) (string, error) {
+	f.owner, f.taskID, f.confirmed = owner, taskID, confirmed
+	return "session-1", nil
+}
+func (f *fakeWebTaskBrowser) Stop(string) bool         { return false }
+func (f *fakeWebTaskBrowser) Confirm(_, _ string) bool { return f.confirmOK }
+
+// TestWebTaskConfirmationResumesExactlyOnce is the app-level half of
+// docs/security-audit-2026-11.md #9's "browser booking" migration: the
+// browserbase automation's own AskConfirmation callback now proposes
+// through the common pending-action mechanism instead of calling AskChoice
+// directly, and a verified "да" resumes the paused session — never the
+// model deciding to call web_task(confirmed:true) on its own.
+func TestWebTaskConfirmationResumesExactlyOnce(t *testing.T) {
+	wa := &fakeSender{}
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Отправил форму"}}},
+	}}
+	a, d, r := newConfirmTestApp(t, llm, wa)
+	browser := &fakeWebTaskBrowser{confirmOK: true}
+	a.agent.SetBrowser(browser)
+
+	args, _ := json.Marshal(map[string]any{"instruction": "продолжить", "confirmed": true})
+	if err := a.confirm.Propose(context.Background(), "tg:42", nil, "web_task", "Отправить форму регистрации", "", args); err != nil {
+		t.Fatal(err)
+	}
+	if browser.owner != "" {
+		t.Fatalf("proposing must not resume the session: browser=%+v", browser)
+	}
+
+	a.incoming(d, r, "tg:42", "да")
+	if browser.owner != "tg:42" || !browser.confirmed {
+		t.Fatalf("a verified да must resume exactly once: browser=%+v", browser)
+	}
+}
