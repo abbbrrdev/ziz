@@ -204,6 +204,10 @@ func TestContactBusinessLinksToTaskViaExplicitParam(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	// contact_business is pending-gated (docs/security-audit-2026-11.md
+	// #9); this test is about task-linking, not the gate itself (see
+	// confirm_test.go), so auto-approve to still exercise the real link.
+	a.SetConfirmGate(autoApproveGate{a})
 	tc := toolCtx{handle: "tg:1", city: 1, now: a.now()}
 
 	tk, err := a.tasks.Create("tg:1", "Барбер", nil, time.Time{})
@@ -235,6 +239,9 @@ func TestContactBusinessLinksToTaskImplicitlyDuringAdvance(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.SetOutreach(svc)
+	// contact_business is pending-gated; auto-approve so the implicit
+	// tc.taskID (threaded through Propose/RunConfirmedTool) still links.
+	a.SetConfirmGate(autoApproveGate{a})
 
 	tk, err := a.tasks.Create("tg:1", "Барбер", nil, time.Time{})
 	if err != nil {
@@ -257,6 +264,9 @@ func TestCallBusinessLinksToTask(t *testing.T) {
 		gotReq = r
 		return r.Phone, nil
 	})
+	// call_business is pending-gated; this test is about task-linking, not
+	// the gate itself, so auto-approve to still exercise the real call.
+	a.SetConfirmGate(autoApproveGate{a})
 	tk, err := a.tasks.Create("tg:1", "Барбер", nil, time.Time{})
 	if err != nil {
 		t.Fatal(err)

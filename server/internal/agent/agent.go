@@ -82,6 +82,12 @@ type Agent struct {
 	mail       *mail.Client
 	mailMode   string // cfg.Outreach (off|test|live): test mode redirects replies to strangers
 	mailTestTo string // ZIZ_MAIL_TEST_TO: where those replies go while mailMode == test
+	// mailDraftMu/mailDraftPreviews cache email_draft_reply's recipient/
+	// subject/body by Gmail draft id — see mail_draft_cache.go — so
+	// email_send_draft's confirmation card (docs/security-audit-2026-11.md
+	// #9) can show them without a bare, meaningless draft_id.
+	mailDraftMu       sync.Mutex
+	mailDraftPreviews map[string]mailDraftPreview
 
 	calendar *calendar.Service // nil: no calendar at all (built-in needs ZIZ_DATA_DIR, which always exists — nil only in tests that don't set it)
 

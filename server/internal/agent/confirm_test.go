@@ -28,6 +28,19 @@ func (g *fakeConfirmGate) Propose(_ context.Context, owner string, _ *group.Mess
 	return g.err
 }
 
+// autoApproveGate immediately re-invokes the real tool via RunConfirmedTool
+// from inside Propose, as if a person had instantly tapped "Да" — for tests
+// elsewhere in this package that need a gated tool's real side effect
+// (an outreach thread, a task link, a deleted calendar event) and aren't
+// themselves testing the confirmation gate (see the Test* functions above
+// for that, and internal/app for the real channel-driven resolution flow).
+type autoApproveGate struct{ a *Agent }
+
+func (g autoApproveGate) Propose(ctx context.Context, owner string, _ *group.Message, kind, _, taskID string, args json.RawMessage) error {
+	_, err := g.a.RunConfirmedTool(ctx, kind, owner, taskID, args)
+	return err
+}
+
 // registerGatedTestTool wires a fake pending-gated tool into a's index: run
 // increments *executed every time it actually fires, so a test can tell
 // whether invoke reached it or stopped at the gate. summary == "skip" makes
@@ -40,7 +53,7 @@ func registerGatedTestTool(a *Agent, executed *int) {
 			*executed++
 			return map[string]bool{"done": true}, nil
 		},
-		confirmSummary: func(_ *Agent, _ toolCtx, input json.RawMessage) (string, error) {
+		confirmSummary: func(_ context.Context, _ *Agent, _ toolCtx, input json.RawMessage) (string, error) {
 			var p struct{ Summary string }
 			if err := json.Unmarshal(input, &p); err != nil {
 				return "", err

@@ -10,6 +10,22 @@ import (
 	"github.com/rauan/ziz/internal/group"
 )
 
+// confirmSummaryMaxRunes keeps a confirmSummary builder's result short
+// enough to always fit rich.Choices.Validate's 160-rune title limit — the
+// whole confirmation card is just that title (see internal/app/rich.go's
+// compact "button"/"button_confirm" rendering), so every builder truncates
+// through this helper rather than risking Propose failing outright on a
+// long business name or message.
+const confirmSummaryMaxRunes = 150
+
+func truncateSummary(s string) string {
+	r := []rune(s)
+	if len(r) <= confirmSummaryMaxRunes {
+		return s
+	}
+	return string(r[:confirmSummaryMaxRunes-1]) + "…"
+}
+
 // ConfirmGate is implemented by internal/app (docs/security-audit-2026-11.md
 // #9): a pending-gated tool (see the tool.confirmSummary field) never
 // executes on the model's say-so alone. Propose records exactly what the
@@ -43,7 +59,7 @@ func (a *Agent) invoke(ctx context.Context, tc toolCtx, name string, t tool, inp
 	if t.confirmSummary == nil {
 		return t.run(ctx, a, tc, input)
 	}
-	summary, err := t.confirmSummary(a, tc, input)
+	summary, err := t.confirmSummary(ctx, a, tc, input)
 	if err != nil {
 		return nil, err
 	}

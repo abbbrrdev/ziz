@@ -210,6 +210,10 @@ func TestEmailDraftReplyTestModeRedirects(t *testing.T) {
 	}
 }
 
+// TestEmailSendDraft also covers docs/security-audit-2026-11.md #9:
+// email_send_draft is pending-gated, so calling it must not send anything
+// by itself — only RunConfirmedTool, standing in for internal/app's
+// resolution of a verified Да, does.
 func TestEmailSendDraft(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	mux := connectedMail(t, a, outreach.ModeOff, "")
@@ -219,10 +223,24 @@ func TestEmailSendDraft(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&in)
 		got = in.ID
 	})
-	res := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
+	a.rememberMailDraft("draft-1", mailDraftPreview{To: "aigul@x.kz", Subject: "Re: встреча", Body: "буду в 15:00"})
+	gate := &fakeConfirmGate{}
+	a.SetConfirmGate(gate)
+
+	shown := a.runTool(context.Background(), toolCtx{handle: "tg:1", city: 1, now: a.now()},
 		claude.Block{Type: "tool_use", ID: "x", Name: "email_send_draft", Input: json.RawMessage(`{"draft_id":"draft-1"}`)})
-	if res.IsError || got != "draft-1" {
-		t.Fatalf("res=%+v got=%q", res, got)
+	if shown.IsError || len(gate.calls) != 1 || !strings.Contains(gate.calls[0].summary, "aigul@x.kz") {
+		t.Fatalf("shown=%+v calls=%+v", shown, gate.calls)
+	}
+	if got != "" {
+		t.Fatal("nothing must be sent before a verified Да")
+	}
+
+	if _, err := a.RunConfirmedTool(context.Background(), "email_send_draft", "tg:1", "", gate.calls[0].args); err != nil {
+		t.Fatal(err)
+	}
+	if got != "draft-1" {
+		t.Fatalf("got=%q", got)
 	}
 }
 
