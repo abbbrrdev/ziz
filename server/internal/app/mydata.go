@@ -330,6 +330,7 @@ func (m *myDataManager) deleteOwnedStores(ctx context.Context, owner string, rem
 	if m.a.boardgamesStore != nil {
 		remove("board game meetups", func() (int, error) { return m.a.boardgamesStore.DeleteAll(owner) })
 	}
+	remove("heroes", func() (int, error) { return m.a.deleteHeroData(owner) })
 	if m.a.mobile != nil {
 		remove("app tokens", func() (int, error) { return m.a.mobile.auth.DeleteOwner(owner) })
 		remove("app journal", func() (int, error) { return m.a.mobile.journal.DeleteOwner(owner) })

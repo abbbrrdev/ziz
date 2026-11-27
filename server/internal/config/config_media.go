@@ -76,6 +76,16 @@ func loadMediaAndMobile(c *Config) error {
 	default:
 		return errors.New("ZIZ_MOBILE must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_HEROES", "off")) {
+	case "", "off":
+	case "on":
+		c.Heroes = true
+	default:
+		return errors.New("ZIZ_HEROES must be on or off")
+	}
+	if c.Heroes && !c.Mobile {
+		return errors.New("ZIZ_HEROES requires ZIZ_MOBILE=on")
+	}
 	c.MobileOrigins = nil
 	for origin := range strings.SplitSeq(get("ZIZ_MOBILE_ORIGINS", ""), ",") {
 		if origin = strings.TrimSpace(origin); origin != "" {

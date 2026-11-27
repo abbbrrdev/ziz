@@ -13,7 +13,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/heroes"
 	"github.com/rauan/ziz/internal/httpx"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mobileapi"
@@ -32,6 +34,8 @@ func (a *app) mobileLang(r *http.Request) string {
 // once ZIZ_MOBILE=on — one field on *app instead of one per store, so other
 // files only need a single a.mobile != nil guard.
 type mobileState struct {
+	heroes       *heroes.Store
+	heroesLLM    agent.LLM
 	auth         *mobileapi.AuthStore
 	journal      *mobileapi.Journal
 	skills       *mobileapi.SkillsStore
@@ -68,6 +72,14 @@ func (a *app) openMobileStores(cfg *config.Config) error {
 		return fmt.Errorf("mobile usernames: %w", err)
 	}
 	a.mobile = &mobileState{auth: auth, journal: journal, skills: skills, usernames: usernames, files: mobileapi.NewFileStore()}
+	if cfg.Heroes {
+		h, err := heroes.OpenStore(cfg.DataDir, cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("heroes: %w", err)
+		}
+		a.mobile.heroes = h
+		a.mobile.heroesLLM = newLLM(cfg, a.usage)
+	}
 	// a.skillGate (mobile_skills.go) reads a.mobile itself, but only wire it
 	// into the agent once mobile is actually on — see agent.SkillGate.
 	// a.agent is nil in tests that build *app by hand without one.
@@ -107,6 +119,9 @@ func (a *app) registerMobileRoutes(r router) {
 
 	a.web.Handle("GET /v1/mobile/heroes", a.mobileAuthed(a.handleMobileHeroesList))
 	a.web.Handle("POST /v1/mobile/heroes", a.mobileAuthed(a.handleMobileHeroesCreate))
+	a.web.Handle("PATCH /v1/mobile/heroes/{id}", a.mobileAuthed(a.handleMobileHeroesUpdate))
+	a.web.Handle("DELETE /v1/mobile/heroes/{id}", a.mobileAuthed(a.handleMobileHeroesDelete))
+	a.web.Handle("POST /v1/mobile/heroes/{id}/chat", a.mobileAuthed(a.handleMobileHeroOpenChat))
 
 	a.web.Handle("GET /v1/mobile/skills", a.mobileAuthed(a.handleMobileSkillsList))
 	a.web.Handle("PATCH /v1/mobile/skills/{id}", a.mobileAuthed(a.handleMobileSkillPatch))
@@ -129,7 +144,7 @@ func (a *app) mobileCORS(next http.HandlerFunc) http.HandlerFunc {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Vary", "Origin")
-			h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		}
 		if r.Method == http.MethodOptions {

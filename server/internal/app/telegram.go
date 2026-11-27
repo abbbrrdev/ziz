@@ -61,13 +61,17 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			}
 			if fmt.Sprintf("tg:%d", m.ChatID) == a.cfg.OperatorChat {
 				if m.CallbackData != "" {
+					if strings.HasPrefix(m.CallbackData, "hero_yes:") || strings.HasPrefix(m.CallbackData, "hero_no:") {
+						a.handleHeroModeration(ctx, r, fmt.Sprintf("tg:%d", m.UserID), m.CallbackID, m.CallbackData)
+						continue
+					}
 					if strings.HasPrefix(m.CallbackData, "recipe_approve:") || strings.HasPrefix(m.CallbackData, "recipe_reject:") {
 						a.handleRecipeModeration(ctx, r, fmt.Sprintf("tg:%d", m.UserID), m.CallbackID, m.CallbackData)
 						continue
 					}
 					if id, ok := strings.CutPrefix(m.CallbackData, "ticket_take:"); ok {
 						a.operatorMessage(ctx, d, r, fmt.Sprintf("tg:%d", m.UserID), "/take #"+id)
-						_ = r.tg.AnswerCallback(ctx, m.CallbackID, "Заявка взята")
+						_ = r.tg.AnswerCallback(ctx, m.CallbackID, i18n.T(a.userLang(fmt.Sprintf("tg:%d", m.UserID)), "operator.ticket_taken"))
 					}
 					continue
 				}
