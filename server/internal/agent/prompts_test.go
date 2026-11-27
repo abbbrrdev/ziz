@@ -133,6 +133,7 @@ func fullyEnabledAgent(t *testing.T) *Agent {
 	a.browser = &fakeBrowser{}
 	a.ticketonBooking = &fakeTicketonBooking{}
 	a.boardgames = &fakeBoardgameActions{}
+	a.communities = &fakeCommunityActions{}
 	return a
 }
 
