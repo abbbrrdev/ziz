@@ -232,7 +232,7 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 	if m.a.browserForget != nil && m.a.browserForget(owner) != nil {
 		failed = true
 	}
-	if browserbase.ForgetOwner(m.a.cfg.DataDir, owner) != nil {
+	if browserbase.ForgetOwner(m.a.cfg.DataDir, owner, m.a.cfg.SecretKey) != nil {
 		failed = true
 	}
 	if m.a.photoPairs != nil {

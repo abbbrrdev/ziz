@@ -7,7 +7,7 @@ import (
 )
 
 func TestStoreCreateListUpdateDelete(t *testing.T) {
-	st, err := OpenStore(t.TempDir())
+	st, err := OpenStore(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestStoreCreateListUpdateDelete(t *testing.T) {
 }
 
 func TestStoreGet(t *testing.T) {
-	st, _ := OpenStore(t.TempDir())
+	st, _ := OpenStore(t.TempDir(), testKey)
 	start := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
 	e, err := st.Create("tg:1", Event{Title: "Ужин", Start: start, End: start.Add(time.Hour)})
 	if err != nil {
@@ -71,7 +71,7 @@ func TestStoreGet(t *testing.T) {
 }
 
 func TestStoreRejectsBadRange(t *testing.T) {
-	st, _ := OpenStore(t.TempDir())
+	st, _ := OpenStore(t.TempDir(), testKey)
 	now := time.Now()
 	if _, err := st.Create("tg:1", Event{Start: now, End: now.Add(-time.Hour)}); err == nil {
 		t.Fatal("end before start must error")
@@ -80,13 +80,13 @@ func TestStoreRejectsBadRange(t *testing.T) {
 
 func TestStorePersists(t *testing.T) {
 	dir := t.TempDir()
-	st, _ := OpenStore(dir)
+	st, _ := OpenStore(dir, testKey)
 	start := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
 	if _, err := st.Create("tg:1", Event{Title: "Стрижка", Start: start, End: start.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 
-	st2, err := OpenStore(dir)
+	st2, err := OpenStore(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestStorePersists(t *testing.T) {
 }
 
 func TestTokenStableAndResolvable(t *testing.T) {
-	st, _ := OpenStore(t.TempDir())
+	st, _ := OpenStore(t.TempDir(), testKey)
 	tok1, err := st.Token("tg:1")
 	if err != nil || len(tok1) < 32 {
 		t.Fatalf("tok=%q err=%v", tok1, err)
@@ -120,7 +120,7 @@ func TestTokenStableAndResolvable(t *testing.T) {
 }
 
 func TestLocalProvider(t *testing.T) {
-	st, _ := OpenStore(t.TempDir())
+	st, _ := OpenStore(t.TempDir(), testKey)
 	p := localProvider{store: st, handle: "tg:1"}
 	ctx := context.Background()
 	start := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)

@@ -23,6 +23,8 @@ import (
 
 	"crypto/rand"
 	"encoding/base64"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 var (
@@ -76,29 +78,28 @@ type disk struct {
 	Actions map[string]Action `json:"actions"`
 }
 
-// Store persists to data/pending_actions.json, same atomic-write convention
-// as internal/action.Store.
+// Store persists to data/pending_actions.json, encrypted — Args carries the
+// exact recipient/text/amount of an external action awaiting confirmation
+// (docs/security-audit-2026-11.md №12).
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 	now  func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "pending_actions.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "pending_actions.json"), now: time.Now, disk: disk{Actions: map[string]Action{}}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	s := &Store{path: filepath.Join(dir, "pending_actions.json"), key: append([]byte(nil), key...), now: time.Now, disk: disk{Actions: map[string]Action{}}}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "pending", backupDir, &s.disk); err != nil {
+		return nil, fmt.Errorf("pending_actions.json: %w", err)
 	}
 	if s.disk.Actions == nil {
 		s.disk.Actions = map[string]Action{}
@@ -234,15 +235,7 @@ func (s *Store) pruneLocked(now time.Time) {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "pending", s.disk)
 }
 
 func newID() string {

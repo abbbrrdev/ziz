@@ -7,13 +7,14 @@
 package sticker
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // MinCount/MaxCount bound create_stickers' count parameter — задача 37 asks
@@ -121,24 +122,21 @@ type disk struct {
 // Store persists data/stickers.json atomically, same shape as
 // internal/group's per-group daily reply cap.
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "sticker"); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "stickers.json"), disk: disk{Owners: map[string]ownerState{}}}
-	b, err := os.ReadFile(s.path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
-	if err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
+	s := &Store{path: filepath.Join(dir, "stickers.json"), key: append([]byte(nil), key...), disk: disk{Owners: map[string]ownerState{}}}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "sticker", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, err
 	}
 	if s.disk.Owners == nil {
@@ -173,14 +171,4 @@ func (s *Store) Mark(owner, date string) error {
 	return s.saveLocked()
 }
 
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
-}
+func (s *Store) saveLocked() error { return crypt.SaveJSON(s.path, s.key, "sticker", s.disk) }

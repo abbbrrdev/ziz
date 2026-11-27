@@ -8,6 +8,26 @@ import (
 	"time"
 )
 
+// TestLoadRequiresSecretKey is задача 54's explicit "нет ключа → отказ
+// старта, а не запись в открытом виде" (docs/security-audit-2026-11.md
+// №12): ZIZ_SECRET_KEY is required unconditionally now, not just for the
+// features that used to opt into it individually.
+func TestLoadRequiresSecretKey(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("ZIZ_SECRET_KEY", "")
+	if _, err := Load("does-not-exist.env"); err == nil || !strings.Contains(err.Error(), "ZIZ_SECRET_KEY") {
+		t.Fatalf("err = %v, want a ZIZ_SECRET_KEY error", err)
+	}
+	t.Setenv("ZIZ_SECRET_KEY", "not base64!!")
+	if _, err := Load("x"); err == nil {
+		t.Fatal("want an error for invalid base64")
+	}
+	t.Setenv("ZIZ_SECRET_KEY", base64.StdEncoding.EncodeToString([]byte("too short")))
+	if _, err := Load("x"); err == nil {
+		t.Fatal("want an error for a wrong-length key")
+	}
+}
+
 func TestNormalizeHandle(t *testing.T) {
 	for in, want := range map[string]string{
 		"+7 (771) 306-16-16":  "+77713061616",
@@ -291,6 +311,7 @@ func TestLoadDesktopSnapshotMaxNodes(t *testing.T) {
 }
 
 func TestLoadGoogleMailRequiresPublicURLAndSecretKey(t *testing.T) {
+	t.Setenv("ZIZ_SECRET_KEY", "") // this test is specifically about the missing-key path
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_GOOGLE_CLIENT_ID", "client-1")
 	t.Setenv("ZIZ_GOOGLE_CLIENT_SECRET", "secret-1")
@@ -385,6 +406,7 @@ func TestLoadGroupSettings(t *testing.T) {
 }
 
 func TestLoadGroupCatchupRequiresEncryptedRetention(t *testing.T) {
+	t.Setenv("ZIZ_SECRET_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_GROUPS", "test")
 	t.Setenv("ZIZ_GROUP_CATCHUP", "on")
@@ -404,6 +426,7 @@ func TestLoadGroupCatchupRequiresEncryptedRetention(t *testing.T) {
 }
 
 func TestLoadMemorySettingsRequireEncryption(t *testing.T) {
+	t.Setenv("ZIZ_SECRET_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	t.Setenv("ZIZ_MEMORY", "on")
 	if _, err := Load("does-not-exist.env"); err == nil {

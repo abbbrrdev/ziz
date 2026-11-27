@@ -6,7 +6,7 @@ import (
 )
 
 func TestUpsertMergesWithoutDuplicate(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestUpsertMergesWithoutDuplicate(t *testing.T) {
 }
 
 func TestGoogleImportDoesNotReplaceManuallySavedBirthday(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestGoogleImportDoesNotReplaceManuallySavedBirthday(t *testing.T) {
 }
 
 func TestDueSevenAndOneDayAndNoRepeat(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

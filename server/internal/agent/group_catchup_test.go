@@ -67,7 +67,7 @@ func TestGroupCatchupMapReduceAndPrivateDelivery(t *testing.T) {
 		}
 	}
 	llm := &catchupLLM{}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

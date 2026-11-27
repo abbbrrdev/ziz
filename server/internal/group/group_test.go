@@ -6,7 +6,7 @@ import (
 )
 
 func TestTextPollKeepsOnlyLastVote(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestTextPollKeepsOnlyLastVote(t *testing.T) {
 // Result (задача 50) must tally votes without closing the poll — unlike
 // Close, it's meant to be called repeatedly while voting is still open.
 func TestResultTalliesWithoutClosing(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

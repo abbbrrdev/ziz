@@ -54,6 +54,6 @@ func (a *app) incomingForwarded(d *dispatcher, r router, handle, text string, id
 	if text == "" || !a.allowed(d, r, handle, text, identities) {
 		return
 	}
-	a.log.Info("message", "channel", "forwarded", "from", handle, "text", trim(text, 80))
+	a.log.Info("message", "channel", "forwarded", "from", handle, "len", len(text))
 	d.dispatchForwarded(handle, handle, text)
 }

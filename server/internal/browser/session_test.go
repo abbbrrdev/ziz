@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -34,6 +36,7 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("ZIZ_BROWSER_WORKDIR", "relative-invalid")
 	t.Setenv("ZIZ_BROWSER_ENV_OUT", envOut)
 	t.Setenv("ZIZ_BROWSER_ARGS_OUT", argsOut)
 	oldDirect := directChromeBinary
@@ -54,7 +57,8 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 	if strings.Contains(strings.ToLower(message), "connect to the bus") {
 		t.Fatalf("dbus noise leaked into error: %v", err)
 	}
-	home := filepath.Join(dataDir, "browser", "home")
+	hash := sha256.Sum256([]byte("tg:1"))
+	home := filepath.Join(dataDir, "browser", "work", hex.EncodeToString(hash[:]), "home")
 	gotEnv, err := os.ReadFile(envOut)
 	if err != nil {
 		t.Fatal(err)
@@ -62,12 +66,8 @@ func TestStartUsesIsolatedHomeAndReportsExitedChrome(t *testing.T) {
 	if got := strings.Split(strings.TrimSpace(string(gotEnv)), "\n"); len(got) != 4 || got[0] != home || got[1] != home || got[2] != home || got[3] != home {
 		t.Fatalf("Chrome environment = %q, want all homes %q", gotEnv, home)
 	}
-	info, err := os.Stat(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0700 {
-		t.Fatalf("Chrome home permissions = %o, want 0700", info.Mode().Perm())
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("working home retained: %v", err)
 	}
 	args, err := os.ReadFile(argsOut)
 	if err != nil {

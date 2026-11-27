@@ -79,7 +79,11 @@ func Main(plugins ...Channel) {
 		cmd = os.Args[1]
 	}
 
-	var err error
+	err := prepareCommandSnapshot(cmd)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ziz:", err)
+		os.Exit(1)
+	}
 	switch cmd {
 	case "serve":
 		err = serve(ctx, plugins)
@@ -227,15 +231,16 @@ func setup() (*app, error) {
 		return nil, err
 	}
 	log := newLogger()
-	usageStore, err := usage.Open(cfg.DataDir, usage.Options{Enabled: cfg.Usage, Location: cfg.Location, DailyLimitUSD: cfg.UsageDailyLimitUSD, Logger: log})
+	usageStore, err := usage.Open(cfg.DataDir, usage.Options{SecretKey: cfg.SecretKey, Enabled: cfg.Usage, Location: cfg.Location, DailyLimitUSD: cfg.UsageDailyLimitUSD, Logger: log})
 	if err != nil {
 		return nil, err
 	}
-	exportStore, err := mydata.Open(cfg.DataDir)
+	exportTTL, _ := config.ExportRetention() // validated by config.Load
+	exportStore, err := mydata.Open(cfg.DataDir, cfg.SecretKey, exportTTL)
 	if err != nil {
 		return nil, fmt.Errorf("my-data exports: %w", err)
 	}
-	st, err := store.Open(cfg.DataDir)
+	st, err := store.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
@@ -271,7 +276,7 @@ func setup() (*app, error) {
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)
 	}
-	groupStore, err := group.Open(cfg.DataDir)
+	groupStore, err := group.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("groups: %w", err)
 	}
@@ -284,17 +289,17 @@ func setup() (*app, error) {
 		a.groupHistory = history
 		ag.SetGroupHistory(history)
 	}
-	actionStore, err := action.Open(cfg.DataDir)
+	actionStore, err := action.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("actions: %w", err)
 	}
 	a.actions = actionStore
-	pendingStore, err := pending.Open(cfg.DataDir)
+	pendingStore, err := pending.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("pending actions: %w", err)
 	}
 	a.pending = pendingStore
-	onboardingStore, err := onboarding.Open(cfg.DataDir)
+	onboardingStore, err := onboarding.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("onboarding: %w", err)
 	}
@@ -308,7 +313,7 @@ func setup() (*app, error) {
 		if err != nil {
 			return nil, fmt.Errorf("google: %w", err)
 		}
-		mailWatch, err := mail.OpenWatch(cfg.DataDir)
+		mailWatch, err := mail.OpenWatch(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("mail: %w", err)
 		}
@@ -318,7 +323,7 @@ func setup() (*app, error) {
 			ag.SetGTasks(gtasks.New())
 		}
 		if cfg.Classroom {
-			classWatch, err := classroom.OpenWatch(cfg.DataDir)
+			classWatch, err := classroom.OpenWatch(cfg.DataDir, cfg.SecretKey)
 			if err != nil {
 				return nil, fmt.Errorf("classroom: %w", err)
 			}
@@ -329,20 +334,20 @@ func setup() (*app, error) {
 
 	// The built-in calendar works without Google at all; a.google (possibly
 	// nil) lets Service upgrade to Google Calendar once someone connects it.
-	calSvc, err := calendar.NewService(cfg.DataDir, cfg.Location, a.google, webSrv.URL)
+	calSvc, err := calendar.NewService(cfg.DataDir, cfg.SecretKey, cfg.Location, a.google, webSrv.URL)
 	if err != nil {
 		return nil, fmt.Errorf("calendar: %w", err)
 	}
 	a.calendar = calSvc
 	ag.SetCalendar(calSvc)
 
-	taskStore, err := task.Open(cfg.DataDir)
+	taskStore, err := task.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: %w", err)
 	}
 	a.tasks = taskStore
 	ag.SetTasks(taskStore)
-	recipeStore, err := recipe.Open(cfg.DataDir, cfg.RecipesMax)
+	recipeStore, err := recipe.Open(cfg.DataDir, cfg.RecipesMax, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("recipes: %w", err)
 	}
@@ -354,25 +359,25 @@ func setup() (*app, error) {
 		}
 		ag.SetRecipeGallery(true)
 	}
-	ticketStore, err := ticket.Open(cfg.DataDir)
+	ticketStore, err := ticket.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("tickets: %w", err)
 	}
 	a.tickets = ticketStore
 	ag.SetTickets(ticketStore)
-	rfqStore, err := rfq.Open(cfg.DataDir)
+	rfqStore, err := rfq.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("rfq: %w", err)
 	}
 	a.rfqs = rfqStore
-	shortlinks, err := shortlink.Open(cfg.DataDir)
+	shortlinks, err := shortlink.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("shortlinks: %w", err)
 	}
 	a.shortlinks = shortlinks
 	ag.SetShortLinker(a)
 	if cfg.Birthdays {
-		peopleStore, err := people.Open(cfg.DataDir)
+		peopleStore, err := people.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("people: %w", err)
 		}
@@ -380,7 +385,7 @@ func setup() (*app, error) {
 		ag.SetPeople(peopleStore)
 	}
 	if cfg.Gov {
-		govStore, err := gov.Open(cfg.DataDir)
+		govStore, err := gov.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("gov: %w", err)
 		}
@@ -403,7 +408,7 @@ func setup() (*app, error) {
 	}
 	setupTicketonBooking(a, ag, cfg)
 	if cfg.Statements {
-		statementStore, err := statements.Open(cfg.DataDir)
+		statementStore, err := statements.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("statements: %w", err)
 		}
@@ -413,14 +418,14 @@ func setup() (*app, error) {
 		return nil, err
 	}
 	if cfg.Boardgames {
-		bgStore, err := boardgames.Open(cfg.DataDir)
+		bgStore, err := boardgames.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("boardgames: %w", err)
 		}
 		a.boardgamesStore = bgStore
 	}
 	if cfg.Communities {
-		commStore, err := communities.Open(cfg.DataDir, cfg.CommunityTopics, cfg.CommunityReportThreshold)
+		commStore, err := communities.Open(cfg.DataDir, cfg.SecretKey, cfg.CommunityTopics, cfg.CommunityReportThreshold)
 		if err != nil {
 			return nil, fmt.Errorf("communities: %w", err)
 		}
@@ -462,7 +467,7 @@ func setup() (*app, error) {
 			return a.connectorOAuth.Refresh(ctx, x, force)
 		})
 		if cfg.CodeAgents {
-			codeTasks, err := codeagent.OpenStore(cfg.DataDir)
+			codeTasks, err := codeagent.OpenStore(cfg.DataDir, cfg.SecretKey)
 			if err != nil {
 				return nil, fmt.Errorf("code agents: %w", err)
 			}

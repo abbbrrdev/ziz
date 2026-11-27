@@ -25,11 +25,11 @@ import (
 // strict JSON), now is the fixed clock the test controls.
 func newWatchTestApp(t *testing.T, llmReply string, now time.Time) (*app, *watchManager, *fakeIMessage) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := watch.Open(t.TempDir())
+	ws, err := watch.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

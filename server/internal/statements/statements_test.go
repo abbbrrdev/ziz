@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 func TestParsePDFStatementFormats(t *testing.T) {
@@ -80,7 +82,7 @@ func TestParseFileRemovesStatementAfterParsing(t *testing.T) {
 
 func TestStoreContainsOnlyConsentedSummary(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +96,12 @@ func TestStoreContainsOnlyConsentedSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "4400430012345678") || !strings.Contains(string(b), "**** 5678") {
-		t.Fatalf("unsafe stored summary: %s", b)
+	if strings.Contains(string(b), "Netflix") {
+		t.Fatal("stored summary contains plaintext")
+	}
+	plain, err := crypt.LoadBytes(filepath.Join(dir, "statements.json"), []byte("01234567890123456789012345678901"), "statements")
+	if err != nil || strings.Contains(string(plain), "4400430012345678") || !strings.Contains(string(plain), "**** 5678") {
+		t.Fatalf("unsafe stored summary: %v", err)
 	}
 }
 

@@ -174,7 +174,7 @@ func TestWatchOutreachCreatesFollowupForUnlinkedStaleThread(t *testing.T) {
 	llm := &taskScriptedLLM{chatReply: "x"}
 	a, _, tasks, d, _ := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Millisecond)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Millisecond, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestWatchOutreachAdvancesLinkedDealInsteadOfCreatingFollowup(t *testing.T) 
 	llm := &taskScriptedLLM{advanceTo: "Хинкальная молчит — позвонить им?"}
 	a, _, tasks, d, sender := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Millisecond)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Millisecond, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

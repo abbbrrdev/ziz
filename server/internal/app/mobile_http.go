@@ -63,7 +63,7 @@ func (a *app) openMobileStores(cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("mobile journal: %w", err)
 	}
-	skills, err := mobileapi.OpenSkillsStore(cfg.DataDir)
+	skills, err := mobileapi.OpenSkillsStore(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return fmt.Errorf("mobile skills: %w", err)
 	}

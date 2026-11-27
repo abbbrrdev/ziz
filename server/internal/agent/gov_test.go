@@ -14,7 +14,7 @@ import (
 func newTestGov(t *testing.T, a *Agent) (*gov.Store, string) {
 	t.Helper()
 	dir := t.TempDir()
-	s, err := gov.Open(dir)
+	s, err := gov.Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,14 +16,14 @@ import (
 // 500-line limit, not because they share any logic.
 func setupWatchersElderHelpers(a *app, ag *agent.Agent, cfg *config.Config, usageStore *usage.Recorder) error {
 	if cfg.Watchers {
-		watchStore, err := watch.Open(cfg.DataDir)
+		watchStore, err := watch.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return fmt.Errorf("watchers: %w", err)
 		}
 		a.watches = watchStore
 	}
 	if cfg.Elder {
-		elderStore, err := elder.Open(cfg.DataDir)
+		elderStore, err := elder.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return fmt.Errorf("elders: %w", err)
 		}
@@ -31,7 +31,7 @@ func setupWatchersElderHelpers(a *app, ag *agent.Agent, cfg *config.Config, usag
 		ag.SetElders(elderStore)
 	}
 	if cfg.Helpers {
-		helperStore, err := helpers.Open(cfg.DataDir)
+		helperStore, err := helpers.Open(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return fmt.Errorf("helpers: %w", err)
 		}

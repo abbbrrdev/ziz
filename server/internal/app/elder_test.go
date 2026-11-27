@@ -22,7 +22,7 @@ func newElderTestApp(t *testing.T) (*app, *dispatcher, *fakeSender, *elder.Store
 	t.Helper()
 	a, _, _, d, sender := newTaskTestApp(t, &taskScriptedLLM{})
 	a.cfg.ElderCallsMaxDay = 4
-	s, err := elder.Open(t.TempDir())
+	s, err := elder.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

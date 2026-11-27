@@ -8,13 +8,13 @@ package shortlink
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // allowedHosts are the only destinations a shortlink may point to: map
@@ -35,25 +35,22 @@ type disk struct {
 // Store persists data/shortlinks.json atomically, the same way
 // internal/action and internal/task do.
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "shortlink"); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "shortlinks.json"), disk: disk{Links: map[string]string{}}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	s := &Store{path: filepath.Join(dir, "shortlinks.json"), key: append([]byte(nil), key...), disk: disk{Links: map[string]string{}}}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "shortlink", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+		return nil, err
 	}
 	if s.disk.Links == nil {
 		s.disk.Links = map[string]string{}
@@ -86,17 +83,7 @@ func (s *Store) Resolve(id string) (string, bool) {
 	return u, ok
 }
 
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
-}
+func (s *Store) saveLocked() error { return crypt.SaveJSON(s.path, s.key, "shortlink", s.disk) }
 
 func newID() string {
 	b := make([]byte, 9)

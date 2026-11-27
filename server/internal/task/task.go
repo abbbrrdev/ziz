@@ -12,7 +12,6 @@ package task
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const (
@@ -117,43 +118,35 @@ type Task struct {
 // than a substantial deal.
 func (t Task) IsFollowup() bool { return t.Kind == KindFollowup }
 
-// Store keeps every person's tasks in data/tasks.json, atomic-write like
-// internal/outreach and internal/calendar.
+// Store keeps every person's tasks in data/tasks.json, encrypted — a task's
+// goal/plan is free text about the person's own affairs
+// (docs/security-audit-2026-11.md №12).
 type Store struct {
 	mu    sync.Mutex
 	path  string
+	dir   string
+	key   []byte
 	tasks []*Task
 	now   func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "tasks.json"), now: time.Now}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "tasks.json"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.tasks); err != nil {
+	s := &Store{path: filepath.Join(dir, "tasks.json"), dir: dir, key: append([]byte(nil), key...), now: time.Now}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "task", backupDir, &s.tasks); err != nil {
 		return nil, fmt.Errorf("tasks.json: %w", err)
 	}
 	return s, nil
 }
 
 func (s *Store) save() error {
-	b, err := json.MarshalIndent(s.tasks, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "task", s.tasks)
 }
 
 // Create starts a new active deal for owner.

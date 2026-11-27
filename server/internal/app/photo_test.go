@@ -62,12 +62,12 @@ func newPhotoTestApp(t *testing.T) (*app, router, *richManager, *action.Store, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	actionDir := t.TempDir()
-	actions, err := action.Open(actionDir)
+	actions, err := action.Open(actionDir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestPhotoCardKeepsImageAndExtractedDataOutOfActions(t *testing.T) {
 
 func TestGroupDocumentPhotoIsRejectedWithoutAction(t *testing.T) {
 	a, r, _, _, actionDir, _ := newPhotoTestApp(t)
-	groupStore, err := group.Open(t.TempDir())
+	groupStore, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestGroupDocumentPhotoIsRejectedWithoutAction(t *testing.T) {
 
 func TestGroupReceiptPhotoCanBeSplitByItems(t *testing.T) {
 	a, r, _, actions, _, _ := newPhotoTestApp(t)
-	groupStore, err := group.Open(t.TempDir())
+	groupStore, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

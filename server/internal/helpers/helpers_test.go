@@ -11,7 +11,7 @@ func testHelper(owner string, kind Kind) Helper {
 }
 
 func TestCreateAssignsIDAndSlug(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestCreateAssignsIDAndSlug(t *testing.T) {
 }
 
 func TestCreateRejectsUnknownKind(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h := testHelper("tg:1", "weird")
 	if _, err := s.Create(h, 5); err == nil {
 		t.Fatal("expected an error for an unknown kind")
@@ -33,7 +33,7 @@ func TestCreateRejectsUnknownKind(t *testing.T) {
 }
 
 func TestCreateEnforcesPerUserLimit(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	for i := 0; i < 2; i++ {
 		if _, err := s.Create(testHelper("tg:1", Meal), 2); err != nil {
 			t.Fatal(err)
@@ -49,7 +49,7 @@ func TestCreateEnforcesPerUserLimit(t *testing.T) {
 }
 
 func TestListOnlyReturnsOwnersHelpersOldestFirst(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	first, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestListOnlyReturnsOwnersHelpersOldestFirst(t *testing.T) {
 }
 
 func TestGetScopedToOwner(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestGetScopedToOwner(t *testing.T) {
 }
 
 func TestFindBySlugIgnoresOwner(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestFindBySlugIgnoresOwner(t *testing.T) {
 }
 
 func TestSetPausedAndDelete(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestSetPausedAndDelete(t *testing.T) {
 
 func TestPersistsAcrossOpen(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestPersistsAcrossOpen(t *testing.T) {
 	if _, err := s.AddEntry("tg:1", h.ID, "съел борщ", false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := Open(dir)
+	s2, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

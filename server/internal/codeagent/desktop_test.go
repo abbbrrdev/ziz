@@ -68,7 +68,7 @@ func waitTerminal(t *testing.T, r *DesktopRunner, owner, id string) Result {
 }
 
 func TestDesktopRunnerWhitelist(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestDesktopRunnerWhitelist(t *testing.T) {
 }
 
 func TestDesktopRunnerHappyPathAndPush(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestDesktopRunnerHappyPathAndPush(t *testing.T) {
 }
 
 func TestDesktopRunnerTimeout(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestDesktopRunnerTimeout(t *testing.T) {
 }
 
 func TestDesktopRunnerCancel(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestDesktopRunnerCancel(t *testing.T) {
 }
 
 func TestDesktopRunnerEmptyDiffFails(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestDesktopRunnerEmptyDiffFails(t *testing.T) {
 // shell commands without asking) — desktop mode must refuse it outright and
 // never dispatch to the device; GitHub mode (@cursor mention) is unaffected.
 func TestDesktopRunnerRefusesCursor(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestDesktopRunnerRefusesCursor(t *testing.T) {
 // file contents, Ziz never does) and reports why; the task must fail, not
 // quietly succeed with an empty/garbage diff, and push must never be called.
 func TestDesktopRunnerBlockedBySecretScan(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestDesktopRunnerBlockedBySecretScan(t *testing.T) {
 // branch doesn't carry the server-generated ziz/ prefix, even if some other
 // bug let a row reach StateReady with a different branch name.
 func TestDesktopRunnerConfirmPushRejectsNonZizBranch(t *testing.T) {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestDesktopRunnerConfirmPushRejectsNonZizBranch(t *testing.T) {
 
 func TestStoreWarned(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenStore(dir)
+	s, err := OpenStore(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestStoreWarned(t *testing.T) {
 	if s.Warned("tg:1", "mac1", Codex) {
 		t.Fatal("warning for one agent must not leak to another")
 	}
-	s2, err := OpenStore(dir)
+	s2, err := OpenStore(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

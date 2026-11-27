@@ -19,7 +19,7 @@ import (
 
 func TestOAuthNoticeIsOwnerBoundAndCannotRevokeReplacement(t *testing.T) {
 	a, svc, _ := newGoogleCallbackTestApp(t)
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

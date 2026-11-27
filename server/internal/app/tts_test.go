@@ -15,7 +15,7 @@ import (
 
 func TestVoiceReplyCommandsPersistPreference(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(dir)
+	st, err := store.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestVoiceReplyCommandsPersistPreference(t *testing.T) {
 	if len(im.sent) != 2 {
 		t.Fatalf("acks=%v", im.sent)
 	}
-	reopened, err := store.Open(dir)
+	reopened, err := store.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestVoiceReplyCommandsPersistPreference(t *testing.T) {
 }
 
 func TestVoiceSettingsIncomingMessagePreferenceAndElder(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestVoiceSettingsIncomingMessagePreferenceAndElder(t *testing.T) {
 		t.Fatal("explicit text preference was ignored")
 	}
 
-	es, err := elder.Open(t.TempDir())
+	es, err := elder.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

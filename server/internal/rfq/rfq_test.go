@@ -8,7 +8,7 @@ import (
 
 func openTestStore(t *testing.T) (*Store, *time.Time) {
 	t.Helper()
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestActiveRFQLimitAndPersistence(t *testing.T) {
 	if _, err := s.Create("tg:1", Brief{Date: "2026-11-14", Time: "19:00", People: 2}, []Venue{{Name: "A"}, {Name: "B"}}, time.Now().Add(time.Hour), "t"); err == nil {
 		t.Fatal("third active rfq must fail")
 	}
-	if _, err := Open(strings.TrimSuffix(s.path, "/rfq.json")); err != nil {
+	if _, err := Open(strings.TrimSuffix(s.path, "/rfq.json"), []byte("01234567890123456789012345678901")); err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 }

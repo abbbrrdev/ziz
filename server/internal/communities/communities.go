@@ -10,7 +10,6 @@ package communities
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,6 +18,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 var (
@@ -63,13 +64,17 @@ type disk struct {
 type Store struct {
 	mu              sync.Mutex
 	path            string
+	key             []byte
 	disk            disk
 	now             func() time.Time
 	topics          []string
 	reportThreshold int
 }
 
-func Open(dir string, topics []string, reportThreshold int) (*Store, error) {
+func Open(dir string, key []byte, topics []string, reportThreshold int) (*Store, error) {
+	if err := crypt.RequireKey(key, "communities.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -82,16 +87,10 @@ func Open(dir string, topics []string, reportThreshold int) (*Store, error) {
 	if reportThreshold < 1 {
 		reportThreshold = 1
 	}
-	s := &Store{path: filepath.Join(dir, "communities.json"), now: time.Now, topics: clean, reportThreshold: reportThreshold}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	s := &Store{path: filepath.Join(dir, "communities.json"), key: append([]byte(nil), key...), now: time.Now, topics: clean, reportThreshold: reportThreshold}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "communities", backupDir, &s.disk); err != nil {
+		return nil, fmt.Errorf("communities.json: %w", err)
 	}
 	return s, nil
 }
@@ -261,15 +260,7 @@ func (s *Store) byIDLocked(id string) int {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "communities", s.disk)
 }
 
 func randomID() (string, error) {

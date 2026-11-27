@@ -8,7 +8,7 @@ import (
 )
 
 func TestDueThirtySevenAndOneDayOnce(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestDueThirtySevenAndOneDayOnce(t *testing.T) {
 
 func TestStoreKeepsOnlyAllowedDocumentFields(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestStoreKeepsOnlyAllowedDocumentFields(t *testing.T) {
 }
 
 func TestRemoveAllOnlyAffectsItsOwner(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

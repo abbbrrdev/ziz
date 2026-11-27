@@ -2,9 +2,11 @@ package usage
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 )
 
 type Options struct {
+	SecretKey     []byte
 	Enabled       bool
 	Location      *time.Location
 	DailyLimitUSD float64
@@ -29,6 +32,8 @@ type RecordResult struct {
 }
 
 type Recorder struct {
+	key     []byte
+	dataDir string
 	dir     string
 	enabled bool
 	loc     *time.Location
@@ -42,6 +47,9 @@ type Recorder struct {
 }
 
 func Open(dataDir string, opts Options) (*Recorder, error) {
+	if err := crypt.RequireKey(opts.SecretKey, "usage"); err != nil {
+		return nil, err
+	}
 	if dataDir == "" {
 		dataDir = "data"
 	}
@@ -61,8 +69,21 @@ func Open(dataDir string, opts Options) (*Recorder, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Recorder{dir: dir, enabled: opts.Enabled, loc: loc, limit: opts.DailyLimitUSD,
-		log: opts.Logger, now: opts.Now, warnedPrice: map[string]bool{}}, nil
+	r := &Recorder{key: opts.SecretKey, dataDir: dataDir, dir: dir, enabled: opts.Enabled, loc: loc, limit: opts.DailyLimitUSD,
+		log: opts.Logger, now: opts.Now, warnedPrice: map[string]bool{}}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsonl" {
+			continue
+		}
+		if _, err := r.readMonthBytes(filepath.Join(dir, entry.Name())); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
 }
 
 func (r *Recorder) Enabled() bool { return r != nil && r.enabled }
@@ -138,16 +159,14 @@ func (r *Recorder) appendLocked(event Event) error {
 		return fmt.Errorf("usage: encode event: %w", err)
 	}
 	path := filepath.Join(r.dir, event.At.In(r.loc).Format("2006-01")+".jsonl")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	data, err := r.readMonthBytes(path)
 	if err != nil {
-		return fmt.Errorf("usage: open event file: %w", err)
+		return err
 	}
-	defer f.Close()
-	if _, err = f.Write(append(b, '\n')); err != nil {
-		return fmt.Errorf("usage: append event: %w", err)
-	}
-	if err = f.Sync(); err != nil {
-		return fmt.Errorf("usage: sync event: %w", err)
+	data = append(data, b...)
+	data = append(data, '\n')
+	if err := crypt.SaveBytes(path, r.key, "usage/events", data); err != nil {
+		return fmt.Errorf("usage: save events: %w", err)
 	}
 	return nil
 }
@@ -169,16 +188,12 @@ func (r *Recorder) dailyCostLocked(at time.Time) (float64, error) {
 
 func (r *Recorder) eventsInMonth(at time.Time) ([]Event, error) {
 	path := filepath.Join(r.dir, at.Format("2006-01")+".jsonl")
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	data, err := r.readMonthBytes(path)
 	if err != nil {
-		return nil, fmt.Errorf("usage: read events: %w", err)
+		return nil, err
 	}
-	defer f.Close()
 	var out []Event
-	s := bufio.NewScanner(f)
+	s := bufio.NewScanner(bytes.NewReader(data))
 	s.Buffer(make([]byte, 4096), 4<<20)
 	for s.Scan() {
 		var event Event
@@ -216,12 +231,12 @@ func (r *Recorder) DeleteUser(owner string) (int, error) {
 			continue
 		}
 		path := filepath.Join(r.dir, entry.Name())
-		file, err := os.Open(path)
+		data, err := r.readMonthBytes(path)
 		if err != nil {
 			return removed, err
 		}
 		var kept []byte
-		scan := bufio.NewScanner(file)
+		scan := bufio.NewScanner(bytes.NewReader(data))
 		scan.Buffer(make([]byte, 4096), 4<<20)
 		changed := false
 		for scan.Scan() {
@@ -236,21 +251,13 @@ func (r *Recorder) DeleteUser(owner string) (int, error) {
 			kept = append(kept, '\n')
 		}
 		scanErr := scan.Err()
-		closeErr := file.Close()
 		if scanErr != nil {
 			return removed, scanErr
-		}
-		if closeErr != nil {
-			return removed, closeErr
 		}
 		if !changed {
 			continue
 		}
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, kept, 0o600); err != nil {
-			return removed, err
-		}
-		if err := os.Rename(tmp, path); err != nil {
+		if err := crypt.SaveBytes(path, r.key, "usage/events", kept); err != nil {
 			return removed, err
 		}
 	}
@@ -293,13 +300,12 @@ func (r *Recorder) EventsForUser(owner string) ([]Event, error) {
 }
 
 func (r *Recorder) readEvents(path string) ([]Event, error) {
-	f, err := os.Open(path)
+	data, err := r.readMonthBytes(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	var out []Event
-	s := bufio.NewScanner(f)
+	s := bufio.NewScanner(bytes.NewReader(data))
 	s.Buffer(make([]byte, 4096), 4<<20)
 	for s.Scan() {
 		var event Event
@@ -340,4 +346,10 @@ func (m *meteredModel) Create(ctx context.Context, request claude.Request) (*cla
 		m.recorder.log.Warn("usage: record model", "provider", m.provider, "model", m.model, "err", recordErr)
 	}
 	return resp, nil
+}
+
+// readMonthBytes preserves even malformed legacy lines while encrypting them.
+func (r *Recorder) readMonthBytes(path string) ([]byte, error) {
+	data, _, err := crypt.LoadOrMigrateBytes(path, r.key, "usage/events", crypt.PreEncryptBackupDir(r.dataDir, time.Now()), func(b []byte) bool { return true })
+	return data, err
 }

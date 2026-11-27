@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 const (
@@ -51,37 +53,26 @@ type disk struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "gov.json")}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "gov.json"); err != nil {
 		return nil, err
 	}
-	if err := jsonUnmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("gov.json: %w", err)
+	s := &Store{path: filepath.Join(dir, "gov.json"), key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "gov", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 
 func (s *Store) saveLocked() error {
-	b, err := jsonMarshalIndent(s.disk)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "gov", s.disk)
 }
 
 // Add creates or replaces a document of the same type and vehicle. Changing

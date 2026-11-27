@@ -15,7 +15,7 @@ import (
 
 func newTestPeople(t *testing.T, a *Agent) *people.Store {
 	t.Helper()
-	p, err := people.Open(t.TempDir())
+	p, err := people.Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestOrderFlowersSearchModeRunsDirectlyGatedModeNeedsConfirmation(t *testing
 		t.Fatal(err)
 	}
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

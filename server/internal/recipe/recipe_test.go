@@ -42,7 +42,7 @@ func TestDueUsesLocalTimeAndRunsOnce(t *testing.T) {
 }
 
 func TestFailureDisablesAfterThree(t *testing.T) {
-	s, err := Open(t.TempDir(), 10)
+	s, err := Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ type assertErr struct{}
 func (assertErr) Error() string { return "boom" }
 
 func TestShareImportDoesNotLeakOwner(t *testing.T) {
-	s, _ := Open(t.TempDir(), 10)
+	s, _ := Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	r, _ := s.Create(Recipe{Owner: "author", Title: "Private", Instruction: "only instruction", Trigger: Trigger{Kind: "event", Event: "reminder"}})
 	r, _ = s.Share("author", r.ID)
 	x, err := s.ByCode(r.ShareCode)

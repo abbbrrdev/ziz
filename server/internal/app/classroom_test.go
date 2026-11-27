@@ -20,7 +20,7 @@ import (
 
 func newClassroomTestApp(t *testing.T) (*app, *http.ServeMux) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func newClassroomTestApp(t *testing.T) (*app, *http.ServeMux) {
 	t.Cleanup(srv.Close)
 	classroomClient := &classroom.Client{HTTP: srv.Client(), BaseURL: srv.URL}
 
-	watch, err := classroom.OpenWatch(t.TempDir())
+	watch, err := classroom.OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

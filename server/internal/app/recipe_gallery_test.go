@@ -13,7 +13,7 @@ import (
 func newRecipeGalleryTestApp(t *testing.T) (*app, *recipe.Store) {
 	t.Helper()
 	a, _ := newCalendarTestApp(t)
-	rs, err := recipe.Open(t.TempDir(), 20)
+	rs, err := recipe.Open(t.TempDir(), 20, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

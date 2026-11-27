@@ -1,12 +1,14 @@
 package statements
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 // Store persists only a consented summary, never the PDF or individual
@@ -15,28 +17,20 @@ type Store struct {
 	mu     sync.Mutex
 	path   string
 	owners map[string][]Subscription
-	write  func(string, []byte, os.FileMode) error
-	rename func(string, string) error
+	key    []byte
 }
 
 type disk struct {
 	Owners map[string][]Subscription `json:"owners"`
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{
-		path: filepath.Join(dir, "statements.json"), owners: make(map[string][]Subscription),
-		write: os.WriteFile, rename: os.Rename,
-	}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "statements.json"); err != nil {
 		return nil, err
 	}
+	s := &Store{path: filepath.Join(dir, "statements.json"), owners: make(map[string][]Subscription), key: append([]byte(nil), key...)}
 	var d disk
-	if err := json.Unmarshal(b, &d); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "statements", crypt.PreEncryptBackupDir(dir, time.Now()), &d); err != nil {
 		return nil, err
 	}
 	if d.Owners != nil {
@@ -76,15 +70,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	b, err := json.Marshal(disk{Owners: s.owners})
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := s.write(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return s.rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "statements", disk{Owners: s.owners})
 }
 
 func safeSubscriptions(in []Subscription) []Subscription {

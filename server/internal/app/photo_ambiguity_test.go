@@ -16,7 +16,7 @@ import (
 func TestProductPhotoWithNoCaptionOffersAllApplicableButtons(t *testing.T) {
 	a, r, rich, _, _, wa := newPhotoTestApp(t)
 	a.cfg.PhotoShop, a.cfg.PhotoEdit = true, true
-	helperStore, err := helpers.Open(t.TempDir())
+	helperStore, err := helpers.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestProductPhotoAddCaptionAsksForTextThenDraws(t *testing.T) {
 
 func mustOpenPhotoEditStore(t *testing.T) *photoedit.Store {
 	t.Helper()
-	s, err := photoedit.Open(t.TempDir())
+	s, err := photoedit.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

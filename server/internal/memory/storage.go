@@ -90,7 +90,7 @@ func (s *Store) loadUserLocked(path string) (userMemory, bool, bool, error) {
 	if wrapped.Version != memoryFileVersion || wrapped.Ciphertext == "" {
 		return userMemory{}, false, false, errors.New("memory file is not an encrypted per-user memory file")
 	}
-	plain, err := crypt.Decrypt(s.key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(s.key, "memory", wrapped.Ciphertext)
 	if err != nil {
 		return userMemory{}, false, false, fmt.Errorf("decrypt memory: %w", err)
 	}
@@ -114,7 +114,7 @@ func (s *Store) saveUserLocked(path string, u userMemory) error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "memory", plain)
 	if err != nil {
 		return fmt.Errorf("encrypt memory: %w", err)
 	}
@@ -152,7 +152,7 @@ func (s *Store) migrateLegacyLocked() error {
 	if wrapped.Version != 1 || wrapped.Ciphertext == "" {
 		return errors.New("memory.json is not an encrypted memory file; move it away before enabling memory")
 	}
-	plain, err := crypt.Decrypt(s.key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(s.key, "memory", wrapped.Ciphertext)
 	if err != nil {
 		return fmt.Errorf("decrypt memory.json: %w", err)
 	}

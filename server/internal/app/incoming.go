@@ -63,7 +63,7 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 	}
 	// A business Ziz is writing to on someone's behalf answered — hand it to that person's conversation.
 	if t, ok := a.outreach.Incoming(handle, identities, text); ok {
-		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "text", trim(text, 80))
+		a.log.Info("business reply", "chat", t.ID, "business", t.Business, "owner", t.Owner, "len", len(text))
 		businessText := text
 		if n := len(t.Messages); n > 0 {
 			businessText = t.Messages[n-1].Text // test-mode "N:" routing already stripped its prefix
@@ -201,7 +201,7 @@ func (a *app) processIncomingText(d *dispatcher, r router, handle, text string, 
 	if u := a.store.User(handle, 0); u.City == 0 && len(u.History) == 0 {
 		d.offerLocation.Store(handle, true)
 	}
-	a.log.Info("message", "from", handle, "text", trim(text, 80))
+	a.log.Info("message", "from", handle, "len", len(text))
 	d.dispatch(handle, handle, text)
 }
 
@@ -266,7 +266,7 @@ func (a *app) incomingVoiceDuration(d *dispatcher, r router, handle string, audi
 		a.processIncomingText(d, r, handle, text, identities...)
 		return
 	}
-	a.log.Info("message", "channel", "voice", "from", handle, "text", trim(text, 80))
+	a.log.Info("message", "channel", "voice", "from", handle, "len", len(text))
 	d.voiceNext.Store(handle, true)
 	d.dispatchSystem(handle, handle, "[Голосовое сообщение, распознано автоматически (язык определяется сам, текст может быть неточным): «"+text+"»]")
 }

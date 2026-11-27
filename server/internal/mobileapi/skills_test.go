@@ -10,7 +10,7 @@ func testDefs() []SkillDef {
 }
 
 func TestSkillsBuildReflectsGlobalFlagByDefault(t *testing.T) {
-	s, err := OpenSkillsStore(t.TempDir())
+	s, err := OpenSkillsStore(t.TempDir(), testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestSkillsBuildReflectsGlobalFlagByDefault(t *testing.T) {
 }
 
 func TestSkillsPersonalToggle(t *testing.T) {
-	s, err := OpenSkillsStore(t.TempDir())
+	s, err := OpenSkillsStore(t.TempDir(), testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestSkillsPersonalToggle(t *testing.T) {
 }
 
 func TestSkillsCannotEnableGloballyDisabled(t *testing.T) {
-	s, err := OpenSkillsStore(t.TempDir())
+	s, err := OpenSkillsStore(t.TempDir(), testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestSkillsCannotEnableGloballyDisabled(t *testing.T) {
 }
 
 func TestSkillsUnknownID(t *testing.T) {
-	s, err := OpenSkillsStore(t.TempDir())
+	s, err := OpenSkillsStore(t.TempDir(), testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestSkillsUnknownID(t *testing.T) {
 }
 
 func TestSkillsDeleteOwner(t *testing.T) {
-	s, err := OpenSkillsStore(t.TempDir())
+	s, err := OpenSkillsStore(t.TempDir(), testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +82,14 @@ func TestSkillsDeleteOwner(t *testing.T) {
 
 func TestSkillsPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
-	s1, err := OpenSkillsStore(dir)
+	s1, err := OpenSkillsStore(dir, testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s1.SetEnabled("tg:1", "outreach", false, testDefs()); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := OpenSkillsStore(dir)
+	s2, err := OpenSkillsStore(dir, testKey())
 	if err != nil {
 		t.Fatal(err)
 	}

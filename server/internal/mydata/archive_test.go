@@ -19,7 +19,7 @@ func TestBuildZIPNormalizesNames(t *testing.T) {
 }
 
 func TestArchiveExpiryAndOwnerDelete(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

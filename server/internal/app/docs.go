@@ -16,7 +16,7 @@ import (
 // router for newDocManager — one less thing keeping main.go near its own
 // line-limit edge.
 func (a *app) startDocStore(cfg *config.Config) error {
-	store, err := docstore.Open(cfg.DataDir)
+	store, err := docstore.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return fmt.Errorf("docs: %w", err)
 	}

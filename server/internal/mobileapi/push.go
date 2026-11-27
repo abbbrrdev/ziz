@@ -85,7 +85,7 @@ func OpenPushStore(dataDir string, key []byte) (*PushStore, error) {
 	if err := json.Unmarshal(b, &wrapped); err != nil {
 		return nil, fmt.Errorf("mobileapi: parse push file: %w", err)
 	}
-	plain, err := crypt.Decrypt(key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(key, "mobile-push", wrapped.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("mobileapi: decrypt push file: %w", err)
 	}
@@ -112,7 +112,7 @@ func (s *PushStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "mobile-push", plain)
 	if err != nil {
 		return err
 	}

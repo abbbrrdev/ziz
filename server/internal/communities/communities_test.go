@@ -6,7 +6,7 @@ import (
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(t.TempDir(), []string{"футбол", "бег"}, 3)
+	s, err := Open(t.TempDir(), testKey, []string{"футбол", "бег"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,14 +151,14 @@ func TestByGroup(t *testing.T) {
 
 func TestPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir, []string{"футбол"}, 3)
+	s, err := Open(dir, testKey, []string{"футбол"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Create("tg:1", "tgg:1", "футбол", "Астана", "Футбол Астана", "", "", true); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(dir, []string{"футбол"}, 3)
+	reopened, err := Open(dir, testKey, []string{"футбол"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func newTelegramBusinessTest(t *testing.T, mode, testTo string, canReply bool) (
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{}})
 	}))
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

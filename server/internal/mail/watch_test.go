@@ -32,7 +32,7 @@ func TestCandidateKeywordOutsidePrimary(t *testing.T) {
 
 func TestWatchSeedAndAdvance(t *testing.T) {
 	dir := t.TempDir()
-	w, err := OpenWatch(dir)
+	w, err := OpenWatch(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestWatchSeedAndAdvance(t *testing.T) {
 		t.Fatalf("got %q", w.HistoryID("tg:1"))
 	}
 
-	w2, err := OpenWatch(dir)
+	w2, err := OpenWatch(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestWatchSeedAndAdvance(t *testing.T) {
 }
 
 func TestWatchDailyLimit(t *testing.T) {
-	w, err := OpenWatch(t.TempDir())
+	w, err := OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestWatchDailyLimit(t *testing.T) {
 }
 
 func TestWatchForget(t *testing.T) {
-	w, err := OpenWatch(t.TempDir())
+	w, err := OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

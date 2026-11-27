@@ -1,11 +1,11 @@
 package classroom
 
 import (
-	"encoding/json"
-	"errors"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // handleState is what Watch persists per connected person: which
@@ -21,37 +21,28 @@ type handleState struct {
 type Watch struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	s    map[string]*handleState
 }
 
-func OpenWatch(dir string) (*Watch, error) {
-	w := &Watch{path: filepath.Join(dir, "classroom.json"), s: map[string]*handleState{}}
-	b, err := os.ReadFile(w.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return w, nil
-	case err != nil:
+func OpenWatch(dir string, key []byte) (*Watch, error) {
+	if err := crypt.RequireKey(key, "classroom.json"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &w.s); err != nil {
+	w := &Watch{path: filepath.Join(dir, "classroom.json"), key: key, s: map[string]*handleState{}}
+	if _, err := crypt.LoadOrMigrateJSON(w.path, key, "classroom/watch", crypt.PreEncryptBackupDir(dir, time.Now()), &w.s); err != nil {
 		return nil, err
+	}
+	if w.s == nil {
+		w.s = map[string]*handleState{}
 	}
 	return w, nil
 }
-
 func (w *Watch) save() error {
-	b, err := json.MarshalIndent(w.s, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(w.path), 0700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
-		return err
-	}
-	tmp := w.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, w.path)
+	return crypt.SaveJSON(w.path, w.key, "classroom/watch", w.s)
 }
 
 // Reminded reports whether handle already got a reminder for this

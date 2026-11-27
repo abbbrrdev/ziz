@@ -20,7 +20,7 @@ func restoreProfile(dir, file string, key []byte) error {
 	if err != nil {
 		return err
 	}
-	plain, err := crypt.Decrypt(key, string(data))
+	plain, err := crypt.DecryptContext(key, "browser-profile", string(data))
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func saveEncryptedProfile(dir, file string, key []byte) error {
 	if err = zw.Close(); err != nil {
 		return err
 	}
-	encoded, err := crypt.Encrypt(key, buf.Bytes())
+	encoded, err := crypt.EncryptContext(key, "browser-profile", buf.Bytes())
 	if err != nil {
 		return err
 	}

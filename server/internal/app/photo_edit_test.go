@@ -44,18 +44,18 @@ func newPhotoEditTestApp(t *testing.T, editor photoedit.Editor, perDay int) (*ap
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := &app{cfg: &config.Config{Location: loc, PhotoEdit: true, PhotoEditPerDay: perDay}, log: slog.New(slog.NewTextHandler(io.Discard, nil)), store: st, actions: actions}
 	ch := &fakeDocumentChannel{}
 	r := router{plugins: []Channel{ch}}
-	pstore, err := photoedit.Open(t.TempDir())
+	pstore, err := photoedit.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

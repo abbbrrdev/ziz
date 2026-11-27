@@ -6,7 +6,7 @@ import (
 )
 
 func TestCreateAndGet(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestCreateAndGet(t *testing.T) {
 }
 
 func TestListAndActive(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	a, _ := s.Create("tg:1", "A", nil, time.Time{})
 	time.Sleep(time.Millisecond)
 	b, _ := s.Create("tg:1", "B", nil, time.Time{})
@@ -50,7 +50,7 @@ func TestListAndActive(t *testing.T) {
 }
 
 func TestActiveCapsAtLimit(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	for i := 0; i < 8; i++ {
 		if _, err := s.Create("tg:1", "task", nil, time.Time{}); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestActiveCapsAtLimit(t *testing.T) {
 }
 
 func TestUpdate(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	tk, _ := s.Create("tg:1", "Ужин", nil, time.Time{})
 	updated, err := s.Update(tk.ID, func(x *Task) {
 		x.Waiting = "ответ заведения"
@@ -80,7 +80,7 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestAddLinkAndFindByLink(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	tk, _ := s.Create("tg:1", "Барбер", nil, time.Time{})
 	if err := s.AddLink(tk.ID, LinkOutreach, "b1a2b3"); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestAddLinkAndFindByLink(t *testing.T) {
 }
 
 func TestDue(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	tk, _ := s.Create("tg:1", "A", nil, time.Time{})
 	if due := s.Due(now); len(due) != 0 {
@@ -137,7 +137,7 @@ func TestDue(t *testing.T) {
 }
 
 func TestOverdueFiresOnce(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	tk, _ := s.Create("tg:1", "A", nil, now.Add(-time.Hour))
 
@@ -155,7 +155,7 @@ func TestOverdueFiresOnce(t *testing.T) {
 
 func TestPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestPersistsAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s2, err := Open(dir)
+	s2, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPersistsAcrossReopen(t *testing.T) {
 }
 
 func TestCreateFollowup(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	checkAt := time.Date(2026, 11, 13, 14, 0, 0, 0, time.UTC)
 	f, err := s.CreateFollowup("tg:1", "напомнить про кино", "сказал в четверг, что хочет в кино на выходных", checkAt, 2)
 	if err != nil {
@@ -199,7 +199,7 @@ func TestCreateFollowup(t *testing.T) {
 }
 
 func TestFollowupsAreInvisibleToDealQueries(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	deal, err := s.Create("tg:1", "Барбер", nil, time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestFollowupsAreInvisibleToDealQueries(t *testing.T) {
 }
 
 func TestCreateCallMe(t *testing.T) {
-	s, _ := Open(t.TempDir())
+	s, _ := Open(t.TempDir(), testKey)
 	at := time.Date(2026, 11, 13, 7, 0, 0, 0, time.UTC)
 	c, err := s.CreateCallMe("tg:1", "разбудить и напомнить про рейс", at)
 	if err != nil {

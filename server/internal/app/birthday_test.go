@@ -10,7 +10,7 @@ import (
 
 func setBirthdayPeople(t *testing.T, a *app, owner, name, birthday string) *people.Store {
 	t.Helper()
-	p, err := people.Open(t.TempDir())
+	p, err := people.Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 // mechanism: a.Shorten produces a /l/<id> link, and handleShortlink
 // redirects it to the exact long map URL that was shortened.
 func TestShortenThenRedirect(t *testing.T) {
-	links, err := shortlink.Open(t.TempDir())
+	links, err := shortlink.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestShortenThenRedirect(t *testing.T) {
 }
 
 func TestHandleShortlinkUnknownIDNotFound(t *testing.T) {
-	links, err := shortlink.Open(t.TempDir())
+	links, err := shortlink.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

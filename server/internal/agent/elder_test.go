@@ -13,7 +13,7 @@ import (
 
 func newTestElders(t *testing.T, a *Agent) (*elder.Store, *recordingNotifier) {
 	t.Helper()
-	s, err := elder.Open(t.TempDir())
+	s, err := elder.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestElderGuardWithoutHelpConsentFallsBackToRegularPersona(t *testing.T) {
 
 func TestElderAddCreatesUnconsentedProfileAndTriggersConsentCall(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	s, err := elder.Open(t.TempDir())
+	s, err := elder.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

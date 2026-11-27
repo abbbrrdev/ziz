@@ -1,7 +1,7 @@
 package codeagent
 
 import (
-	"encoding/json"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +39,7 @@ func (r Row) Result() Result {
 // Store keeps code-agent tasks in one atomically-written JSON file, the same
 // pattern as internal/desktop's devices.json.
 type Store struct {
+	key    []byte
 	path   string
 	mu     sync.Mutex
 	rows   []Row
@@ -51,17 +52,13 @@ type storeFile struct {
 	Warned []string `json:"warned,omitempty"`
 }
 
-func OpenStore(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "code_tasks.json"), warned: map[string]bool{}, now: time.Now}
-	b, err := os.ReadFile(s.path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
-	if err != nil {
+func OpenStore(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "code_tasks.json"); err != nil {
 		return nil, err
 	}
+	s := &Store{path: filepath.Join(dir, "code_tasks.json"), key: key, warned: map[string]bool{}, now: time.Now}
 	var f storeFile
-	if err := json.Unmarshal(b, &f); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "codeagent/tasks", crypt.PreEncryptBackupDir(dir, time.Now()), &f); err != nil {
 		return nil, err
 	}
 	s.rows = f.Rows
@@ -77,18 +74,10 @@ func (s *Store) saveLocked() error {
 		f.Warned = append(f.Warned, k)
 	}
 	slices.Sort(f.Warned)
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "codeagent/tasks", f)
 }
 
 func warnKey(owner, device string, agent Agent) string {

@@ -33,7 +33,7 @@ func (*recordingPhotoReceiver) HandleGroup(context.Context, group.Message) bool 
 
 func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T) {
 	dir := t.TempDir()
-	store, err := sites.Open(dir)
+	store, err := sites.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T)
 // slide can reference it, regardless of caption or any other feature.
 func TestIncomingPhotoIsRememberedForDocPhotos(t *testing.T) {
 	receiver := &recordingPhotoReceiver{}
-	store, err := docstore.Open(t.TempDir())
+	store, err := docstore.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestIncomingPairsPhotoWithFollowingText(t *testing.T) {
 // — not the active meal tracker — once photo_pair.go joins them.
 func TestIncomingPhotoWithActiveMealHelperAndShopPhraseReachesGenericPipeline(t *testing.T) {
 	receiver := &recordingPhotoReceiver{}
-	store, err := helpers.Open(t.TempDir())
+	store, err := helpers.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

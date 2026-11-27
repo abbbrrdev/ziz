@@ -45,14 +45,14 @@ func (l *taskScriptedLLM) Create(_ context.Context, r claude.Request) (*claude.R
 
 func newTaskTestApp(t *testing.T, llm agent.LLM) (*app, *agent.Agent, *task.Store, *dispatcher, *fakeSender) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	loc, _ := time.LoadLocation("Asia/Almaty")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
-	tasks, err := task.Open(t.TempDir())
+	tasks, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestIncomingRoutesLinkedOutreachReplyToAdvance(t *testing.T) {
 	llm := &taskScriptedLLM{advanceTo: "Подтвердили на 19:00, напомнить?"}
 	a, _, tasks, d, sender := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestIncomingFallsBackWhenOutreachNotLinkedToTask(t *testing.T) {
 	llm := &taskScriptedLLM{chatReply: "Передал тебе ответ заведения"}
 	a, _, _, d, sender := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

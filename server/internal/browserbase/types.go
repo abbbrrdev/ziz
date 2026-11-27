@@ -40,6 +40,7 @@ type AccessChecker func(context.Context, string) (allowed bool, reason string, e
 type Confirmation func(ctx context.Context, owner, taskID, summary string) error
 
 type Options struct {
+	SecretKey       []byte
 	Client          Client
 	DataDir         string
 	MaxSteps        int

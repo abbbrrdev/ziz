@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 var (
@@ -93,28 +94,28 @@ type disk struct {
 	Batches map[string]Batch  `json:"batches,omitempty"`
 }
 
-// Store writes data/actions.json atomically and keeps no permanent choices.
+// Store writes data/actions.json encrypted — a batch's Payload can carry
+// message text the model composed for a confirmation card
+// (docs/security-audit-2026-11.md №12).
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 	now  func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "actions.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "actions.json"), now: time.Now, disk: disk{Actions: map[string]Action{}, Batches: map[string]Batch{}}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", s.path, err)
+	s := &Store{path: filepath.Join(dir, "actions.json"), key: append([]byte(nil), key...), now: time.Now, disk: disk{Actions: map[string]Action{}, Batches: map[string]Batch{}}}
+	backupDir := crypt.PreEncryptBackupDir(dir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "action", backupDir, &s.disk); err != nil {
+		return nil, fmt.Errorf("actions.json: %w", err)
 	}
 	if s.disk.Actions == nil {
 		s.disk.Actions = map[string]Action{}
@@ -406,15 +407,7 @@ func (s *Store) pruneLocked(now time.Time) {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "action", s.disk)
 }
 
 func newID() string {

@@ -68,7 +68,7 @@ func (f *fakeGitHub) server(t *testing.T) *httptest.Server {
 }
 
 func newTestRunner(t *testing.T, srv *httptest.Server) *GitHubRunner {
-	store, err := OpenStore(t.TempDir())
+	store, err := OpenStore(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestGitHubRunnerCancel(t *testing.T) {
 
 func TestOpenStorePersists(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenStore(dir)
+	s, err := OpenStore(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestOpenStorePersists(t *testing.T) {
 	if _, err := os.Stat(dir + "/code_tasks.json"); err != nil {
 		t.Fatal(err)
 	}
-	s2, err := OpenStore(dir)
+	s2, err := OpenStore(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,9 +3,9 @@ package recipe
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,42 +51,31 @@ type Recipe struct {
 }
 
 type Store struct {
+	key     []byte
 	mu      sync.Mutex
 	path    string
 	recipes []Recipe
 	max     int
 }
 
-func Open(dir string, max int) (*Store, error) {
+func Open(dir string, max int, key []byte) (*Store, error) {
 	if max <= 0 {
 		max = DefaultMax
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := crypt.RequireKey(key, "recipe"); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "recipes.json"), max: max}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.recipes); err != nil {
-		return nil, fmt.Errorf("parse recipes: %w", err)
+	s := &Store{path: filepath.Join(dir, "recipes.json"), max: max, key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "recipe", crypt.PreEncryptBackupDir(dir, time.Now()), &s.recipes); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 func (s *Store) saveLocked() error {
-	b, e := json.MarshalIndent(s.recipes, "", "  ")
-	if e != nil {
-		return e
-	}
-	tmp := s.path + ".tmp"
-	if e = os.WriteFile(tmp, b, 0o600); e != nil {
-		return e
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "recipe", s.recipes)
 }
 func clone(r Recipe) Recipe { r.Trigger.Weekdays = slices.Clone(r.Trigger.Weekdays); return r }
 func (s *Store) List(owner string) []Recipe {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/httpapi"
@@ -27,6 +28,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 	a, err := setup()
 	if err != nil {
 		return err
+	}
+	workDir, err := browser.PrepareWorkDir(a.cfg.DataDir, a.cfg.SecretKey, a.log)
+	if err != nil {
+		return fmt.Errorf("browser profile recovery: %w", err)
 	}
 	if a.cfg.Access == "allowlist" && len(a.cfg.AllowedHandles) == 0 {
 		a.log.Warn("ZIZ_ALLOWED_HANDLES is empty — anyone can talk to Ziz (and spend your API credits)")
@@ -128,6 +133,8 @@ func serve(ctx context.Context, plugins []Channel) error {
 	a.startIMessageRelay(ctx, d, r, groups, &wg)
 	a.startGroupHistory(ctx, &wg)
 	a.startMemoryBackfill(ctx, &wg)
+	a.startPreEncryptCleanup(ctx, &wg)
+	a.startSensitiveRetention(ctx, &wg)
 	a.startHeroesProactive(ctx, &wg)
 
 	sched := &scheduler.Scheduler{
@@ -143,7 +150,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	wg.Add(1)
 	go func() { defer wg.Done(); _ = sched.Run(ctx) }()
 	a.startBrowserbase(r, rm)
-	a.startWebBrowser(ctx, d, r, &wg)
+	a.startWebBrowser(ctx, d, r, &wg, workDir)
 	if a.cfg.KinoBooking {
 		// Independent of web_task/Browserbase: kino booking always drives its
 		// own local Chrome profile (see kinobooking.go) and only needs the
@@ -329,7 +336,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		var err error
-		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
+		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout, a.cfg.SecretKey); err != nil {
 			return fmt.Errorf("outreach: %w", err)
 		}
 		a.agent.SetOutreach(a.outreach)

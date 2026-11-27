@@ -14,7 +14,7 @@ import (
 
 func newTestTasks(t *testing.T) *task.Store {
 	t.Helper()
-	st, err := task.Open(t.TempDir())
+	st, err := task.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestTaskCancelClosesLinkedOutreachThread(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetTasks(newTestTasks(t))
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestContactBusinessLinksToTaskViaExplicitParam(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	a.SetTasks(newTestTasks(t))
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestContactBusinessLinksToTaskImplicitlyDuringAdvance(t *testing.T) {
 	a, _ := newTestAgent(t, llm)
 	a.SetTasks(newTestTasks(t))
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

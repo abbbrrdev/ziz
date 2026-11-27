@@ -6,18 +6,16 @@ package sites
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/sites/templates"
 )
 
@@ -81,12 +79,15 @@ type ExportedSite struct {
 	Media map[string][]byte `json:"-"`
 }
 
-// Store writes data/sites.json atomically. No media bytes are kept here:
-// SiteContent only contains already-uploaded, safe HTTPS media URLs.
+// Store writes data/sites.json atomically and encrypted — RSVP names,
+// wishes and host offers are personal (docs/security-audit-2026-11.md №12).
+// No media bytes are kept here: SiteContent only contains already-uploaded,
+// safe HTTPS media URLs.
 type Store struct {
 	mu        sync.Mutex
 	path      string
 	mediaDir  string
+	key       []byte
 	disk      disk
 	now       func() time.Time
 	writeFile func(string, []byte, os.FileMode) error
@@ -94,36 +95,33 @@ type Store struct {
 	corrupt   bool
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "sites.json"); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "sites.json"), mediaDir: filepath.Join(dir, "sites"), disk: disk{RSVPs: map[string][]RSVP{}}, now: time.Now, writeFile: os.WriteFile, rename: os.Rename}
+	s := &Store{path: filepath.Join(dir, "sites.json"), mediaDir: filepath.Join(dir, "sites"), key: append([]byte(nil), key...), disk: disk{RSVPs: map[string][]RSVP{}}, now: time.Now, writeFile: os.WriteFile, rename: os.Rename}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
+		if err := s.migratePhotos(dir); err != nil {
+			return nil, fmt.Errorf("sites photo migration: %w", err)
+		}
 		return s, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		// A corrupt optional feature store must never prevent the assistant from
-		// starting. Keep the original bytes for recovery, after syncing them so
-		// a power loss cannot turn a recoverable incident into data loss.
-		slog.Default().Error("sites: corrupt store; starting empty", "path", s.path, "err", err)
-		if f, openErr := os.Open(s.path); openErr == nil {
-			if syncErr := f.Sync(); syncErr != nil {
-				slog.Default().Warn("sites: fsync corrupt store", "path", s.path, "err", syncErr)
-			}
-			_ = f.Close()
-		}
-		corrupt := s.path + ".corrupt-" + strconv.FormatInt(time.Now().Unix(), 10)
-		if renameErr := os.Rename(s.path, corrupt); renameErr != nil {
-			slog.Default().Error("sites: preserve corrupt store", "path", s.path, "err", renameErr)
-		} else {
-			s.corrupt = true
-		}
-		return s, nil
+	corruptErr, hardErr := s.loadFromBytesLocked(b, dir)
+	if hardErr != nil {
+		return nil, hardErr
+	}
+	if corruptErr != nil {
+		return nil, fmt.Errorf("sites: повреждён sites.json; исходный файл сохранён: %w", corruptErr)
+	}
+	if err := s.migratePhotos(dir); err != nil {
+		return nil, fmt.Errorf("sites photo migration: %w", err)
 	}
 	if s.disk.RSVPs == nil {
 		s.disk.RSVPs = map[string][]RSVP{}
@@ -408,14 +406,14 @@ func (s *Store) WritePhoto(siteID, photoID string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, photoID+".jpg"), data, 0o600)
+	return crypt.SaveBytes(filepath.Join(dir, photoID+".jpg"), s.key, sitePhotoContext, data)
 }
 
 func (s *Store) ReadPhoto(site Site, photoID string) ([]byte, error) {
 	if !isPhotoID(photoID) {
 		return nil, ErrNotFound
 	}
-	return os.ReadFile(filepath.Join(s.mediaDir, site.ID, photoID+".jpg"))
+	return crypt.LoadBytes(filepath.Join(s.mediaDir, site.ID, photoID+".jpg"), s.key, sitePhotoContext)
 }
 
 func (s *Store) bySlugLocked(slug string) int {
@@ -427,17 +425,7 @@ func (s *Store) bySlugLocked(slug string) int {
 	return -1
 }
 
-func (s *Store) saveLocked(value disk) error {
-	b, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := s.writeFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return s.rename(tmp, s.path)
-}
+func normalizedRSVPName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 // RecoveredCorrupt reports whether Open isolated a broken sites.json. App
 // uses it to notify configured operators after a router is available.

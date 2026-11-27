@@ -24,7 +24,7 @@ func (a *app) wireStickers(r router) error {
 	if !a.cfg.Stickers {
 		return nil
 	}
-	store, err := sticker.Open(a.cfg.DataDir)
+	store, err := sticker.Open(a.cfg.DataDir, a.cfg.SecretKey)
 	if err != nil {
 		return fmt.Errorf("stickers: %w", err)
 	}

@@ -19,15 +19,15 @@ import (
 
 func newCommunityTestSetup(t *testing.T, tgHandler http.HandlerFunc) (*communityManager, *app) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	commStore, err := communities.Open(t.TempDir(), []string{"футбол", "бег"}, 2)
+	commStore, err := communities.Open(t.TempDir(), testKey, []string{"футбол", "бег"}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticketStore, err := ticket.Open(t.TempDir())
+	ticketStore, err := ticket.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -71,3 +71,24 @@ func TestForgetProfileRemovesOnlyOwnerProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestCloseRetainsWorkingProfileOnSaveFailure(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "profile")
+	if err := os.Mkdir(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(profile, "state")
+	contents := []byte("session state")
+	if err := os.WriteFile(path, contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{profileDir: profile, profileFile: dir, profileKey: make([]byte, 32)}
+	if err := s.Close(); err == nil {
+		t.Fatal("expected save error")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, contents) {
+		t.Fatalf("working profile was not preserved: %v", err)
+	}
+}

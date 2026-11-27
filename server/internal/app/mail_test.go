@@ -55,7 +55,7 @@ func (j *judgingLLM) Create(_ context.Context, r claude.Request) (*claude.Respon
 
 func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Service, *mail.Client, *http.ServeMux) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 		t.Fatal(err)
 	}
 	gsvc.TokenEndpoint = oauth.URL
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func newMailTestApp(t *testing.T, llm agent.LLM) (*app, *store.Store, *google.Se
 	t.Cleanup(gmailSrv.Close)
 	mailClient := &mail.Client{HTTP: gmailSrv.Client(), BaseURL: gmailSrv.URL}
 
-	watch, err := mail.OpenWatch(t.TempDir())
+	watch, err := mail.OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

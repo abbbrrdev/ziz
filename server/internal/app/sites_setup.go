@@ -19,7 +19,7 @@ func setupSites(a *app, ag *agent.Agent, cfg *config.Config, usageStore *usage.R
 	if !cfg.Sites {
 		return nil
 	}
-	siteStore, err := sites.Open(cfg.DataDir)
+	siteStore, err := sites.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return fmt.Errorf("sites: %w", err)
 	}

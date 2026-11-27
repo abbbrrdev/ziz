@@ -97,7 +97,7 @@ func OpenAuthStore(dataDir string, key []byte) (*AuthStore, error) {
 	if err := json.Unmarshal(b, &wrapped); err != nil {
 		return nil, fmt.Errorf("mobileapi: parse auth file: %w", err)
 	}
-	plain, err := crypt.Decrypt(key, wrapped.Ciphertext)
+	plain, err := crypt.DecryptContext(key, "mobile-auth", wrapped.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("mobileapi: decrypt auth file: %w", err)
 	}
@@ -142,7 +142,7 @@ func (s *AuthStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	ciphertext, err := crypt.Encrypt(s.key, plain)
+	ciphertext, err := crypt.EncryptContext(s.key, "mobile-auth", plain)
 	if err != nil {
 		return err
 	}

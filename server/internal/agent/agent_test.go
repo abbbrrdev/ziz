@@ -93,7 +93,7 @@ func sysText(sys []claude.Block) string {
 }
 
 func newTestAgent(t *testing.T, llm LLM) (*Agent, *store.Store) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestMCPToolIsPrefixedAndDispatched(t *testing.T) {
 		}},
 		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Chaplin MEGA работает с 10 до 23"}}},
 	}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

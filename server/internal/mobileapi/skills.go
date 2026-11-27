@@ -1,11 +1,14 @@
 package mobileapi
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
 )
 
 // ErrSkillUnavailable is returned by SetEnabled when a skill that is off at
@@ -37,30 +40,31 @@ type skillsDisk struct {
 
 // SkillsStore persists each person's personal on/off choice for a skill,
 // layered over the global feature flags reported by SkillDef.GloballyEnabled.
-// It is not encrypted: it records no more than which switches someone
-// flipped, nothing about what they asked Ziz to do.
+// The switches themselves are low-sensitivity, but the map is keyed by
+// handle (a phone number/Telegram id) — encrypted for consistency with
+// every other file under data/mobile/ and to keep that identifier off disk
+// in the open (docs/security-audit-2026-11.md №12).
 type SkillsStore struct {
 	mu   sync.Mutex
 	path string
+	dir  string
+	key  []byte
 	d    skillsDisk
 }
 
 // OpenSkillsStore creates or opens data/mobile/skills.json.
-func OpenSkillsStore(dataDir string) (*SkillsStore, error) {
+func OpenSkillsStore(dataDir string, key []byte) (*SkillsStore, error) {
+	if err := crypt.RequireKey(key, "mobile/skills.json"); err != nil {
+		return nil, err
+	}
 	dir := filepath.Join(dataDir, "mobile")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &SkillsStore{path: filepath.Join(dir, "skills.json"), d: skillsDisk{Overrides: map[string]map[string]bool{}}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &s.d); err != nil {
-		return nil, err
+	s := &SkillsStore{path: filepath.Join(dir, "skills.json"), dir: dir, key: append([]byte(nil), key...), d: skillsDisk{Overrides: map[string]map[string]bool{}}}
+	backupDir := crypt.PreEncryptBackupDir(dataDir, time.Now())
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "mobile-skills", backupDir, &s.d); err != nil {
+		return nil, fmt.Errorf("mobile/skills.json: %w", err)
 	}
 	if s.d.Overrides == nil {
 		s.d.Overrides = map[string]map[string]bool{}
@@ -69,15 +73,7 @@ func OpenSkillsStore(dataDir string) (*SkillsStore, error) {
 }
 
 func (s *SkillsStore) saveLocked() error {
-	b, err := json.MarshalIndent(s.d, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "mobile-skills", s.d)
 }
 
 // enabledLocked is a skill's effective state for handle: the person's own

@@ -7,7 +7,7 @@ import (
 )
 
 func TestResolveWordMatchesPayloadRegardlessOfOrder(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestResolveWordMatchesPayloadRegardlessOfOrder(t *testing.T) {
 }
 
 func TestResolveWordNoWord(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestResolveWordNoWord(t *testing.T) {
 }
 
 func TestResolveWordIgnoresNonConfirmBatch(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestResolveWordIgnoresNonConfirmBatch(t *testing.T) {
 }
 
 func TestResolveWordScopesByOwnerGroupAuthor(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestResolveWordScopesByOwnerGroupAuthor(t *testing.T) {
 }
 
 func TestResolveWordExpiredBatch(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestResolveWordExpiredBatch(t *testing.T) {
 }
 
 func TestResolveWordOneShot(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestResolveWordOneShot(t *testing.T) {
 }
 
 func TestCancelMakesBatchExpired(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestCancelMakesBatchExpired(t *testing.T) {
 }
 
 func TestCancelNotFound(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestCancelNotFound(t *testing.T) {
 }
 
 func TestCancelIsIdempotent(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

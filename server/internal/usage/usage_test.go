@@ -15,7 +15,7 @@ import (
 
 func testRecorder(t *testing.T, now time.Time, limit float64) *Recorder {
 	t.Helper()
-	r, err := Open(t.TempDir(), Options{Enabled: true, Location: time.UTC, DailyLimitUSD: limit, Now: func() time.Time { return now }})
+	r, err := Open(t.TempDir(), Options{SecretKey: make([]byte, 32), Enabled: true, Location: time.UTC, DailyLimitUSD: limit, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,8 @@ func TestRecordHashesUserAndNeverWritesMessageText(t *testing.T) {
 	if strings.Contains(file, "very-secret-handle") || strings.Contains(file, "сообщение пользователя") {
 		t.Fatalf("usage file leaked content: %q", file)
 	}
-	if !strings.Contains(file, HashUser("tg:very-secret-handle")) || !strings.Contains(file, `"feature":"chat"`) {
-		t.Fatalf("usage event missing safe attribution: %q", file)
+	if strings.Contains(file, HashUser("tg:very-secret-handle")) || strings.Contains(file, `"feature":"chat"`) {
+		t.Fatalf("usage event is not encrypted: %q", file)
 	}
 }
 
@@ -90,7 +90,7 @@ func TestSummaryAggregatesDaysFeaturesProvidersAndTopUsers(t *testing.T) {
 func TestUnknownPriceWarnsOnceAndStaysZero(t *testing.T) {
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	var log bytes.Buffer
-	r, err := Open(t.TempDir(), Options{Enabled: true, Location: time.UTC, Now: func() time.Time { return now }, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	r, err := Open(t.TempDir(), Options{SecretKey: make([]byte, 32), Enabled: true, Location: time.UTC, Now: func() time.Time { return now }, Logger: slog.New(slog.NewTextHandler(&log, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

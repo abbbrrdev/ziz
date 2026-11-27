@@ -16,11 +16,11 @@ import (
 // — no router, no agent — since none of these tests sends an actual code.
 func newMobileResolveTestApp(t *testing.T) *app {
 	t.Helper()
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

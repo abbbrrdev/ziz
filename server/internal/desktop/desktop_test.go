@@ -99,7 +99,7 @@ func setup(t *testing.T) (*Hub, *Registry, *httptest.Server, *[]map[string]any, 
 	t.Cleanup(oai.Close)
 	run := NewOpenAIRunner("sk", "gpt-test")
 	run.BaseURL = oai.URL + "/v1"
-	reg, err := OpenRegistry(t.TempDir())
+	reg, err := OpenRegistry(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestStop(t *testing.T) {
 		close(block)
 		return "", ctx.Err()
 	})
-	reg, _ := OpenRegistry(t.TempDir())
+	reg, _ := OpenRegistry(t.TempDir(), make([]byte, 32))
 	d, _, _ := reg.Add("PC", nil)
 	hub := NewHub(reg, run, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	hub.conn(d.ID).lastSeen = time.Now()
@@ -280,7 +280,7 @@ func TestStop(t *testing.T) {
 // must be able to reconnect to the original request via a short per-device
 // history, capped at historyMaxEntries lines and historyMaxAge old.
 func TestHistoryRemembersRecentTurnsAndTrims(t *testing.T) {
-	reg, _ := OpenRegistry(t.TempDir())
+	reg, _ := OpenRegistry(t.TempDir(), make([]byte, 32))
 	hub := NewHub(reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	d, _, _ := reg.Add("PC", nil)
 
@@ -319,7 +319,7 @@ func TestHistoryRemembersRecentTurnsAndTrims(t *testing.T) {
 
 func TestRegistry(t *testing.T) {
 	dir := t.TempDir()
-	reg, _ := OpenRegistry(dir)
+	reg, _ := OpenRegistry(dir, make([]byte, 32))
 	d, token, err := reg.Add("Мама", []string{"tg:1"})
 	if err != nil || len(token) != 48 {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("duplicate name must be refused")
 	}
 	// another process (the running server) sees the change
-	reg2, _ := OpenRegistry(dir)
+	reg2, _ := OpenRegistry(dir, make([]byte, 32))
 	if got, ok := reg2.ByToken(token); !ok || got.ID != d.ID {
 		t.Fatal("token lookup")
 	}

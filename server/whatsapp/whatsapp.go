@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -47,10 +46,11 @@ func (c *channel) Prefix() string { return prefix }
 
 // connect opens (or creates) the WhatsApp session stored in data/whatsapp.db.
 func (c *channel) connect(ctx context.Context, cfg *config.Config, verbose bool) (*whatsmeow.Client, error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, err
+	dbPath, err := prepareWhatsAppStore(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("prepare whatsapp store: %w", err)
 	}
-	dsn := "file:" + filepath.Join(cfg.DataDir, "whatsapp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + dbPath + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	level := "WARN"
 	if verbose {
 		level = "INFO"

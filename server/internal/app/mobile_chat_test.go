@@ -48,18 +48,18 @@ func textResponse(text string) *claude.Response {
 // would show up as a message to the real channel, not silently vanish.
 func newMobileChatTestApp(t *testing.T, llm agent.LLM) (*app, *fakeChannel) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ob, err := onboarding.Open(t.TempDir())
+	ob, err := onboarding.Open(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ob.Legacy("wa:1", "v1", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,13 +213,13 @@ func TestMobileConfirmCardResolvesByOpaqueID(t *testing.T) {
 	}}
 	a, _ := newMobileChatTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.outreach = svc
 	a.agent.SetOutreach(svc)
-	pendingStore, err := pending.Open(t.TempDir())
+	pendingStore, err := pending.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

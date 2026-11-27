@@ -43,6 +43,7 @@ type pendingApproval struct {
 }
 type Manager struct {
 	DataDir, Binary string
+	WorkDir         string
 	SecretKey       []byte
 	Max             int
 	Runner          RunnerFunc
@@ -211,7 +212,7 @@ func (m *Manager) startSession(ctx context.Context, owner string) (*Session, err
 	starter := m.StartSession
 	if starter == nil {
 		starter = func(c context.Context, binary, dir, owner string) (*Session, error) {
-			return StartWithLogger(c, binary, dir, owner, m.SecretKey, m.Log)
+			return startWithWorkDir(c, binary, dir, m.WorkDir, owner, m.SecretKey, m.Log)
 		}
 	}
 	s, err := starter(startCtx, m.Binary, m.DataDir, owner)

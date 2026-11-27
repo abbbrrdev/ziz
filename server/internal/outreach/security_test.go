@@ -9,7 +9,7 @@ import (
 func TestLiveThreadUsesCurrentTestTarget(t *testing.T) {
 	dir := t.TempDir()
 	f := &fakeSender{}
-	live, err := Open(dir, f, ModeLive, "", time.Minute)
+	live, err := Open(dir, f, ModeLive, "", time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestLiveThreadUsesCurrentTestTarget(t *testing.T) {
 	if _, ok := live.Incoming("wa:77011112233@s.whatsapp.net", []string{"+77011112233"}, "reply"); !ok {
 		t.Fatal("live reply not matched")
 	}
-	test, err := Open(dir, f, ModeTest, "+77713061616", time.Minute)
+	test, err := Open(dir, f, ModeTest, "+77713061616", time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

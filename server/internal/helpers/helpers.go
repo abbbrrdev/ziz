@@ -15,9 +15,9 @@ package helpers
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -79,40 +79,29 @@ type dailyCount struct {
 
 // Store writes data/helpers.json atomically with owner-only permissions.
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	disk disk
 	now  func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "helpers.json"), now: time.Now}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "helpers"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
-		return nil, fmt.Errorf("helpers.json: %w", err)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	s := &Store{path: filepath.Join(dir, "helpers.json"), now: time.Now, key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "helpers", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "helpers", s.disk)
 }
 
 // Create adds a new helper, enforcing perUser active (non-deleted) helpers.

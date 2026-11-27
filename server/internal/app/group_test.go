@@ -52,11 +52,11 @@ func (c *fakeGroupChannel) snapshot() ([]string, int) {
 func newGroupTestManager(t *testing.T, mode string) (*groupManager, *fakeGroupChannel, *stubLLM, context.CancelFunc) {
 	t.Helper()
 	loc, _ := time.LoadLocation("Asia/Almaty")
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs, err := group.Open(t.TempDir())
+	gs, err := group.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

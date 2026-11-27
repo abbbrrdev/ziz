@@ -49,7 +49,7 @@ func TestCheckTopicAllowsOriginalTopics(t *testing.T) {
 
 func TestStoreDailyLimit(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +75,14 @@ func TestStoreDailyLimit(t *testing.T) {
 
 func TestStorePersists(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Mark("tg:1", "2026-11-17"); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(dir)
+	reopened, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -141,19 +141,15 @@ func Open(dir string, cfg Config, key []byte, publicURL func(string) string) (*S
 		tokens:         map[string]Token{},
 		pending:        map[string]pendingAuth{},
 	}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+	var stored map[string]string
+	if err := validateLegacyStore(s.path, key); err != nil {
 		return nil, err
 	}
-	var stored map[string]string
-	if err := json.Unmarshal(b, &stored); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "google", crypt.PreEncryptBackupDir(dir, time.Now()), &stored); err != nil {
 		return nil, fmt.Errorf("google.json: %w", err)
 	}
 	for handle, enc := range stored {
-		pt, err := crypt.Decrypt(key, enc)
+		pt, err := crypt.DecryptContext(key, "google", enc)
 		if err != nil {
 			return nil, fmt.Errorf("google.json: decrypt %s: %w (wrong ZIZ_SECRET_KEY?)", handle, err)
 		}
@@ -173,24 +169,16 @@ func (s *Service) save() error {
 		if err != nil {
 			return err
 		}
-		enc, err := crypt.Encrypt(s.key, pt)
+		enc, err := crypt.EncryptContext(s.key, "google", pt)
 		if err != nil {
 			return err
 		}
 		out[handle] = enc
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "google", out)
 }
 
 // Connect begins the flow for handle: generates PKCE verifier/challenge and

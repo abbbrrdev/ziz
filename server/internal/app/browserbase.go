@@ -53,6 +53,7 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		return
 	}
 	m, err := browserbase.Open(browserbase.Options{
+		SecretKey: a.cfg.SecretKey,
 		Client: a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
 		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
 		OutreachMode: a.cfg.Outreach, Usage: a.usage,

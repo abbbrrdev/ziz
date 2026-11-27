@@ -32,7 +32,7 @@ func rsvpValues(name, answer string) url.Values {
 
 func TestRSVPCookieOwnershipRestartAndExport(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,11 @@ func TestRSVPCookieOwnershipRestartAndExport(t *testing.T) {
 		t.Fatal("raw bearer token written to disk")
 	}
 	grantHash := rsvpHash(one.Slug, cookie.Value)
-	if !strings.Contains(string(data), grantHash) {
+	stored, err := json.Marshal(s.disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stored), grantHash) {
 		t.Fatal("hash not stored")
 	}
 	exported, err := s.Export("owner")
@@ -69,7 +73,7 @@ func TestRSVPCookieOwnershipRestartAndExport(t *testing.T) {
 	if strings.Contains(string(exportedJSON), cookie.Value) || strings.Contains(string(exportedJSON), grantHash) {
 		t.Fatal("export leaked token or hash")
 	}
-	reopened, err := Open(dir)
+	reopened, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +242,7 @@ func TestRSVPExpiryCapAndConcurrentUpdates(t *testing.T) {
 
 func TestLegacyMeetupTokenCannotEditAndIsErased(t *testing.T) {
 	dir := t.TempDir()
-	s, _ := Open(dir)
+	s, _ := Open(dir, testKey)
 	site, _ := s.Create("owner", meetupContent(templates.ProgramItem{ID: "fri", Title: "Пятница"}))
 	// Simulate persisted pre-migration state, including weak localStorage token.
 	s.mu.Lock()
@@ -247,7 +251,7 @@ func TestLegacyMeetupTokenCannotEditAndIsErased(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.mu.Unlock()
-	reopened, err := Open(dir)
+	reopened, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
