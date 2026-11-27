@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useChat, useClearMessages, useMarkRead, useMessages, useSendMessage, type PendingMessage } from '@/api/queries';
+import { useChat, useClearMessages, useHeroes, useMarkRead, useMessages, useSendMessage, type PendingMessage } from '@/api/queries';
 import type { Chat } from '@/api/types';
 import { Composer, type Draft } from '@/components/chat/composer';
 import { MessageRow } from '@/components/chat/message';
@@ -29,6 +29,7 @@ export default function ChatScreen() {
   const lang = useLanguage();
   const insets = useSafeAreaInsets();
   const chat = useChat(id);
+  const heroes = useHeroes();
   const messages = useMessages(id);
   const send = useSendMessage(id);
   const markRead = useMarkRead(id);
@@ -102,7 +103,7 @@ export default function ChatScreen() {
     );
   };
 
-  const hero = chat.data?.kind === 'hero';
+  const hero = chat.data?.kind === 'hero' && heroes.data?.some((h) => h.id === chat.data?.heroId && h.canCall) === true;
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -129,7 +130,7 @@ export default function ChatScreen() {
             <Link href={`/call/${chat.data.id}`} asChild>
               <Link.AppleZoom>
                 <Tap style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, justifyContent: 'center' }}>
-                  <Text variant="subhead">{t('chat.callWith', chat.data.title)}</Text>
+                  <Text variant="subhead">{t('hero.voiceTitle')}</Text>
                 </Tap>
               </Link.AppleZoom>
             </Link>
@@ -141,7 +142,7 @@ export default function ChatScreen() {
           placeholder={chat.data?.kind === 'ziz' ? t('chat.placeholderZiz') : isGroup ? t('chat.placeholderGroup') : t('chat.placeholderDefault')}
         />
       </KeyboardAvoidingView>
-      <Header chat={chat.data} top={insets.top} onHeight={setHeaderHeight} onClear={chat.data?.kind === 'ziz' ? onClear : undefined} />
+      <Header chat={chat.data} callable={hero} top={insets.top} onHeight={setHeaderHeight} onClear={chat.data?.kind === 'ziz' ? onClear : undefined} />
     </View>
   );
 }
@@ -152,10 +153,9 @@ function replier(chat: Chat, text: string): string | null {
   return chat.title;
 }
 
-function Header({ chat, top, onHeight, onClear }: { chat?: Chat; top: number; onHeight: (h: number) => void; onClear?: () => void }) {
+function Header({ chat, callable, top, onHeight, onClear }: { chat?: Chat; callable: boolean; top: number; onHeight: (h: number) => void; onClear?: () => void }) {
   const c = useColors();
   const t = useT();
-  const callable = chat && chat.kind !== 'person';
   const pill = chat ? (
     <Glass style={{ alignItems: 'center', gap: 3, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 7, borderRadius: 26, maxWidth: 240 }}>
       <Avatar avatar={chatAvatar(chat)} size={chat.kind === 'group' ? 30 : 40} />
@@ -188,10 +188,10 @@ function Header({ chat, top, onHeight, onClear }: { chat?: Chat; top: number; on
       ) : (
         <View />
       )}
-      {callable ? (
+      {callable && chat ? (
         <Link href={`/call/${chat.id}`} asChild>
           <Link.AppleZoom>
-            <Tap accessibilityLabel={t('chat.callWith', chat.title)}>
+            <Tap accessibilityLabel={t('hero.voiceTitle')}>
               <Glass interactive style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="phone" color={c.text} />
               </Glass>

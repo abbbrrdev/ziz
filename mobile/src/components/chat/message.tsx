@@ -1,3 +1,4 @@
+import { VoicePlayer } from './voice-player';
 import * as WebBrowser from 'expo-web-browser';
 import { Image } from 'expo-image';
 import { View } from 'react-native';
@@ -97,6 +98,7 @@ function Body({ m, mine, tail, onChoice, onRetry }: { m: PendingMessage; mine: b
         </View>
       );
     case 'voice':
+      if (m.uri) return <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: 4 }}><Bubble mine={mine} tail={tail}><VoicePlayer uri={m.uri} text={m.text} /></Bubble></View>;
       return (
         <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: 4 }}>
           <Bubble mine={mine} tail={tail}>

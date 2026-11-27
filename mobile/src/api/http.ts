@@ -97,6 +97,13 @@ export class HttpApi implements ZizApi {
     }
     return request<SendResult>(this.base, path, { method: 'POST', token: this.token, body: form });
   }
+  async sendVoice(chatId: string, uri: string) {
+    await this.ensureFreshToken();
+    const form = new FormData();
+    if (uri.startsWith('blob:') || uri.startsWith('data:')) form.append('audio', await (await fetch(uri)).blob(), 'voice.m4a');
+    else form.append('audio', { uri, name: 'voice.m4a', type: 'audio/mp4' } as unknown as Blob);
+    return request<SendResult>(this.base, `/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`, { method: 'POST', token: this.token, body: form });
+  }
   async clearMessages(chatId: string) {
     await this.ensureFreshToken();
     await request<null>(this.base, `/v1/mobile/chats/${encodeURIComponent(chatId)}/messages`, { method: 'DELETE', token: this.token });
@@ -109,6 +116,15 @@ export class HttpApi implements ZizApi {
   }
   createHero(input: NewHero) {
     return this.send<{ hero: Hero; chat: Chat }>('POST', '/v1/mobile/heroes', input);
+  }
+  updateHero(id: string, input: NewHero) {
+    return this.send<{ hero: Hero; chat: Chat }>('PATCH', `/v1/mobile/heroes/${encodeURIComponent(id)}`, input);
+  }
+  async deleteHero(id: string) {
+    await this.send<null>('DELETE', `/v1/mobile/heroes/${encodeURIComponent(id)}`);
+  }
+  openHeroChat(id: string) {
+    return this.send<{ chat: Chat }>('POST', `/v1/mobile/heroes/${encodeURIComponent(id)}/chat`);
   }
   async listSkills() {
     return (await this.get<{ skills: Skill[] }>('/v1/mobile/skills')).skills;

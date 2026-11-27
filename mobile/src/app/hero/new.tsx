@@ -1,10 +1,10 @@
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useCreateHero } from '@/api/queries';
-import type { HeroIcon, Visibility } from '@/api/types';
+import { useCreateHero, useHeroActions, useHeroes } from '@/api/queries';
+import type { Hero, HeroIcon, Visibility } from '@/api/types';
 import { Avatar } from '@/components/ui/avatar';
 import { Chip, Group, Row, SectionLabel, Toggle } from '@/components/ui/controls';
 import { Glass } from '@/components/ui/glass';
@@ -22,36 +22,47 @@ const icons: HeroIcon[] = ['rocket', 'bolt', 'steppe', 'flask', 'pot'];
 // interface chrome, so (like server/internal/agent's tool descriptions)
 // these stay Russian rather than being split from what's actually stored.
 const traits = ['Весёлый', 'Любопытный', 'Мудрый', 'С сарказмом', 'Строгий'];
+const traitKeys: TranslationKey[] = ['hero.traitFun', 'hero.traitCurious', 'hero.traitWise', 'hero.traitSarcastic', 'hero.traitStrict'];
+const voiceKeys: TranslationKey[] = ['hero.voiceBright', 'hero.voiceEnergetic', 'hero.voiceCalm', 'hero.voiceWarm', 'hero.voiceSlow'];
 const voices = ['Звонкий, быстрый', 'Бодрый, громкий', 'Низкий, спокойный', 'Тёплый', 'Неторопливый'];
 const heroColorNameKeys: Record<HeroColorId, TranslationKey> = {
   blue: 'hero.color.blue', yellow: 'hero.color.yellow', sand: 'hero.color.sand', mint: 'hero.color.mint', pink: 'hero.color.pink',
 };
 
 export default function NewHeroScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const heroes = useHeroes();
+  if (id && !heroes.data) return null;
+  const existing = heroes.data?.find((h) => h.id === id && h.mine);
+  if (id && !existing) return null;
+  return <HeroForm key={id ?? 'new'} existing={existing} />;
+}
+
+function HeroForm({ existing }: { existing?: Hero }) {
   const c = useColors();
   const t = useT();
   const insets = useSafeAreaInsets();
   const create = useCreateHero();
+  const actions = useHeroActions();
 
-  const [color, setColor] = useState<HeroColorId>('blue');
-  const [icon, setIcon] = useState<HeroIcon>('rocket');
-  const [name, setName] = useState('');
-  const [bio, setBio] = useState('');
-  const [picked, setPicked] = useState<string[]>(['Весёлый', 'Любопытный']);
-  const [voice, setVoice] = useState(voices[0]);
+  const [color, setColor] = useState<HeroColorId>((existing?.color as HeroColorId) ?? 'blue');
+  const [icon, setIcon] = useState<HeroIcon>(existing?.icon ?? 'rocket');
+  const [name, setName] = useState(existing?.name ?? '');
+  const [bio, setBio] = useState(existing?.bio ?? '');
+  const [picked, setPicked] = useState<string[]>(existing?.traits ?? ['Весёлый', 'Любопытный']);
+  const [voice, setVoice] = useState(existing?.voice ?? voices[0]);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [writesFirst, setWritesFirst] = useState(true);
-  const [canCall, setCanCall] = useState(true);
-  const [visibility, setVisibility] = useState<Visibility>('friends');
+  const [writesFirst, setWritesFirst] = useState(existing?.writesFirst ?? false);
+  const [canCall, setCanCall] = useState(existing?.canCall ?? false);
+  const [visibility, setVisibility] = useState<Visibility>(existing?.visibility ?? 'me');
 
-  const ready = name.trim().length >= 2 && bio.trim().length >= 10 && !create.isPending;
+  const ready = name.trim().length >= 2 && bio.trim().length >= 10 && !create.isPending && !actions.update.isPending;
 
   function save() {
     if (!ready) return;
-    create.mutate(
-      { name: name.trim(), bio: bio.trim(), color, icon, traits: picked, voice, writesFirst, canCall, visibility },
-      { onSuccess: ({ chat }) => router.replace(`/chat/${chat.id}`) },
-    );
+    const input = { name: name.trim(), bio: bio.trim(), color, icon, traits: picked, voice, writesFirst, canCall, visibility };
+    if (existing) actions.update.mutate({ id: existing.id, input }, { onSuccess: () => router.back() });
+    else create.mutate(input, { onSuccess: ({ chat }) => router.replace(`/chat/${chat.id}`) });
   }
 
   const nextIcon = () => setIcon(icons[(icons.indexOf(icon) + 1) % icons.length]);
@@ -69,7 +80,7 @@ export default function NewHeroScreen() {
       {sheet ? (
         <Stack.Screen
           options={{
-            headerTitle: t('hero.newHero'),
+            headerTitle: existing ? t('hero.edit') : t('hero.newHero'),
             headerLeft: () => (
               <Tap onPress={() => router.back()} accessibilityLabel={t('hero.cancel')}>
                 <Glass interactive style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
@@ -97,7 +108,7 @@ export default function NewHeroScreen() {
             </Tap>
           </View>
           <Text variant="headline" accessibilityRole="header">
-            {t('hero.newHero')}
+            {existing ? t('hero.edit') : t('hero.newHero')}
           </Text>
           <View style={{ flex: 1, alignItems: 'flex-end' }}>
             <Tap onPress={save} disabled={!ready} accessibilityLabel={t('hero.done')} accessibilityState={{ disabled: !ready }} haptic>
@@ -166,18 +177,18 @@ export default function NewHeroScreen() {
 
           <SectionLabel>{t('hero.sectionCharacter')}</SectionLabel>
           <View style={{ marginHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {traits.map((t) => {
-              const on = picked.includes(t);
-              return <Chip key={t} label={t} selected={on} onPress={() => setPicked(on ? picked.filter((x) => x !== t) : [...picked, t])} />;
+            {traits.map((trait, index) => {
+              const on = picked.includes(trait);
+              return <Chip key={trait} label={t(traitKeys[index])} selected={on} onPress={() => setPicked(on ? picked.filter((x) => x !== trait) : [...picked, trait])} />;
             })}
           </View>
 
           <View style={{ height: 18 }} />
           <Group>
-            <Row title={t('hero.voiceLabel')} detail={voice} onPress={() => setVoiceOpen((v) => !v)} />
+            <Row title={t('hero.voiceLabel')} detail={t(voiceKeys[Math.max(0, voices.indexOf(voice))])} onPress={() => setVoiceOpen((v) => !v)} />
             {voiceOpen ? (
               <View>
-                {voices.map((v) => (
+                {voices.map((v, index) => (
                   <Tap
                     key={v}
                     scaleTo={1}
@@ -185,7 +196,7 @@ export default function NewHeroScreen() {
                     accessibilityState={{ checked: v === voice }}
                     onPress={() => { setVoice(v); setVoiceOpen(false); }}
                     style={{ minHeight: 44, paddingLeft: 32, paddingRight: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: c.separator, backgroundColor: c.fill }}>
-                    <Text variant="callout">{v}</Text>
+                    <Text variant="callout">{t(voiceKeys[index])}</Text>
                     {v === voice ? <Icon name="check" size={16} color={c.accent} strokeWidth={2.4} /> : null}
                   </Tap>
                 ))}
@@ -210,10 +221,11 @@ export default function NewHeroScreen() {
           />
           <Text variant="footnote" tone="secondary" style={{ marginTop: 12, marginHorizontal: 32 }}>
             {t('hero.disclaimer')}
+            {'\n'}{t('hero.visibilityInfo')}
           </Text>
-          {create.error ? (
+          {create.error || actions.update.error ? (
             <Text variant="footnote" tone="danger" style={{ marginTop: 12, marginHorizontal: 32 }}>
-              {create.error.message}
+              {(create.error ?? actions.update.error)?.message}
             </Text>
           ) : null}
         </ScrollView>

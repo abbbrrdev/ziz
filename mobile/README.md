@@ -7,6 +7,7 @@ React Native (Expo SDK 58, React 19, New Architecture) по концепту «Z
 
 - **Expo SDK 58** + **expo-router** (файловая навигация, typed routes, `src/app/`)
 - **NativeTabs** — системный таб-бар: Liquid Glass на iOS 26, Material на Android; на вебе свой стеклянный бар (`(tabs)/_layout.web.tsx`)
+- **expo-audio** — запись голосовых сообщений и воспроизведение ответов героев (на iOS/Android)
 - **expo-glass-effect** — настоящий Liquid Glass на iOS 26, фолбэк на `expo-blur` (`components/ui/glass.tsx`)
 - **TanStack Query** — данные, кэш, оптимистичная отправка сообщений
 - **Zustand** + `expo-sqlite/kv-store` — настройки и токен (на вебе localStorage)
@@ -35,7 +36,7 @@ Liquid Glass и NativeTabs виден на iOS 26 в dev build: `npx expo run:io
 | `chat/[id]` | Чат с Ziz / героем / общий чат (люди + ИИ) |
 | `(tabs)/heroes` | Герои: Мои / Популярные / Новые |
 | `hero/new` | Новый герой (модалка) |
-| `call/[id]` | Звонок герою (живые субтитры) |
+| `call/[id]` | Запись и отправка голосового сообщения герою |
 | `(tabs)/skills` | Навыки: включены / добавить / от сообщества |
 | `settings` | Тема, статус подключения |
 | `sign-in` | Вход на свой сервер Ziz по коду из мессенджера, кнопка «Демо-режим» |
