@@ -7,7 +7,7 @@ import (
 )
 
 func TestActionsExpireAndProtectOwnerAndAuthor(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestActionsExpireAndProtectOwnerAndAuthor(t *testing.T) {
 }
 
 func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestResolveWidgetChecksOwnerExpiryAndExactMessage(t *testing.T) {
 // must be found — and must stop being found the moment it's answered, after
 // the window passes, or for a different scope/signature.
 func TestRecentUnansweredDedupesIdenticalUnansweredCard(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestSignatureIsOrderSensitiveAndStable(t *testing.T) {
 }
 
 func TestSingleButtonBatchIsOneShot(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

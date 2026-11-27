@@ -59,7 +59,7 @@ func newMobileChatTestApp(t *testing.T, llm agent.LLM) (*app, *fakeChannel) {
 	if _, err := ob.Legacy("wa:1", "v1", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

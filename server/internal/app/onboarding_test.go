@@ -37,7 +37,7 @@ func newOnboardingTestApp(t *testing.T, cfg *config.Config) (*app, router, *fake
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

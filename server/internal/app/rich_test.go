@@ -81,7 +81,7 @@ func TestShowOptionsRejectsDuplicateUnansweredCard(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestShowOptionsTelegramSendsWidgetWhenEnabled(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestShowOptionsTelegramFallsBackToCardOnSendWidgetError(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestShowOptionsTelegramConfirmShapeUsesConfirmWidget(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestShowOptionsTelegramButtonRowIncludesMapURL(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestShowOptionsTelegramButtonRowIncludesMapURL(t *testing.T) {
 }
 
 func TestShowOptionsWhatsAppSendsCleanTextAndPoll(t *testing.T) {
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func (f *fakeIMessage) SendAudio(context.Context, string, string, []byte) error 
 // bold captions) carrying its own "reply with a number or name" hint — and
 // must not send any second message about a "card".
 func TestShowOptionsDefaultChannelSendsPlainListWithHint(t *testing.T) {
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestAskChoiceTelegramTapRemovesButtonsAndFeedsAgent(t *testing.T) {
 	defer srv.Close()
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestAskChoiceTelegramTapRemovesButtonsAndFeedsAgent(t *testing.T) {
 
 func TestAskChoiceFallsBackToNumberedTextOutsideTelegram(t *testing.T) {
 	choices := rich.Choices{Title: "Когда?", Buttons: []rich.Choice{{Label: "Сегодня", Value: "сегодня"}, {Label: "Завтра", Value: "завтра"}}}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestAskChoiceFallsBackToNumberedTextOutsideTelegram(t *testing.T) {
 // show_options card feeds the agent the chosen option's exact phrase, not
 // the digit — this is what lets a "да"/"нет" choice satisfy explicitYes.
 func TestIncomingResolvesNumberedOptionReply(t *testing.T) {
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestHandleTelegramOptionAuthorOnly(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +582,7 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +655,7 @@ func newConfirmTestApp(t *testing.T, llm agent.LLM, wa *fakeSender) (*app, *disp
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

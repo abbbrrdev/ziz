@@ -48,7 +48,7 @@ func newPhotoEditTestApp(t *testing.T, editor photoedit.Editor, perDay int) (*ap
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions, err := action.Open(t.TempDir())
+	actions, err := action.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

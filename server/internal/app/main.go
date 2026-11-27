@@ -282,7 +282,7 @@ func setup() (*app, error) {
 		a.groupHistory = history
 		ag.SetGroupHistory(history)
 	}
-	actionStore, err := action.Open(cfg.DataDir)
+	actionStore, err := action.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("actions: %w", err)
 	}
