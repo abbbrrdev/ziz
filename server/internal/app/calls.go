@@ -143,8 +143,7 @@ func callOnce(ctx context.Context, phone, purpose string) error {
 	if svc == nil {
 		return errors.New("звонки выключены: нужны ZIZ_SIP_USER, ZIZ_SIP_PASSWORD и ZIZ_CALLS≠off")
 	}
-	svc.Mode = voice.ModeLive // the number is given explicitly
-	svc.Record = true         // keep what the other side said: we transcribe it below
+	svc.Record = true // keep what the other side said: we transcribe it below
 	if err := svc.Enabled(); err != nil {
 		return err
 	}

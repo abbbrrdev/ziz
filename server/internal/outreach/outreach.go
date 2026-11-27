@@ -48,19 +48,20 @@ type Message struct {
 }
 
 type Thread struct {
-	ID       string    `json:"id"`
-	Owner    string    `json:"owner"`              // the person Ziz acts for (their handle)
-	Business string    `json:"business"`           // "Хинкальная на Кунаева"
-	Phone    string    `json:"phone"`              // the business's real number, +7…
-	Target   string    `json:"target"`             // the number actually written to (Phone, or the test number)
-	ReplyTo  string    `json:"reply_to,omitempty"` // WhatsApp handle the replies came from
-	Purpose  string    `json:"purpose"`
-	Status   string    `json:"status"` // open | confirmed | declined | cancelled | expired
-	Summary  string    `json:"summary,omitempty"`
-	Messages []Message `json:"messages"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	Nudged   bool      `json:"nudged,omitempty"` // the person was told the business is silent
+	ID        string    `json:"id"`
+	Owner     string    `json:"owner"`                // the person Ziz acts for (their handle)
+	Business  string    `json:"business"`             // "Хинкальная на Кунаева"
+	Phone     string    `json:"phone"`                // the business's real number, +7…
+	Target    string    `json:"target"`               // the number actually written to (Phone, or the test number)
+	ReplyTo   string    `json:"reply_to,omitempty"`   // WhatsApp handle the replies came from
+	ReplyMode string    `json:"reply_mode,omitempty"` // mode in which ReplyTo was verified
+	Purpose   string    `json:"purpose"`
+	Status    string    `json:"status"` // open | confirmed | declined | cancelled | expired
+	Summary   string    `json:"summary,omitempty"`
+	Messages  []Message `json:"messages"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	Nudged    bool      `json:"nudged,omitempty"` // the person was told the business is silent
 	// TestLabel is a visible 1–8 venue number for one parallel RFQ. In test
 	// mode the same human receives every message, so their reply "2: ..."
 	// must route to thread 2 instead of merely the most recent open thread.
@@ -115,7 +116,7 @@ func (s *Service) enabled() error {
 	switch {
 	case s == nil || s.Mode == ModeOff || s.Mode == "":
 		return errors.New("переписка с заведениями выключена (ZIZ_OUTREACH=off)")
-	case s.Mode == ModeTest && s.TestTo == "":
+	case s.Mode == ModeTest && NormalizePhone(s.TestTo) == "":
 		return errors.New("тестовый режим без номера: задай ZIZ_OUTREACH_TEST_TO=+7…")
 	case s.Mode != ModeTest && s.Mode != ModeLive:
 		return fmt.Errorf("неизвестный ZIZ_OUTREACH=%q (off | test | live)", s.Mode)
@@ -185,7 +186,11 @@ func (s *Service) start(ctx context.Context, owner, business, phone, purpose, te
 				t.ID, t.Business, t.Phone, text)
 		}
 	}
-	if err := s.send.Send(ctx, s.address(t), out); err != nil {
+	address, err := s.address(t)
+	if err != nil {
+		return Thread{}, err
+	}
+	if err := s.send.Send(ctx, address, out); err != nil {
 		return Thread{}, fmt.Errorf("не удалось отправить в WhatsApp: %w", err)
 	}
 	t.Messages = append(t.Messages, Message{From: FromZiz, Text: text, At: now})
@@ -214,7 +219,11 @@ func (s *Service) Reply(ctx context.Context, owner, id, text string) (Thread, er
 	if text == "" {
 		return Thread{}, errors.New("пустое сообщение")
 	}
-	if err := s.send.Send(ctx, s.address(t), text); err != nil {
+	address, err := s.address(t)
+	if err != nil {
+		return Thread{}, err
+	}
+	if err := s.send.Send(ctx, address, text); err != nil {
 		return Thread{}, fmt.Errorf("не удалось отправить в WhatsApp: %w", err)
 	}
 	now := s.now()
@@ -280,7 +289,11 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 		if t.Status != StatusOpen || t.Owner == handle {
 			continue
 		}
-		if phones[t.Target] || (t.ReplyTo != "" && t.ReplyTo == handle) {
+		target := t.Phone
+		if s.Mode == ModeTest {
+			target = NormalizePhone(s.TestTo)
+		}
+		if phones[target] || (s.Mode == ModeLive && t.ReplyMode == ModeLive && t.ReplyTo != "" && t.ReplyTo == handle) {
 			if best == nil || t.Updated.After(best.Updated) {
 				best = t
 			}
@@ -302,7 +315,7 @@ func (s *Service) Incoming(handle string, identities []string, text string) (Thr
 		text = body
 	}
 	best.Messages = append(best.Messages, Message{From: FromBusiness, Text: strings.TrimSpace(text), At: now})
-	best.ReplyTo, best.Updated, best.Nudged = handle, now, false
+	best.ReplyTo, best.ReplyMode, best.Updated, best.Nudged = handle, s.Mode, now, false
 	_ = s.save()
 	return *best, true
 }
@@ -371,13 +384,6 @@ func (s *Service) Stale() []Thread {
 }
 
 // ---- internals (mu held) ----
-
-func (s *Service) address(t *Thread) string {
-	if t.ReplyTo != "" {
-		return t.ReplyTo
-	}
-	return "wa:" + t.Target
-}
 
 // resolve finds owner's thread by what the model passed as chat_id. Models
 // garble ids («#bf4d42b», «BF4D42B», the business phone, its name), so it

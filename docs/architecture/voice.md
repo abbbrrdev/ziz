@@ -42,7 +42,7 @@
   сознательно не используется) → модель выключается, разговор не слушается и
   не пишется. Лимиты: ZIZ_HOLD_MAX (60м на весь звонок), баланс раз в 10 мин,
   ZIZ_HOLD_PER_DAY (3) на человека (store.AllowHoldToday); тест-режим — только
-  ZIZ_OUTREACH_TEST_TO и номера из ZIZ_HOLD_ALLOW. Инструмент hold_for_me
+  ZIZ_OUTREACH_TEST_TO (ZIZ_HOLD_ALLOW больше не создаёт исключений). Инструмент hold_for_me
   (internal/agent/hold.go) создаёт Task kind="hold" (виден в активных делах,
   план этапов = статус-виджет); события двигают план без модели
   (app.onHoldEvent, internal/app/hold.go), «оператор ответил» пингуется в чат

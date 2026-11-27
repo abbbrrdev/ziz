@@ -39,8 +39,8 @@ func writeWSFrame(conn net.Conn, v any) {
 
 func TestHoldTargetTestMode(t *testing.T) {
 	s := &Service{Mode: ModeTest, TestTo: "+77713061616", HoldAllow: []string{"+7 701 222 33 44"}}
-	if got := s.holdTarget("+77012223344"); got != "+77012223344" {
-		t.Fatalf("allowed number redirected: %q", got)
+	if got := s.holdTarget("+77012223344"); got != "+77713061616" {
+		t.Fatalf("allowed number bypassed test target: %q", got)
 	}
 	if got := s.holdTarget("+77770001122"); got != "+77713061616" {
 		t.Fatalf("unknown number not redirected: %q", got)
@@ -97,7 +97,7 @@ func fakeRealtimeHold(t *testing.T) *httptest.Server {
 // TestHoldEndToEnd walks the whole «повиси на линии» flow against the fake
 // PBX: dial the allowed call-centre number, press 2 in the menu (real RFC
 // 4733 packets on the wire), operator answers → the person leg is dialled
-// (redirected to TestTo — not in HoldAllow), the two legs get bridged, and
+// (redirected to TestTo), the two legs get bridged, and
 // audio sent into the person leg comes back out of the call-centre leg.
 func TestHoldEndToEnd(t *testing.T) {
 	sipSock, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -157,8 +157,8 @@ func TestHoldEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target != "+77012223344" {
-		t.Fatalf("allowed call-centre number was redirected: %s", target)
+	if target != "+77713061616" {
+		t.Fatalf("call-centre number bypassed test target: %s", target)
 	}
 	if _, err := s.StartHold(ctx, HoldRequest{Phone: "+7", MyPhone: "+7"}, nil); err == nil {
 		t.Fatal("a second simultaneous call must be refused")
@@ -207,9 +207,9 @@ func TestHoldEndToEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// both legs were dialled: the call centre as asked, the person on TestTo
+	// both legs are directed to TestTo; the real numbers are never dialled
 	saw := pbx.saw()
-	if !strings.Contains(saw, "INVITE+auth:87012223344") || !strings.Contains(saw, "INVITE+auth:87713061616") {
+	if strings.Contains(saw, "INVITE+auth:87012223344") || !strings.Contains(saw, "INVITE+auth:87713061616") {
 		t.Fatalf("pbx calls: %s", saw)
 	}
 
