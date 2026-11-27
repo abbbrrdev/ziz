@@ -81,6 +81,14 @@ func Main(plugins ...Channel) {
 
 	var err error
 	switch cmd {
+	case "serve", "chat", "doctor", "send", "call", "device", "usage":
+		err = prepareEncryptSnapshot()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ziz:", err)
+		os.Exit(1)
+	}
+	switch cmd {
 	case "serve":
 		err = serve(ctx, plugins)
 	case "chat":
