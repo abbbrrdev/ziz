@@ -103,7 +103,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `prompt-eval.md` — сценарная проверка промптов и стоимость
 - `code-context.md` — локальный MCP-сервер поиска по коду (`tools/code-context`)
 - `platonus.md` — `internal/platonus`: личный кабинет вуза (`ZIZ_PLATONUS=on`)
-- `deploy.md` — `deploy/`: systemd-сервис и deploy-server.sh
+- `deploy.md` — `deploy/`: systemd-сервис, Cloudflare Tunnel, мониторинг и deploy-server.sh
 
 ## Темы (подробно — docs/architecture/topics/<файл>.md)
 

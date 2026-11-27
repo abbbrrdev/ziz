@@ -145,6 +145,7 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				backoff = min(backoff*2, 30*time.Second)
 				continue
 			}
+			c.lastSuccessfulPoll.Store(time.Now().UnixNano())
 			backoff = time.Second
 			for _, u := range updates {
 				offset = u.UpdateID + 1

@@ -59,9 +59,13 @@ func serve(ctx context.Context, plugins []Channel) error {
 	}
 	a.notifySitesRecovered(ctx, r)
 
+	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer wg.Wait()
+	defer func() { cancel(); wg.Wait() }()
 
+	if err := a.startHealthDetails(ctx, r, &wg); err != nil {
+		return fmt.Errorf("health details: %w", err)
+	}
 	a.startHTTP(ctx, r, &wg)
 
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
@@ -260,6 +264,9 @@ func (a *app) registerRoutes(ctx context.Context, d *dispatcher, r router, wg *s
 	if a.cfg.Mobile {
 		a.registerMobileRoutes(r)
 		a.startMobileAuthDelivery(ctx, wg)
+	}
+	if err := a.startTunnel(ctx, wg); err != nil {
+		return err
 	}
 	webSrv := &http.Server{Addr: a.cfg.PublicAddr, Handler: a.web.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	wg.Add(1)

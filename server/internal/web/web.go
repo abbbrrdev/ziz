@@ -67,7 +67,16 @@ func (s *Server) URL(path string) string {
 // per-request timeout, safe logging (no query string — OAuth codes live
 // there) and basic security headers.
 func (s *Server) Handler() http.Handler {
-	return s.logged(s.trustedProxies.Middleware(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout")))
+	return s.logged(s.trustedProxies.Middleware(s.sharedHandler()))
+}
+
+// TunnelHandler serves the same routes with Cloudflare-specific client IP handling.
+func (s *Server) TunnelHandler() http.Handler {
+	return s.logged(httpx.CloudflareMiddleware(s.sharedHandler()))
+}
+
+func (s *Server) sharedHandler() http.Handler {
+	return http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout")
 }
 
 func (s *Server) limitBody(next http.Handler) http.Handler {

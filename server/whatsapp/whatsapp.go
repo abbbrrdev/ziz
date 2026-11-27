@@ -35,8 +35,11 @@ func main() { app.Main(&channel{}) }
 const prefix = "wa:"
 
 type channel struct {
-	mu     sync.Mutex
-	client *whatsmeow.Client
+	mu        sync.Mutex
+	client    *whatsmeow.Client
+	connected bool
+	loggedOut bool
+	lastEvent time.Time
 }
 
 func (c *channel) Name() string   { return config.ChannelWhatsApp }
@@ -71,6 +74,7 @@ func (c *channel) Start(ctx context.Context, h app.Host) error {
 	}
 
 	cli.AddEventHandler(func(evt any) {
+		c.recordEvent(evt)
 		switch e := evt.(type) {
 		case *events.Message:
 			c.onMessage(h, e)
@@ -97,7 +101,10 @@ func (c *channel) Start(ctx context.Context, h app.Host) error {
 	c.mu.Lock()
 	c.client = cli
 	c.mu.Unlock()
-	context.AfterFunc(ctx, cli.Disconnect)
+	context.AfterFunc(ctx, func() {
+		cli.Disconnect()
+		c.markDisconnected()
+	})
 	return nil
 }
 

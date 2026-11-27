@@ -37,6 +37,7 @@ type Config struct {
 	PrivacyVersion string          // ZIZ_PRIVACY_VERSION records the accepted policy
 	ChatDB         string
 	DataDir        string
+	HealthAddr     string
 	HTTPAddr       string
 	HTTPToken      string // ZIZ_HTTP_TOKEN: required Bearer token for /v1/chat and /v1/send
 	PollInterval   time.Duration
@@ -137,6 +138,7 @@ type Config struct {
 	// separate from the unauthenticated local panel. See docs/tasks/00-public-url.md.
 	TrustedProxies string // ZIZ_TRUSTED_PROXIES: comma-separated IP/CIDRs; empty trusts no proxy
 	PublicAddr     string // ZIZ_PUBLIC_ADDR, default 127.0.0.1:8790
+	TunnelAddr     string // ZIZ_TUNNEL_ADDR, loopback listener for Cloudflare
 	PublicURL      string // ZIZ_PUBLIC_URL, e.g. https://ziz.example.kz; empty = no public features
 
 	SecretKey []byte // ZIZ_SECRET_KEY, 32 bytes base64: encrypts OAuth tokens and the like at rest
@@ -379,11 +381,12 @@ func Load(envFile string) (*Config, error) {
 		return nil, fmt.Errorf("ZIZ_HTTP_TOKEN: %w", err)
 	}
 	c := &Config{
-		ChatDB:    get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
-		DataDir:   get("ZIZ_DATA_DIR", "data"),
-		HTTPAddr:  get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
-		HTTPToken: httpToken,
-		Reasoning: get("ZIZ_REASONING", "low"),
+		ChatDB:     get("ZIZ_CHAT_DB", filepath.Join(home, "Library", "Messages", "chat.db")),
+		DataDir:    get("ZIZ_DATA_DIR", "data"),
+		HTTPAddr:   get("ZIZ_HTTP_ADDR", "127.0.0.1:8787"),
+		HealthAddr: get("ZIZ_HEALTH_ADDR", "127.0.0.1:8792"),
+		HTTPToken:  httpToken,
+		Reasoning:  get("ZIZ_REASONING", "low"),
 	}
 	if c.Reasoning == "off" {
 		c.Reasoning = ""
@@ -481,5 +484,8 @@ func Load(envFile string) (*Config, error) {
 		return nil, err
 	}
 
+	if err := validateListeners(c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
