@@ -179,12 +179,12 @@ func (s *Service) converse(ctx context.Context, d *dialog, in <-chan *sipMsg, rt
 			case "conversation.item.input_audio_transcription.completed":
 				if t := strings.TrimSpace(e.Transcript); t != "" {
 					res.Transcript = append(res.Transcript, Line{"them", t})
-					log.Info("call: them", "text", t)
+					log.Info("call: them", "len", len(t))
 				}
 			case "response.output_audio_transcript.done", "response.audio_transcript.done":
 				if t := strings.TrimSpace(e.Transcript); t != "" {
 					res.Transcript = append(res.Transcript, Line{"ziz", t})
-					log.Info("call: ziz", "text", t)
+					log.Info("call: ziz", "len", len(t))
 				}
 			case "response.function_call_arguments.done":
 				output, hangup, speak := onTool(ctx, e.CallID, e.Name, e.Arguments)

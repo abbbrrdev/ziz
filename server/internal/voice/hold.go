@@ -102,7 +102,7 @@ func (s *Service) holdCall(ctx context.Context, req HoldRequest, target string, 
 	start := time.Now()
 	log := s.Log.With("hold", req.Business, "to", target)
 	done := func(status, summary string, transcript []Line) {
-		log.Info("hold: done", "status", status, "summary", summary, "waited", time.Since(start).Round(time.Second))
+		log.Info("hold: done", "status", status, "waited", time.Since(start).Round(time.Second))
 		emit(HoldEvent{Stage: "done", Status: status, Detail: summary, Waited: time.Since(start).Round(time.Second), Transcript: transcript})
 	}
 	if err := s.checkBalance(ctx); err != nil {
@@ -386,12 +386,12 @@ func (s *Service) holdLoop(ctx context.Context, req HoldRequest, d *dialog, rt *
 			case "conversation.item.input_audio_transcription.completed":
 				if t := strings.TrimSpace(e.Transcript); t != "" {
 					transcript = append(transcript, Line{"them", t})
-					log.Info("hold: them", "text", t)
+					log.Info("hold: them", "len", len(t))
 				}
 			case "response.output_audio_transcript.done", "response.audio_transcript.done":
 				if t := strings.TrimSpace(e.Transcript); t != "" {
 					transcript = append(transcript, Line{"ziz", t})
-					log.Info("hold: ziz", "text", t)
+					log.Info("hold: ziz", "len", len(t))
 				}
 			case "response.function_call_arguments.done":
 				switch e.Name {
