@@ -62,15 +62,15 @@ func (a *app) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleGoogleCallback(w http.ResponseWriter, r *http.Request, d *dispatcher) {
 	q := r.URL.Query()
-	if msg := q.Get("error"); msg != "" {
-		web.WriteHTML(w, http.StatusOK, "ru", "Не получилось подключить Google", "<p>Google вернул ошибку: "+msg+"</p><p>Можешь закрыть эту страницу и попробовать ещё раз в чате.</p>")
+	if q.Get("error") != "" {
+		web.WriteMessage(w, http.StatusOK, "ru", "Не получилось подключить Google", "Google не завершил подключение. Можешь закрыть эту страницу и попробовать ещё раз в чате.")
 		return
 	}
 	reconnect := a.google.ReconnectPending(q.Get("state"))
 	handle, scopes, err := a.google.Callback(r.Context(), q.Get("code"), q.Get("state"))
 	if err != nil {
-		a.log.Warn("google oauth callback", "err", err)
-		web.WriteHTML(w, http.StatusBadRequest, "ru", "Не получилось подключить Google", "<p>"+err.Error()+"</p><p>Вернись в чат с Ziz и попробуй снова.</p>")
+		a.log.Warn("google oauth callback failed")
+		web.WriteMessage(w, http.StatusBadRequest, "ru", "Не получилось подключить Google", "Не удалось завершить подключение. Вернись в чат с Ziz и попробуй снова.")
 		return
 	}
 	if reconnect {
