@@ -255,6 +255,9 @@ func setup() (*app, error) {
 	}
 
 	webSrv := web.New(cfg.PublicURL, log)
+	if err := webSrv.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("ZIZ_TRUSTED_PROXIES: %w", err)
+	}
 	speechClient := newSpeechClient(cfg)
 	a := &app{cfg: cfg, log: log, store: st, memory: memoryStore, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, exports: exportStore, web: webSrv, mcpServers: mcpServers, browserMCP: browserMCP}
 	a.photoPairs = newPhotoPairer(a.now)

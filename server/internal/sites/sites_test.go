@@ -125,12 +125,12 @@ func TestSiteHTTPXSSHoneypotAndRateLimit(t *testing.T) {
 	if len(notices) != 5 {
 		t.Fatalf("notices = %d, want 5", len(notices))
 	}
-	// Rate limit is per slug, not per IP (Tailscale Funnel presents every
-	// request as the same loopback address): 30 RSVPs/hour, then 429. 5 of
+	// The shared per-slug limit is 30 RSVPs/hour across clients. 5 of
 	// the 30 were already spent by the loop above.
 	for i := 0; i < 25; i++ {
 		r := postRSVP(site.Slug, url.Values{"name": {fmt.Sprintf("Гость%d", i)}, "answer": {"yes"}, "guests": {"1"}})
 		r.SetPathValue("slug", site.Slug)
+		r.RemoteAddr = fmt.Sprintf("203.0.113.%d:1234", 20+i)
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, r)
 		if out.Code != http.StatusOK {
@@ -139,6 +139,7 @@ func TestSiteHTTPXSSHoneypotAndRateLimit(t *testing.T) {
 	}
 	limited := postRSVP(site.Slug, url.Values{"name": {"Тридцать первый"}, "answer": {"yes"}, "guests": {"1"}})
 	limited.SetPathValue("slug", site.Slug)
+	limited.RemoteAddr = "203.0.113.200:1234"
 	limitedOut := httptest.NewRecorder()
 	h.ServeHTTP(limitedOut, limited)
 	if limitedOut.Code != http.StatusTooManyRequests {

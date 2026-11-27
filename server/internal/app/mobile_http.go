@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -177,17 +176,6 @@ func writeMobileError(w http.ResponseWriter, status int, msg string) {
 	writeMobileJSON(w, status, map[string]string{"error": msg})
 }
 
-// clientIP strips the port from RemoteAddr for the per-IP rate limit. The
-// public server sits behind Tailscale, not a reverse proxy that would need
-// X-Forwarded-For, so RemoteAddr is the real peer.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 // channelForHandle names the channel an already-canonical handle belongs to.
 func channelForHandle(handle string) string {
 	switch {
@@ -306,7 +294,7 @@ func (a *app) handleMobileAuthStart(w http.ResponseWriter, r *http.Request) {
 		writeMobileError(w, http.StatusBadRequest, `нужен {"handle"}`)
 		return
 	}
-	if ok, err := a.mobile.auth.Allow("ip:" + clientIP(r)); err != nil {
+	if ok, err := a.mobile.auth.AllowClientIP(httpx.ClientIP(r)); err != nil {
 		writeMobileError(w, http.StatusInternalServerError, i18n.T(lang, "mobile.technical_error"))
 		return
 	} else if !ok {

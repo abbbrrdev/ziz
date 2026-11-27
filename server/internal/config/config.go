@@ -135,8 +135,9 @@ type Config struct {
 
 	// Public HTTPS endpoint (OAuth callbacks, webhooks, one-time links),
 	// separate from the unauthenticated local panel. See docs/tasks/00-public-url.md.
-	PublicAddr string // ZIZ_PUBLIC_ADDR, default 127.0.0.1:8790
-	PublicURL  string // ZIZ_PUBLIC_URL, e.g. https://ziz.example.kz; empty = no public features
+	TrustedProxies string // ZIZ_TRUSTED_PROXIES: comma-separated IP/CIDRs; empty trusts no proxy
+	PublicAddr     string // ZIZ_PUBLIC_ADDR, default 127.0.0.1:8790
+	PublicURL      string // ZIZ_PUBLIC_URL, e.g. https://ziz.example.kz; empty = no public features
 
 	SecretKey []byte // ZIZ_SECRET_KEY, 32 bytes base64: encrypts OAuth tokens and the like at rest
 

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rauan/ziz/internal/httpx"
 	"github.com/rauan/ziz/internal/sites/templates"
 )
 
@@ -142,7 +143,7 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 		thankYou(w)
 		return
 	}
-	if !h.allow(site.Slug, 30) {
+	if !h.allow("client:"+site.Slug+":"+httpx.ClientIP(r), 15) || !h.allow(site.Slug, 30) {
 		w.Header().Set("Retry-After", "120")
 		h.statusPage(w, http.StatusTooManyRequests, "Попробуйте позже", "Слишком много ответов за этот час. Попробуйте чуть позже.")
 		return
@@ -177,11 +178,8 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, site Site) {
 	thankYou(w)
 }
 
-// allow is per opaque key, not per IP: Funnel presents every request as a
-// shared loopback address and forwarding headers are untrusted. limit is
-// both the bucket's capacity and its refill rate per hour; submit() passes
-// 30 for the shared per-slug key it has always used, and meetup_http.go's
-// device key (задача 50) passes a smaller limit on top of it.
+// allow applies a token bucket per opaque key; the caller supplies separate
+// per-client, per-site and per-device keys and limits.
 func (h *Handler) allow(key string, limit float64) bool {
 	now := h.now()
 	h.mu.Lock()
