@@ -35,7 +35,7 @@ func newBoardgameTestSetup(t *testing.T) (*boardgameManager, *app) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	siteStore, err := sites.Open(t.TempDir())
+	siteStore, err := sites.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

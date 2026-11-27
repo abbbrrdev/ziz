@@ -34,7 +34,7 @@ func toolJSON(raw string) *claude.Response {
 
 func testService(t *testing.T, filler *Filler) *Service {
 	t.Helper()
-	store, err := Open(t.TempDir())
+	store, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestRSVPCapReturns409AndNotifiesOwnerOnce(t *testing.T) {
 // state after a successful write. A failing writer must leave the
 // previously stored content untouched.
 func TestStoreWriteFailureLeavesInMemoryStateUnchanged(t *testing.T) {
-	store, err := Open(t.TempDir())
+	store, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestOpenRecoversFromCorruptStore(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not valid json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(dir)
+	store, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestOpenRecoversFromCorruptStore(t *testing.T) {
 // capacity must disable QR rather than fail 404s later; the result must
 // then carry no qr_url for the model to offer.
 func TestServiceDisablesQRForLongPublicURL(t *testing.T) {
-	store, err := Open(t.TempDir())
+	store, err := Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +616,7 @@ func TestAttachPhotosMatchesIDEndingInHyphen(t *testing.T) {
 
 func TestPendingPhotoSurvivesRestartAndUncaptionedUpdateAttachesIt(t *testing.T) {
 	dir := t.TempDir()
-	store, err := Open(dir)
+	store, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -639,7 +639,7 @@ func TestPendingPhotoSurvivesRestartAndUncaptionedUpdateAttachesIt(t *testing.T)
 
 	// A fresh Service has no process memory from the upload. The natural text
 	// must still use the latest waiting photo instead of requiring its id.
-	reopened, err := Open(dir)
+	reopened, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +725,7 @@ func TestUncaptionedUpdateAttachesRecentPhotosInSendingOrderUpToSiteLimit(t *tes
 
 func TestPendingPhotoTTLCleansExpiredFilesAtStartup(t *testing.T) {
 	dir := t.TempDir()
-	store, err := Open(dir)
+	store, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -744,7 +744,7 @@ func TestPendingPhotoTTLCleansExpiredFilesAtStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(dir)
+	reopened, err := Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

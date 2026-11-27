@@ -33,7 +33,7 @@ func (*recordingPhotoReceiver) HandleGroup(context.Context, group.Message) bool 
 
 func TestIncomingUncaptionedPhotoIsSavedForSitesAndStillClassified(t *testing.T) {
 	dir := t.TempDir()
-	store, err := sites.Open(dir)
+	store, err := sites.Open(dir, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

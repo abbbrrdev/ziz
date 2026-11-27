@@ -55,7 +55,7 @@ func TestRegisterSitesRoutesSendsQRPhotoToTelegramOwner(t *testing.T) {
 	tg := telegram.New("TOKEN", log)
 	tg.BaseURL = srv.URL
 
-	store, err := sites.Open(t.TempDir())
+	store, err := sites.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestRegisterSitesRoutesSendsQRPhotoToTelegramOwner(t *testing.T) {
 // ZIZ_SITES=on. This exercises the real registered route end to end.
 func TestPhotoRouteServesThroughRealMux(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	store, err := sites.Open(t.TempDir())
+	store, err := sites.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
