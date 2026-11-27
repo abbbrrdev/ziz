@@ -29,7 +29,7 @@ var cyrillicSinks = map[string]bool{
 	"SendBusinessMessage": true, "SendPoll": true,
 	"WriteHTML": true, "writeHTML": true, "WritePreview": true,
 	"writeMobileError": true,
-	"AnswerCallback": true, "AnswerCallbackAlert": true, "AskLocation": true,
+	"AnswerCallback":   true, "AnswerCallbackAlert": true, "AskLocation": true,
 	"EditWidgetData": true,
 }
 
@@ -93,7 +93,7 @@ var cyrillicScanExcludeLines = map[string]map[int]bool{
 	"internal/app/sites.go":             {52: true},
 	"internal/app/telegram.go":          {70: true},
 	"internal/app/telegram_business.go": {299: true},
-	"internal/app/mobile_http.go":       {306: true, 371: true},
+	"internal/app/mobile_http.go":       {294: true, 359: true},
 	"internal/app/mobile_chat.go":       {296: true, 304: true},
 	"internal/app/mobile_skills.go":     {90: true},
 }

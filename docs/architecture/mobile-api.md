@@ -52,7 +52,7 @@
 Код — 6 цифр, живёт `mobileapi.CodeTTL` (10 мин), хранится только хэшем (SHA-256) внутри
 общего AES-GCM файла `data/mobile/auth.json.enc` (как `internal/memory`, ключ — `ZIZ_SECRET_KEY`).
 5 неверных попыток → блок на `CodeBlockFor` (15 мин). Лимит запросов кода — `RateLimitMax=5` в час,
-отдельно на handle и на IP (`AuthStore.Allow`).
+отдельно на handle, клиентский IP и глобально (`AuthStore.AllowClientIP`); доверенные прокси явно задаются `ZIZ_TRUSTED_PROXIES`.
 
 Токен — 32 случайных байта (`IssueToken`), на сервере хранится хэш. `Resolve`/`Revoke` —
 проверка и отзыв. `POST /v1/mobile/auth/logout` отзывает конкретный токен; фраза «выйди из

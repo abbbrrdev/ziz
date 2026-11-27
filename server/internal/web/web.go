@@ -30,9 +30,10 @@ const (
 // Server is a router other packages register public routes on
 // (/oauth/<provider>/callback, /hooks/<provider>, …).
 type Server struct {
-	engine    *gin.Engine
-	log       *slog.Logger
-	publicURL string
+	engine         *gin.Engine
+	log            *slog.Logger
+	publicURL      string
+	trustedProxies httpx.TrustedProxies
 }
 
 // New creates the router with its always-on routes (health check, home,
@@ -66,7 +67,7 @@ func (s *Server) URL(path string) string {
 // per-request timeout, safe logging (no query string — OAuth codes live
 // there) and basic security headers.
 func (s *Server) Handler() http.Handler {
-	return s.logged(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout"))
+	return s.logged(s.trustedProxies.Middleware(http.TimeoutHandler(s.limitBody(s.securityHeaders(s.engine)), reqTimeout, "timeout")))
 }
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
