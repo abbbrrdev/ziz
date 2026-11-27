@@ -140,6 +140,11 @@ type Config struct {
 	PublicURL      string // ZIZ_PUBLIC_URL, e.g. https://ziz.example.kz; empty = no public features
 
 	SecretKey []byte // ZIZ_SECRET_KEY, 32 bytes base64: encrypts OAuth tokens and the like at rest
+	// PreEncryptRetentionDays is how long data/.pre-encrypt-<date>/ backup
+	// copies (made while migrating a legacy plaintext store to encrypted,
+	// задача 54) are kept before cleanup removes them; 0 disables cleanup
+	// entirely, keeping every backup indefinitely.
+	PreEncryptRetentionDays int // ZIZ_PRE_ENCRYPT_RETENTION_DAYS, default 7
 
 	// Memory enables an encrypted long-term personal RAG index. It is kept
 	// separate from state.json so turning it off preserves the old history.

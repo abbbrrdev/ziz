@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/rauan/ziz/internal/crypt"
@@ -49,6 +50,9 @@ func loadPublicURLAndSecret(c *Config) error {
 		return errors.New("ZIZ_SECRET_KEY не задан — нужен постоянный ключ (32 байта, base64) для шифрования личных данных на диске. " +
 			"Если сервис уже работал — используй СУЩЕСТВУЮЩИЙ ключ, не генерируй новый: новый ключ не расшифрует уже сохранённые данные. " +
 			"Для первой установки сгенерируй один раз (openssl rand -base64 32) и сохрани отдельно от сервера.")
+	}
+	if c.PreEncryptRetentionDays, err = strconv.Atoi(get("ZIZ_PRE_ENCRYPT_RETENTION_DAYS", "7")); err != nil || c.PreEncryptRetentionDays < 0 {
+		return errors.New("ZIZ_PRE_ENCRYPT_RETENTION_DAYS must be a non-negative integer (0 disables cleanup)")
 	}
 	if c.Memory && c.MemoryEmbeddings == "openai" && c.OpenAIKey == "" {
 		return errors.New("ZIZ_MEMORY_EMBEDDINGS=openai требует OPENAI_API_KEY")
