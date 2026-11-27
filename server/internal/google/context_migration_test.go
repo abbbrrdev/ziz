@@ -25,6 +25,18 @@ func TestLegacyTokenMigration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "google.json"), b, 0600); err != nil {
 		t.Fatal(err)
 	}
+	wrong := make([]byte, 32)
+	wrong[0] = 1
+	if _, err := Open(dir, Config{}, wrong, nil); err == nil {
+		t.Fatal("wrong key accepted")
+	}
+	unchanged, err := os.ReadFile(filepath.Join(dir, "google.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(unchanged) != string(b) {
+		t.Fatal("wrong key changed legacy file")
+	}
 	s, err := Open(dir, Config{}, key, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -39,8 +51,11 @@ func TestLegacyTokenMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(b), "owner") || strings.Contains(string(b), "secret") {
+		t.Fatal("metadata or secret exposed")
+	}
 	var stored map[string]string
-	if err := json.Unmarshal(b, &stored); err != nil {
+	if err := crypt.LoadJSON(filepath.Join(dir, "google.json"), key, "google", &stored); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(stored["owner"], "ziz2:") {

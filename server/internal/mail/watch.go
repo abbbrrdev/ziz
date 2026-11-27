@@ -1,8 +1,7 @@
 package mail
 
 import (
-	"encoding/json"
-	"errors"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,37 +76,28 @@ type handleState struct {
 type Watch struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	s    map[string]*handleState
 }
 
-func OpenWatch(dir string) (*Watch, error) {
-	w := &Watch{path: filepath.Join(dir, "mail.json"), s: map[string]*handleState{}}
-	b, err := os.ReadFile(w.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return w, nil
-	case err != nil:
+func OpenWatch(dir string, key []byte) (*Watch, error) {
+	if err := crypt.RequireKey(key, "mail.json"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &w.s); err != nil {
+	w := &Watch{path: filepath.Join(dir, "mail.json"), key: key, s: map[string]*handleState{}}
+	if _, err := crypt.LoadOrMigrateJSON(w.path, key, "mail/watch", crypt.PreEncryptBackupDir(dir, time.Now()), &w.s); err != nil {
 		return nil, err
+	}
+	if w.s == nil {
+		w.s = map[string]*handleState{}
 	}
 	return w, nil
 }
-
 func (w *Watch) save() error {
-	b, err := json.MarshalIndent(w.s, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(w.path), 0700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
-		return err
-	}
-	tmp := w.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, w.path)
+	return crypt.SaveJSON(w.path, w.key, "mail/watch", w.s)
 }
 
 // HistoryID is the id polling should resume from, "" if handle was never seeded.

@@ -118,22 +118,23 @@ func TestOpenMigrationIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestOpenCorruptDocsJSONIsolatesAndStartsEmpty(t *testing.T) {
+func TestOpenRejectsCorruptDocsJSON(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docs.json")
-	corrupt := []byte("{not valid")
-	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
+	original := []byte("{not valid")
+	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(dir, testKey)
-	if err != nil {
-		t.Fatalf("a corrupt optional-feature store must not block startup: %v", err)
+	if _, err := Open(dir, testKey); err == nil {
+		t.Fatal("corrupt docs.json accepted")
 	}
-	if len(s.List("tg:1")) != 0 {
-		t.Fatal("want an empty store after isolating the corrupt file")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(original) {
+		t.Fatalf("original changed: %v", err)
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("corrupt docs.json should have been renamed aside")
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected files: %v %v", entries, err)
 	}
 }
 

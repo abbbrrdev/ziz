@@ -129,7 +129,7 @@ func TestOnboardingWelcomeAndPrivacyVersion(t *testing.T) {
 func TestWaitlistCommandsApproveAndTrackNewUserSource(t *testing.T) {
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	a, r, channel := newOnboardingTestApp(t, &config.Config{Access: "invite", Operators: map[string]string{"wa:operator": "Оператор"}})
-	recorder, err := usage.Open(t.TempDir(), usage.Options{Enabled: true, Location: time.UTC, Now: func() time.Time { return now }})
+	recorder, err := usage.Open(t.TempDir(), usage.Options{SecretKey: make([]byte, 32), Enabled: true, Location: time.UTC, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}

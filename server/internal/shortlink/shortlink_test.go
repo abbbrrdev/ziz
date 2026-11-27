@@ -3,7 +3,7 @@ package shortlink
 import "testing"
 
 func TestCreateAndResolveRoundTrip(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestCreateAndResolveRoundTrip(t *testing.T) {
 // shortlink may only ever point at a map service Ziz itself builds a URL
 // for, never an arbitrary model- or person-supplied address.
 func TestCreateRejectsDisallowedURLs(t *testing.T) {
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestCreateRejectsDisallowedURLs(t *testing.T) {
 
 func TestPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
-	s1, err := Open(dir)
+	s1, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestPersistsAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2, err := Open(dir)
+	s2, err := Open(dir, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

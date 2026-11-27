@@ -3,7 +3,6 @@ package connector
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/rauan/ziz/internal/crypt"
@@ -51,15 +50,11 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, e
 	}
 	s := &Store{path: filepath.Join(dir, "connectors.json"), key: key}
-	b, e := os.ReadFile(s.path)
-	if errors.Is(e, os.ErrNotExist) {
-		return s, nil
+	if err := validateLegacyStore(s.path, key); err != nil {
+		return nil, err
 	}
-	if e != nil {
-		return nil, e
-	}
-	if e = json.Unmarshal(b, &s.rows); e != nil {
-		return nil, e
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "connector", crypt.PreEncryptBackupDir(dir, time.Now()), &s.rows); err != nil {
+		return nil, err
 	}
 	for i := range s.rows {
 		if s.rows[i].Token != "" {
@@ -97,15 +92,7 @@ func (s *Store) saveLocked() error {
 			out[i].RefreshToken = x
 		}
 	}
-	b, e := json.MarshalIndent(out, "", "  ")
-	if e != nil {
-		return e
-	}
-	tmp := s.path + ".tmp"
-	if e = os.WriteFile(tmp, b, 0600); e != nil {
-		return e
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "connector", out)
 }
 func (s *Store) List(owner string) []Connector {
 	s.mu.Lock()

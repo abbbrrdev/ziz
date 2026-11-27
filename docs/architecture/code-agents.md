@@ -130,3 +130,6 @@ OPENAI_API_KEY) нужны только в desktop-режиме — там эт�
   реализация — `codeAgentsAdapter` в `internal/app/codeagents.go`, тот же приём, что `Computers`/
   `computers` для `computer_task`). GitHub-режим также требует `ZIZ_SECRET_KEY`+`ZIZ_PUBLIC_URL`
   (коннекторы) и `ZIZ_GITHUB_OAUTH_CLIENT_ID/SECRET`; desktop-режим — `ZIZ_DESKTOP_ADDR`.
+
+`data/code_tasks.json` шифруется с контекстом `codeagent/tasks`; старый JSON
+мигрируется при открытии с резервной копией до шифрования.

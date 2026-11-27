@@ -102,7 +102,7 @@ func TestAskDoOnComputerForActionVerbs(t *testing.T) {
 	oai := fakeVision(t, &tools, &mu)
 	defer oai.Close()
 
-	reg, _ := OpenRegistry(t.TempDir())
+	reg, _ := OpenRegistry(t.TempDir(), make([]byte, 32))
 	var ran []string
 	var rmu sync.Mutex
 	run := runnerFunc(func(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
@@ -169,7 +169,7 @@ func TestAskThreeInARowDoNotSnowballHistory(t *testing.T) {
 	oai := fakeVision(t, &tools, &mu)
 	defer oai.Close()
 
-	reg, _ := OpenRegistry(t.TempDir())
+	reg, _ := OpenRegistry(t.TempDir(), make([]byte, 32))
 	var ran []string
 	var rmu sync.Mutex
 	run := runnerFunc(func(ctx context.Context, instruction string, dev Hands, info Info) (string, error) {
@@ -233,7 +233,7 @@ func TestAskPointWriteZiz(t *testing.T) {
 	oai := fakeVision(t, &tools, &mu)
 	defer oai.Close()
 
-	reg, _ := OpenRegistry(t.TempDir())
+	reg, _ := OpenRegistry(t.TempDir(), make([]byte, 32))
 	hub := NewHub(reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	hub.PollWait = 300 * time.Millisecond
 	hub.Ask = NewAsker("sk", "vision-test", "computer-test")

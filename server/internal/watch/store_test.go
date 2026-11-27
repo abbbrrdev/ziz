@@ -7,7 +7,7 @@ import (
 
 func newTestStore(t *testing.T, now time.Time) *Store {
 	t.Helper()
-	s, err := Open(t.TempDir())
+	s, err := Open(t.TempDir(), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ import (
 // startDesktop serves the Ziz Desktop apps on their own address — never on
 // the unauthenticated local control panel. Each computer has its own token.
 func (a *app) startDesktop(ctx context.Context, d *dispatcher, wg *sync.WaitGroup) {
-	reg, err := desktop.OpenRegistry(a.cfg.DataDir)
+	reg, err := desktop.OpenRegistry(a.cfg.DataDir, a.cfg.SecretKey)
 	if err != nil {
 		a.log.Error("desktop: devices.json", "err", err)
 		return
@@ -196,7 +196,7 @@ func deviceCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	reg, err := desktop.OpenRegistry(cfg.DataDir)
+	reg, err := desktop.OpenRegistry(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return err
 	}

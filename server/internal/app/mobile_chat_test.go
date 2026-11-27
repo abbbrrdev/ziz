@@ -213,7 +213,7 @@ func TestMobileConfirmCardResolvesByOpaqueID(t *testing.T) {
 	}}
 	a, _ := newMobileChatTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

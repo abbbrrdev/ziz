@@ -17,7 +17,7 @@ func newHelperTestApp(t *testing.T) (*app, *dispatcher, *fakeSender, *helpers.St
 	a.cfg.PublicURL = "https://ziz.example.kz"
 	a.cfg.HelpersPerUser = 5
 	a.cfg.HelpersMaxDay = 6
-	s, err := helpers.Open(t.TempDir())
+	s, err := helpers.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

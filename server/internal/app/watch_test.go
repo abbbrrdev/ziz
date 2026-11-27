@@ -29,7 +29,7 @@ func newWatchTestApp(t *testing.T, llmReply string, now time.Time) (*app, *watch
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := watch.Open(t.TempDir())
+	ws, err := watch.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

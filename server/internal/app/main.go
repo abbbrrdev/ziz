@@ -79,11 +79,7 @@ func Main(plugins ...Channel) {
 		cmd = os.Args[1]
 	}
 
-	var err error
-	switch cmd {
-	case "serve", "chat", "doctor", "send", "call", "device", "usage":
-		err = prepareEncryptSnapshot()
-	}
+	err := prepareCommandSnapshot(cmd)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ziz:", err)
 		os.Exit(1)
@@ -235,7 +231,7 @@ func setup() (*app, error) {
 		return nil, err
 	}
 	log := newLogger()
-	usageStore, err := usage.Open(cfg.DataDir, usage.Options{Enabled: cfg.Usage, Location: cfg.Location, DailyLimitUSD: cfg.UsageDailyLimitUSD, Logger: log})
+	usageStore, err := usage.Open(cfg.DataDir, usage.Options{SecretKey: cfg.SecretKey, Enabled: cfg.Usage, Location: cfg.Location, DailyLimitUSD: cfg.UsageDailyLimitUSD, Logger: log})
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +312,7 @@ func setup() (*app, error) {
 		if err != nil {
 			return nil, fmt.Errorf("google: %w", err)
 		}
-		mailWatch, err := mail.OpenWatch(cfg.DataDir)
+		mailWatch, err := mail.OpenWatch(cfg.DataDir, cfg.SecretKey)
 		if err != nil {
 			return nil, fmt.Errorf("mail: %w", err)
 		}
@@ -326,7 +322,7 @@ func setup() (*app, error) {
 			ag.SetGTasks(gtasks.New())
 		}
 		if cfg.Classroom {
-			classWatch, err := classroom.OpenWatch(cfg.DataDir)
+			classWatch, err := classroom.OpenWatch(cfg.DataDir, cfg.SecretKey)
 			if err != nil {
 				return nil, fmt.Errorf("classroom: %w", err)
 			}
@@ -350,7 +346,7 @@ func setup() (*app, error) {
 	}
 	a.tasks = taskStore
 	ag.SetTasks(taskStore)
-	recipeStore, err := recipe.Open(cfg.DataDir, cfg.RecipesMax)
+	recipeStore, err := recipe.Open(cfg.DataDir, cfg.RecipesMax, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("recipes: %w", err)
 	}
@@ -368,12 +364,12 @@ func setup() (*app, error) {
 	}
 	a.tickets = ticketStore
 	ag.SetTickets(ticketStore)
-	rfqStore, err := rfq.Open(cfg.DataDir)
+	rfqStore, err := rfq.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("rfq: %w", err)
 	}
 	a.rfqs = rfqStore
-	shortlinks, err := shortlink.Open(cfg.DataDir)
+	shortlinks, err := shortlink.Open(cfg.DataDir, cfg.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("shortlinks: %w", err)
 	}
@@ -470,7 +466,7 @@ func setup() (*app, error) {
 			return a.connectorOAuth.Refresh(ctx, x, force)
 		})
 		if cfg.CodeAgents {
-			codeTasks, err := codeagent.OpenStore(cfg.DataDir)
+			codeTasks, err := codeagent.OpenStore(cfg.DataDir, cfg.SecretKey)
 			if err != nil {
 				return nil, fmt.Errorf("code agents: %w", err)
 			}

@@ -12,9 +12,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +74,7 @@ func (t Thread) Waiting() bool {
 }
 
 type Service struct {
+	key     []byte
 	Mode    string
 	TestTo  string        // +7…, required in test mode
 	Timeout time.Duration // how long to wait for an answer before telling the person
@@ -86,17 +87,16 @@ type Service struct {
 }
 
 // Open loads data/outreach.json. send delivers to "wa:+7…" handles.
-func Open(dir string, send Sender, mode, testTo string, timeout time.Duration) (*Service, error) {
-	s := &Service{Mode: mode, TestTo: testTo, Timeout: timeout, path: filepath.Join(dir, "outreach.json"), send: send, now: time.Now}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
+func Open(dir string, send Sender, mode, testTo string, timeout time.Duration, key []byte) (*Service, error) {
+	if err := crypt.RequireKey(key, "outreach"); err != nil {
 		return nil, err
-	default:
-		if err := json.Unmarshal(b, &s.threads); err != nil {
-			return nil, fmt.Errorf("outreach.json: %w", err)
-		}
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	s := &Service{Mode: mode, TestTo: testTo, Timeout: timeout, path: filepath.Join(dir, "outreach.json"), send: send, now: time.Now, key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "outreach", crypt.PreEncryptBackupDir(dir, time.Now()), &s.threads); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -451,18 +451,7 @@ func (s *Service) expire() {
 }
 
 func (s *Service) save() error {
-	b, err := json.MarshalIndent(s.threads, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "outreach", s.threads)
 }
 
 func newID() string {

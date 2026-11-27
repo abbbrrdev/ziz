@@ -10,7 +10,7 @@ import (
 
 func TestTickRecipeBlankReplySendsNothing(t *testing.T) {
 	a, _, _, d, sender := newTaskTestApp(t, &taskScriptedLLM{})
-	rs, err := recipe.Open(t.TempDir(), 10)
+	rs, err := recipe.Open(t.TempDir(), 10, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

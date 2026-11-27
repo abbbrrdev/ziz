@@ -54,7 +54,7 @@ func newManager(t *testing.T, f *fakeMCP, mode string, daily int) (*Manager, <-c
 	t.Helper()
 	done := make(chan Outcome, 4)
 	var confirmations []string
-	m, err := Open(Options{
+	m, err := Open(Options{SecretKey: []byte("01234567890123456789012345678901"),
 		Client: f, DataDir: t.TempDir(), MaxSteps: 8, DailySessions: daily, OutreachMode: mode,
 		CheckAccess: func(context.Context, string) (bool, string, error) { return true, "", nil },
 		AskConfirmation: func(_ context.Context, _, _, summary string) error {
@@ -175,12 +175,12 @@ func TestBrowserbaseDailyLimitAndTestMode(t *testing.T) {
 
 func TestBrowserbaseRecordsUsage(t *testing.T) {
 	fake := &fakeMCP{extract: []string{"Слоты", "Слоты"}}
-	usageStore, err := usage.Open(t.TempDir(), usage.Options{Enabled: true})
+	usageStore, err := usage.Open(t.TempDir(), usage.Options{SecretKey: make([]byte, 32), Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan Outcome, 1)
-	m, err := Open(Options{Client: fake, DataDir: t.TempDir(), MaxSteps: 8, DailySessions: 1, Usage: usageStore,
+	m, err := Open(Options{SecretKey: []byte("01234567890123456789012345678901"), Client: fake, DataDir: t.TempDir(), MaxSteps: 8, DailySessions: 1, Usage: usageStore,
 		CheckAccess: func(context.Context, string) (bool, string, error) { return true, "", nil }})
 	if err != nil {
 		t.Fatal(err)

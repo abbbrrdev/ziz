@@ -124,7 +124,7 @@ func TestIncomingPairsPhotoWithFollowingText(t *testing.T) {
 // — not the active meal tracker — once photo_pair.go joins them.
 func TestIncomingPhotoWithActiveMealHelperAndShopPhraseReachesGenericPipeline(t *testing.T) {
 	receiver := &recordingPhotoReceiver{}
-	store, err := helpers.Open(t.TempDir())
+	store, err := helpers.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

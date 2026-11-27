@@ -3,8 +3,8 @@ package watch
 import (
 	cryptorand "crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"github.com/rauan/ziz/internal/crypt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -30,25 +30,22 @@ type disk struct {
 // Store persists data/watches.json atomically, same shape as
 // internal/action and internal/task.
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	now  func() time.Time
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "watch"); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "watches.json"), now: time.Now, disk: disk{Watches: map[string]*Watch{}}}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
+	s := &Store{path: filepath.Join(dir, "watches.json"), now: time.Now, disk: disk{Watches: map[string]*Watch{}}, key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "watch", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, err
 	}
 	if s.disk.Watches == nil {
@@ -306,15 +303,7 @@ func (s *Store) Sweep(now time.Time) []Watch {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "watch", s.disk)
 }
 
 func newID() string {

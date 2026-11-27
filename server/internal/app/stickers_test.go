@@ -45,11 +45,11 @@ func (f *fakeImageProvider) Generate(context.Context, imagegen.Request) (imagege
 
 func newStickersTestApp(t *testing.T, provider imagegen.Provider) (*app, *stickerManager) {
 	t.Helper()
-	store, err := sticker.Open(t.TempDir())
+	store, err := sticker.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	usageStore, err := usage.Open(t.TempDir(), usage.Options{})
+	usageStore, err := usage.Open(t.TempDir(), usage.Options{SecretKey: make([]byte, 32), })
 	if err != nil {
 		t.Fatal(err)
 	}

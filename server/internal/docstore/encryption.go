@@ -13,9 +13,8 @@ import (
 // place: a backup copy goes to data/.pre-encrypt-<date>/ first, then
 // saveLocked writes the encrypted replacement.
 //
-// corruptErr is a JSON-shape failure Open treats as "corrupt, isolate and
-// start empty" (its pre-existing policy, see Open); hardErr is anything
-// else (decrypt failure, backup/write failure) that Open must not paper over.
+// Both JSON-shape failures and decryption or migration failures stop Open;
+// the original file is left untouched for recovery.
 func (s *Store) loadFromBytesLocked(b []byte, dataDir string) (corruptErr, hardErr error) {
 	var env crypt.EncryptedFile
 	if json.Unmarshal(b, &env) == nil && env.Version == 1 && env.Ciphertext != "" {

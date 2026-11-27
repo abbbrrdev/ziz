@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,13 +38,18 @@ func (d Device) Linked() bool { return d.Owner != "" }
 // the running server re-reads it when it changes.
 type Registry struct {
 	path    string
+	key     []byte
+	dir     string
 	mu      sync.Mutex
 	devices []Device
 	mod     time.Time
 }
 
-func OpenRegistry(dir string) (*Registry, error) {
-	r := &Registry{path: filepath.Join(dir, "devices.json")}
+func OpenRegistry(dir string, key []byte) (*Registry, error) {
+	if err := crypt.RequireKey(key, "devices.json"); err != nil {
+		return nil, err
+	}
+	r := &Registry{path: filepath.Join(dir, "devices.json"), key: key, dir: dir}
 	return r, r.reload()
 }
 
@@ -59,31 +64,23 @@ func (r *Registry) reload() error {
 	if st.ModTime().Equal(r.mod) {
 		return nil
 	}
-	b, err := os.ReadFile(r.path)
+	var ds []Device
+	if _, err := crypt.LoadOrMigrateJSON(r.path, r.key, "desktop/registry", crypt.PreEncryptBackupDir(r.dir, time.Now()), &ds); err != nil {
+		return fmt.Errorf("devices.json: %w", err)
+	}
+	st, err = os.Stat(r.path)
 	if err != nil {
 		return err
-	}
-	var ds []Device
-	if err := json.Unmarshal(b, &ds); err != nil {
-		return fmt.Errorf("devices.json: %w", err)
 	}
 	r.devices, r.mod = ds, st.ModTime()
 	return nil
 }
 
 func (r *Registry) save() error {
-	b, err := json.MarshalIndent(r.devices, "", "  ")
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(r.path), 0700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
-		return err
-	}
-	tmp := r.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, r.path); err != nil {
+	if err := crypt.SaveJSON(r.path, r.key, "desktop/registry", r.devices); err != nil {
 		return err
 	}
 	if st, err := os.Stat(r.path); err == nil {

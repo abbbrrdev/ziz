@@ -35,7 +35,7 @@ func TestEncryptionMigration(t *testing.T) {
 		if bytes.Contains(raw, []byte(f.secret)) {
 			t.Fatal("plaintext in encrypted file")
 		}
-		backup, err := os.ReadFile(filepath.Join(crypt.PreEncryptBackupDir(dir, time.Now()), f.name))
+		backup, err := crypt.LoadBytes(filepath.Join(crypt.PreEncryptBackupDir(dir, time.Now()), f.name+".enc"), key, map[string]string{"onboarding.json": "backup/onboarding-admissions", "waitlist.json": "backup/onboarding-waitlist"}[f.name])
 		if err != nil || string(backup) != f.content {
 			t.Fatalf("backup mismatch: %v", err)
 		}

@@ -330,7 +330,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 
 	if a.cfg.Has(config.ChannelWhatsApp) && a.cfg.Outreach != outreach.ModeOff {
 		var err error
-		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout); err != nil {
+		if a.outreach, err = outreach.Open(a.cfg.DataDir, r, a.cfg.Outreach, a.cfg.OutreachTestTo, a.cfg.OutreachTimeout, a.cfg.SecretKey); err != nil {
 			return fmt.Errorf("outreach: %w", err)
 		}
 		a.agent.SetOutreach(a.outreach)

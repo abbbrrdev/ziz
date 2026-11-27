@@ -2,7 +2,6 @@ package platonus
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,14 +31,10 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "platonus.json"), key: key}
-	b, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
+	if err := validateLegacyStore(s.path, key); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.rows); err != nil {
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "platonus", crypt.PreEncryptBackupDir(dir, time.Now()), &s.rows); err != nil {
 		return nil, err
 	}
 	for i := range s.rows {
@@ -68,15 +63,7 @@ func (s *Store) saveLocked() error {
 		}
 		out[i].Password = enc
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "platonus", out)
 }
 
 // Set validates url and saves/replaces owner's credential (connecting again

@@ -22,7 +22,7 @@ func usageCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	recorder, err := usage.Open(cfg.DataDir, usage.Options{Location: cfg.Location, Logger: newLogger()})
+	recorder, err := usage.Open(cfg.DataDir, usage.Options{SecretKey: cfg.SecretKey, Location: cfg.Location, Logger: newLogger()})
 	if err != nil {
 		return err
 	}

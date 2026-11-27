@@ -23,7 +23,7 @@ func (a *app) wirePhotoEdit(r router) error {
 	if !a.cfg.PhotoEdit {
 		return nil
 	}
-	store, err := photoedit.Open(a.cfg.DataDir)
+	store, err := photoedit.Open(a.cfg.DataDir, a.cfg.SecretKey)
 	if err != nil {
 		return fmt.Errorf("photoedit: %w", err)
 	}

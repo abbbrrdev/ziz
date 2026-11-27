@@ -103,7 +103,7 @@ func TestIncomingRoutesLinkedOutreachReplyToAdvance(t *testing.T) {
 	llm := &taskScriptedLLM{advanceTo: "Подтвердили на 19:00, напомнить?"}
 	a, _, tasks, d, sender := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestIncomingFallsBackWhenOutreachNotLinkedToTask(t *testing.T) {
 	llm := &taskScriptedLLM{chatReply: "Передал тебе ответ заведения"}
 	a, _, _, d, sender := newTaskTestApp(t, llm)
 	wa := &fakeSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

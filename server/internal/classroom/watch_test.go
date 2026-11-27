@@ -3,7 +3,7 @@ package classroom
 import "testing"
 
 func TestWatchDedup(t *testing.T) {
-	w, err := OpenWatch(t.TempDir())
+	w, err := OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,14 +24,14 @@ func TestWatchDedup(t *testing.T) {
 
 func TestWatchPersistsAcrossReopen(t *testing.T) {
 	dir := t.TempDir()
-	w, err := OpenWatch(dir)
+	w, err := OpenWatch(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := w.MarkReminded("tg:1", "w1", "2026-11-20"); err != nil {
 		t.Fatal(err)
 	}
-	w2, err := OpenWatch(dir)
+	w2, err := OpenWatch(dir, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestWatchPersistsAcrossReopen(t *testing.T) {
 }
 
 func TestWatchForget(t *testing.T) {
-	w, err := OpenWatch(t.TempDir())
+	w, err := OpenWatch(t.TempDir(), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

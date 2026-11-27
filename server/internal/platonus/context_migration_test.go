@@ -22,6 +22,18 @@ func TestLegacyPasswordMigration(t *testing.T) {
 	if err := os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
+	wrong := make([]byte, 32)
+	wrong[0] = 1
+	if _, err := Open(dir, wrong); err == nil {
+		t.Fatal("wrong key accepted")
+	}
+	unchanged, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(unchanged) != string(b) {
+		t.Fatal("wrong key changed legacy file")
+	}
 	s, err := Open(dir, key)
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +48,11 @@ func TestLegacyPasswordMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(b), "owner") || strings.Contains(string(b), "secret") {
+		t.Fatal("metadata or secret exposed")
+	}
 	var rows []Credential
-	if err := json.Unmarshal(b, &rows); err != nil {
+	if err := crypt.LoadJSON(path, key, "platonus", &rows); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(rows[0].Password, "ziz2:") {

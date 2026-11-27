@@ -10,7 +10,7 @@ import (
 
 func TestPublishRecipeRequiresConfirmationAndQueuesModeration(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	rs, err := recipe.Open(t.TempDir(), 10)
+	rs, err := recipe.Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRecipeGalleryToolsStayHiddenUntilEnabled(t *testing.T) {
 
 func TestImportRecipeRequiresConfirmationAndCountsCatalogInstall(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	rs, _ := recipe.Open(t.TempDir(), 10)
+	rs, _ := recipe.Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	a.SetRecipes(rs)
 	source, _ := rs.Create(recipe.Recipe{Owner: "tg:author", Title: "Курс", Instruction: "Покажи курс доллара", Trigger: recipe.Trigger{Kind: "schedule", Every: "daily", Hour: 9}})
 	source, _ = rs.Submit("tg:author", source.ID, "Деньги", "аноним")
@@ -73,7 +73,7 @@ func TestImportRecipeRequiresConfirmationAndCountsCatalogInstall(t *testing.T) {
 
 func TestPublishRecipeRejectsPersonalDataBeforeModelReview(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
-	rs, _ := recipe.Open(t.TempDir(), 10)
+	rs, _ := recipe.Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	a.SetRecipes(rs)
 	a.SetRecipeGallery(true)
 	created, _ := rs.Create(recipe.Recipe{Owner: "tg:1", Title: "Позвони мне", Instruction: "Напомни проверить +7 701 123 45 67", Trigger: recipe.Trigger{Kind: "schedule", Every: "daily", Hour: 9}})

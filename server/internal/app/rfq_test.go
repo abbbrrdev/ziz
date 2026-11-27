@@ -14,12 +14,12 @@ import (
 func setupRFQManager(t *testing.T) (*app, *task.Store, *rfq.Store, *dispatcher, *fakeSender, *rfqManager) {
 	t.Helper()
 	a, _, tasks, d, _ := newTaskTestApp(t, &taskScriptedLLM{})
-	qstore, err := rfq.Open(t.TempDir())
+	qstore, err := rfq.Open(t.TempDir(), testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wa := &fakeSender{}
-	out, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	out, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}

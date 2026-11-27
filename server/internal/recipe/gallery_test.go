@@ -24,7 +24,7 @@ func TestSafetyIssuesRejectsPersonalDataAndActions(t *testing.T) {
 }
 
 func TestGalleryModerationAndImportCountsInstalls(t *testing.T) {
-	s, err := Open(t.TempDir(), 10)
+	s, err := Open(t.TempDir(), 10, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestGalleryModerationAndImportCountsInstalls(t *testing.T) {
 }
 
 func TestEnsureStartersAddsEachRecipeOnce(t *testing.T) {
-	s, _ := Open(t.TempDir(), 50)
+	s, _ := Open(t.TempDir(), 50, []byte("01234567890123456789012345678901"))
 	if err := s.EnsureStarters(); err != nil {
 		t.Fatal(err)
 	}

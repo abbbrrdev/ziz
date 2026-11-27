@@ -6,14 +6,14 @@ import (
 )
 
 func TestAddEntryRequiresKnownHelper(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	if _, err := s.AddEntry("tg:1", "nope", "text", false, time.Now()); err == nil {
 		t.Fatal("expected an error for an unknown helper")
 	}
 }
 
 func TestAddEntryClampsLength(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h, err := s.Create(testHelper("tg:1", Meal), 5)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestAddEntryClampsLength(t *testing.T) {
 }
 
 func TestDueRespectsScheduleAndPause(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h := testHelper("tg:1", Meal)
 	h.CheckinTimes = []string{"19:00"}
 	h, err := s.Create(h, 5)
@@ -57,7 +57,7 @@ func TestDueRespectsScheduleAndPause(t *testing.T) {
 }
 
 func TestDueRespectsWeekdays(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	h := testHelper("tg:1", Gym)
 	h.CheckinTimes = []string{"19:00"}
 	h.Weekdays = []int{1, 3, 5} // Mon/Wed/Fri
@@ -128,7 +128,7 @@ func TestStreakTodayMissingDoesNotBreak(t *testing.T) {
 }
 
 func TestAllowDailyMessageRespectsLimit(t *testing.T) {
-	s := &Store{path: t.TempDir() + "/helpers.json"}
+	s := &Store{path: t.TempDir() + "/helpers.json", key: []byte("01234567890123456789012345678901")}
 	if !s.AllowDailyMessage("tg:1", "2026-01-10", 2) {
 		t.Fatal("first message of the day should be allowed")
 	}

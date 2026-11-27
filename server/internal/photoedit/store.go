@@ -1,10 +1,11 @@
 package photoedit
 
 import (
-	"encoding/json"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // ---- daily limit — same shape as internal/sticker's data/stickers.json ----
@@ -23,22 +24,19 @@ type disk struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
+	key  []byte
 	disk disk
 }
 
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "photo_edit.json"); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "photo_edit.json"), disk: disk{Owners: map[string]ownerState{}}}
-	b, err := os.ReadFile(s.path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
-	if err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.disk); err != nil {
+	s := &Store{path: filepath.Join(dir, "photo_edit.json"), key: key, disk: disk{Owners: map[string]ownerState{}}}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, key, "photoedit/quota", crypt.PreEncryptBackupDir(dir, time.Now()), &s.disk); err != nil {
 		return nil, err
 	}
 	if s.disk.Owners == nil {
@@ -73,14 +71,4 @@ func (s *Store) Mark(owner, date string) error {
 	return s.saveLocked()
 }
 
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.disk, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
-}
+func (s *Store) saveLocked() error { return crypt.SaveJSON(s.path, s.key, "photoedit/quota", s.disk) }

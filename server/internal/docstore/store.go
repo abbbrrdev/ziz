@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -96,16 +95,7 @@ func Open(dir string, key []byte) (*Store, error) {
 		return nil, hardErr
 	}
 	if corruptErr != nil {
-		// A corrupt optional-feature store must not block Ziz from starting —
-		// same recovery as internal/sites.Open. A decrypt/write failure is a
-		// hardErr above instead — not something to silently paper over.
-		slog.Default().Error("docstore: corrupt store; starting empty", "path", s.path, "err", corruptErr)
-		corrupt := s.path + ".corrupt-" + strconv.FormatInt(time.Now().Unix(), 10)
-		if renameErr := os.Rename(s.path, corrupt); renameErr != nil {
-			slog.Default().Error("docstore: preserve corrupt store", "path", s.path, "err", renameErr)
-		}
-		s.disk = disk{}
-		return s, nil
+		return nil, fmt.Errorf("docstore: повреждён docs.json; исходный файл сохранён: %w", corruptErr)
 	}
 	if err := s.migrateBlobsLocked(); err != nil {
 		return nil, err

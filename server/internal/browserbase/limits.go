@@ -1,41 +1,38 @@
 package browserbase
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/crypt"
 	"github.com/rauan/ziz/internal/usage"
 )
 
 // dailyLimits persists only SHA-256 owner hashes and counts. It deliberately
 // never retains browser prompts, URLs, form values, or handles.
 type dailyLimits struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	now  func() time.Time
 	days map[string]map[string]int
 }
 
-func openDailyLimits(dir string, now func() time.Time) (*dailyLimits, error) {
+func openDailyLimits(dir string, now func() time.Time, key []byte) (*dailyLimits, error) {
+	if err := crypt.RequireKey(key, "browserbase-limits"); err != nil {
+		return nil, err
+	}
 	if now == nil {
 		now = time.Now
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	l := &dailyLimits{path: filepath.Join(dir, "browserbase-limits.json"), now: now, days: map[string]map[string]int{}}
-	b, err := os.ReadFile(l.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return l, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &l.days); err != nil {
+	l := &dailyLimits{path: filepath.Join(dir, "browserbase-limits.json"), key: append([]byte(nil), key...), now: now, days: map[string]map[string]int{}}
+	if _, err := crypt.LoadOrMigrateJSON(l.path, l.key, "browserbase-limits", crypt.PreEncryptBackupDir(dir, time.Now()), &l.days); err != nil {
 		return nil, err
 	}
 	if l.days == nil {
@@ -102,11 +99,11 @@ func (l *dailyLimits) forget(owner string) error {
 // ForgetOwner removes an owner's pseudonymous session counters even when the
 // Browserbase feature is currently disabled. This prevents an old limit file
 // from becoming residual personal data after a full erasure.
-func ForgetOwner(dataDir, owner string) error {
+func ForgetOwner(dataDir, owner string, key []byte) error {
 	if owner == "" {
 		return nil
 	}
-	limits, err := openDailyLimits(dataDir, time.Now)
+	limits, err := openDailyLimits(dataDir, time.Now, key)
 	if err != nil {
 		return err
 	}
@@ -123,13 +120,5 @@ func (l *dailyLimits) pruneLocked(today string) {
 }
 
 func (l *dailyLimits) saveLocked() error {
-	b, err := json.Marshal(l.days)
-	if err != nil {
-		return err
-	}
-	tmp := l.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, l.path)
+	return crypt.SaveJSON(l.path, l.key, "browserbase-limits", l.days)
 }

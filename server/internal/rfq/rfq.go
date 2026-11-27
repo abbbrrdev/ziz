@@ -6,9 +6,9 @@ package rfq
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/crypt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,23 +102,23 @@ func (r RFQ) Terminal() bool { return r.Status == StatusChosen || r.Status == St
 
 // Store atomically persists data/rfq.json, separately from generic tasks.
 type Store struct {
+	key  []byte
 	mu   sync.Mutex
 	path string
 	rfqs []*RFQ
 	now  func() time.Time
 }
 
-func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, "rfq.json"), now: time.Now}
-	b, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return s, nil
-	case err != nil:
+func Open(dir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "rfq"); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.rfqs); err != nil {
-		return nil, fmt.Errorf("rfq.json: %w", err)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	s := &Store{path: filepath.Join(dir, "rfq.json"), now: time.Now, key: append([]byte(nil), key...)}
+	if _, err := crypt.LoadOrMigrateJSON(s.path, s.key, "rfq", crypt.PreEncryptBackupDir(dir, time.Now()), &s.rfqs); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -404,18 +404,7 @@ func (s *Store) findLocked(id string) *RFQ {
 }
 
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.rfqs, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return crypt.SaveJSON(s.path, s.key, "rfq", s.rfqs)
 }
 
 func resolveVenue(r *RFQ, ref string) *Venue {

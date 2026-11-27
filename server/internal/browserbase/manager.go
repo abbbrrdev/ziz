@@ -64,7 +64,7 @@ func Open(opts Options) (*Manager, error) {
 	if opts.DailySessions < 1 {
 		opts.DailySessions = DefaultDaily
 	}
-	limits, err := openDailyLimits(opts.DataDir, opts.Now)
+	limits, err := openDailyLimits(opts.DataDir, opts.Now, opts.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("browserbase limits: %w", err)
 	}

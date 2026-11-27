@@ -20,7 +20,7 @@ func (f *fakeSender) Send(_ context.Context, to, text string) error {
 func open(t *testing.T, mode string) (*Service, *fakeSender, *time.Time) {
 	t.Helper()
 	f := &fakeSender{}
-	s, err := Open(t.TempDir(), f, mode, "+77713061616", 15*time.Minute)
+	s, err := Open(t.TempDir(), f, mode, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,12 +129,12 @@ func TestTestModeKeepsRFQLabelsUniqueAcrossRequests(t *testing.T) {
 func TestPersistence(t *testing.T) {
 	dir := t.TempDir()
 	f := &fakeSender{}
-	s, _ := Open(dir, f, ModeLive, "", time.Minute)
+	s, _ := Open(dir, f, ModeLive, "", time.Minute, []byte("01234567890123456789012345678901"))
 	th, err := s.Start(context.Background(), "tg:1", "Барбер", "+77011112233", "стрижка", "Здравствуйте!")
 	if err != nil || f.out[0].to != "wa:+77011112233" || strings.Contains(f.out[0].text, "ТЕСТ") {
 		t.Fatalf("live start: %v %+v", err, f.out)
 	}
-	s2, err := Open(dir, f, ModeLive, "", time.Minute)
+	s2, err := Open(dir, f, ModeLive, "", time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil || len(s2.Active("tg:1")) != 1 || s2.Active("tg:1")[0].ID != th.ID {
 		t.Fatalf("reopen: %v %+v", err, s2.Active("tg:1"))
 	}
@@ -147,7 +147,7 @@ func TestDisabled(t *testing.T) {
 			t.Fatalf("mode %q must refuse", mode)
 		}
 	}
-	s, _ := Open(t.TempDir(), &fakeSender{}, ModeTest, "", time.Minute)
+	s, _ := Open(t.TempDir(), &fakeSender{}, ModeTest, "", time.Minute, []byte("01234567890123456789012345678901"))
 	if _, err := s.Start(context.Background(), "tg:1", "x", "+77011112233", "", "hi"); err == nil {
 		t.Fatal("test mode without a test number must refuse")
 	}

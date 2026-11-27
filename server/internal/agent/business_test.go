@@ -88,7 +88,7 @@ func TestBookingThroughWhatsApp(t *testing.T) {
 	}}
 	a, _ := newTestAgent(t, llm)
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestBookingThroughWhatsApp(t *testing.T) {
 func TestBusinessReplyTargetsCorrectThreadWithTwoOpen(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestBusinessReplyTargetsCorrectThreadWithTwoOpen(t *testing.T) {
 func TestCloseBusinessChatTargetsCorrectThreadWithTwoOpen(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	wa := &waSender{}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, []byte("01234567890123456789012345678901"))
 	if err != nil {
 		t.Fatal(err)
 	}

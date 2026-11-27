@@ -147,8 +147,8 @@ func LoadOrMigrateJSON(path string, key []byte, context string, backupDir string
 //  3. Otherwise, validate(raw) must hold — a validation failure means a
 //     genuinely corrupt file, reported as an error without touching
 //     anything on disk.
-//  4. Copy plaintext into backupDir at its path relative to backupDir's parent
-//     (0600), without overwriting an existing backup; verify the copy.
+//  4. Encrypt a backup into backupDir at its relative path with a .enc suffix
+//     (0600, backup context), without overwriting an existing backup; verify it.
 //  5. Encrypt raw into path+".migrate.tmp".
 //  6. Re-read and decrypt that tmp file; it must reproduce raw byte-for-byte
 //     — only then is it renamed over path, replacing the plaintext in one
@@ -197,13 +197,25 @@ func migrateToEncrypted(path string, key []byte, context string, backupDir strin
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("backup %s: path must be inside the data directory", path)
 	}
-	backupPath := filepath.Join(backupDir, rel)
+	backupPath := filepath.Join(backupDir, rel) + ".enc"
+	backupContext := "backup/" + context
 	if err := os.MkdirAll(filepath.Dir(backupPath), 0o700); err != nil {
 		return fmt.Errorf("backup dir for migrating %s: %w", path, err)
 	}
+	backupCiphertext, err := EncryptContext(key, backupContext, raw)
+	if err != nil {
+		return fmt.Errorf("encrypt backup %s: %w", path, err)
+	}
+	backupEnvelope, err := json.Marshal(EncryptedFile{Version: 1, Ciphertext: backupCiphertext})
+	if err != nil {
+		return err
+	}
 	f, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
-		_, writeErr := f.Write(raw)
+		_, writeErr := f.Write(backupEnvelope)
+		if writeErr == nil {
+			writeErr = f.Sync()
+		}
 		closeErr := f.Close()
 		if writeErr != nil || closeErr != nil {
 			os.Remove(backupPath)
@@ -216,7 +228,15 @@ func migrateToEncrypted(path string, key []byte, context string, backupDir strin
 	if err != nil {
 		return fmt.Errorf("verify backup %s: %w", path, err)
 	}
-	if !bytes.Equal(backup, raw) {
+	backupEnv, ok := parseEnvelope(backup)
+	if !ok {
+		return fmt.Errorf("verify backup %s: invalid encrypted envelope", path)
+	}
+	backupPlain, err := DecryptContext(key, backupContext, backupEnv.Ciphertext)
+	if err != nil {
+		return fmt.Errorf("verify backup %s: %w", path, err)
+	}
+	if !bytes.Equal(backupPlain, raw) {
 		return fmt.Errorf("verify backup %s: existing backup differs from plaintext", path)
 	}
 	ciphertext, err := EncryptContext(key, context, raw)

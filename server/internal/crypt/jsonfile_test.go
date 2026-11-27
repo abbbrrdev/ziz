@@ -112,9 +112,13 @@ func TestLoadOrMigrateJSONMigratesLegacyPlaintext(t *testing.T) {
 		t.Fatalf("plaintext still on disk at path: %s", onDisk)
 	}
 
-	// The backup directory holds an exact copy of the original plaintext —
+	// The encrypted backup decrypts to the original plaintext —
 	// required so the migration is provably non-destructive.
-	backupBytes, err := os.ReadFile(filepath.Join(backup, "state.json"))
+	backupRaw, err := os.ReadFile(filepath.Join(backup, "state.json.enc"))
+	if err != nil || bytes.Contains(backupRaw, plain) {
+		t.Fatal("backup contains plaintext or cannot be read")
+	}
+	backupBytes, err := LoadBytes(filepath.Join(backup, "state.json.enc"), key, "backup/test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +319,7 @@ func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
 		if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
 			t.Fatalf("%s: migrated=%v err=%v", name, migrated, err)
 		}
-		got, err := os.ReadFile(filepath.Join(backup, name))
+		got, err := LoadBytes(filepath.Join(backup, name+".enc"), testKey(), "backup/test")
 		if err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("backup %s: %q, %v", name, got, err)
 		}
@@ -332,7 +336,7 @@ func TestMigrationBackupsPreservePathsAndExistingFiles(t *testing.T) {
 	if !bytes.Equal(got, replacement) {
 		t.Fatal("plaintext changed on backup conflict")
 	}
-	got, _ = os.ReadFile(filepath.Join(backup, "one/item.json"))
+	got, _ = LoadBytes(filepath.Join(backup, "one/item.json.enc"), testKey(), "backup/test")
 	if string(got) != `{"source":"one/item.json"}` {
 		t.Fatal("existing backup changed")
 	}
@@ -349,7 +353,7 @@ func TestMigrationReusesMatchingBackup(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(backup, "state.json"), data, 0600); err != nil {
+	if err := SaveBytes(filepath.Join(backup, "state.json.enc"), testKey(), "backup/test", data); err != nil {
 		t.Fatal(err)
 	}
 	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
@@ -378,7 +382,7 @@ func TestMigrationRelativeDataPath(t *testing.T) {
 	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
 		t.Fatalf("migrated=%v err=%v", migrated, err)
 	}
-	if _, err := os.Stat(filepath.Join(backup, "nested", "state.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(backup, "nested", "state.json.enc")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -446,5 +450,33 @@ func TestLegacyEnvelopeReadThenSaveUsesV2(t *testing.T) {
 	}
 	if env.Version != 1 || !strings.HasPrefix(env.Ciphertext, "ziz2:") {
 		t.Fatal("new save did not preserve envelope and write v2 ciphertext")
+	}
+}
+
+func TestLegacyPlaintextBackupIsPreserved(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "data.json")
+	backup := filepath.Join(dir, "backup")
+	old := []byte(`{"old":true}`)
+	current := []byte(`{"current":true}`)
+	if err := os.MkdirAll(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backup, "data.json"), old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, current, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, migrated, err := LoadOrMigrateBytes(path, testKey(), "test", backup, json.Valid); err != nil || !migrated {
+		t.Fatalf("migrate: %v", err)
+	}
+	saved, err := os.ReadFile(filepath.Join(backup, "data.json"))
+	if err != nil || !bytes.Equal(saved, old) {
+		t.Fatal("existing plaintext backup changed")
+	}
+	restored, err := LoadBytes(filepath.Join(backup, "data.json.enc"), testKey(), "backup/test")
+	if err != nil || !bytes.Equal(restored, current) {
+		t.Fatal("encrypted backup differs")
 	}
 }

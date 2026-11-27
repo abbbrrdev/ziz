@@ -663,7 +663,7 @@ func newConfirmTestApp(t *testing.T, llm agent.LLM, wa *fakeSender) (*app, *disp
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
+	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
