@@ -222,13 +222,18 @@ type PlatonusAccount interface {
 }
 
 // MyDataActions is app-owned because export delivery and deletion touch many
-// stores and must not expose their credentials to the model.
+// stores and must not expose their credentials to the model. RequestDelete
+// sends the detailed plan as its own message and returns a short summary
+// for the confirmation card (internal/agent/confirm.go); Delete performs
+// the real erasure — by the time it's called, Agent.RunConfirmedTool has
+// already verified a person's "Да" on that exact card (see
+// docs/security-audit-2026-11.md #9), so Delete itself needs no
+// confirmation token.
 type MyDataActions interface {
 	Summary(context.Context, string) (string, error)
 	Export(context.Context, string) error
 	RequestDelete(context.Context, string) (string, error)
-	ConfirmDelete(string) bool
-	Delete(context.Context, string, string) (string, error)
+	Delete(context.Context, string) (string, error)
 	DeleteDocuments(context.Context, string) (int, error)
 	DeleteSites(context.Context, string) (int, error)
 }

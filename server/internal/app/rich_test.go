@@ -20,6 +20,7 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/kino"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/pending"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/render"
 	"github.com/rauan/ziz/internal/rich"
@@ -640,16 +641,17 @@ func TestHandleTelegramWidgetQuery(t *testing.T) {
 	}
 }
 
-// TestConfirmTapExecutesPendingActionWithoutSecondCard is the explicit
-// regression test for bug 4: tapping "Да" on a confirm card resolves to the
-// canonical "[Нажал «Да» в карточке «...»] да" note, and the model is free
-// to execute the pending action (contact_business) right away in the same
-// turn — no second confirmation card is needed or sent.
-func TestConfirmTapExecutesPendingActionWithoutSecondCard(t *testing.T) {
+// newConfirmTestApp wires a minimal app for the pending-action integration
+// tests below: a fake Telegram HTTP server (cards go out through it, but
+// its response body is never inspected), real action.Store/pending.Store
+// in temp dirs, and a confirmManager wired into the agent exactly as
+// serve() does.
+func newConfirmTestApp(t *testing.T, llm agent.LLM, wa *fakeSender) (*app, *dispatcher, router) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	tg := telegram.New("TOKEN", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	tg.BaseURL = srv.URL
 
@@ -657,30 +659,10 @@ func TestConfirmTapExecutesPendingActionWithoutSecondCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The card is already on screen, bound to a Telegram Widget message —
-	// exactly as ShowOptions would have left it for a Да/Нет card.
-	batch, acts, err := actions.CreateBatch("tg:42", "", "", "", "confirm", "Забронировать Хинкальную на 4, сегодня в 19:00?",
-		[]string{"Да", "Нет"}, []string{"да", "нет"})
+	pendingStore, err := pending.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	confirmData, err := (widget.ConfirmData{Question: batch.Title, YesID: acts[0].ID, NoID: acts[1].ID}).Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := actions.BindWidget(batch.ID, 42, 55, confirmData); err != nil {
-		t.Fatal(err)
-	}
-
-	llm := &scriptedLLM{resps: []*claude.Response{
-		// The resolved tap must be enough on its own: the model calls
-		// contact_business immediately, without asking again.
-		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "c1", Name: "contact_business", Input: json.RawMessage(
-			`{"business":"Хинкальная, Кунаева 10","phone":"+7 701 111 22 33","purpose":"столик на 4, сегодня 19:00",
-			  "message":"Здравствуйте! Можно столик на 4 человека сегодня на 19:00?"}`)}}},
-		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Написал в Хинкальную, жду ответ 👌"}}},
-	}}
-	wa := &fakeSender{}
 	svc, err := outreach.Open(t.TempDir(), wa, outreach.ModeTest, "+77713061616", 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -690,29 +672,106 @@ func TestConfirmTapExecutesPendingActionWithoutSecondCard(t *testing.T) {
 	st := st2(t)
 	ag := agent.New(llm, kino.New(), weather.New(), rates.New(), st, loc, 1, log, nil)
 	ag.SetOutreach(svc)
-	a := &app{cfg: &config.Config{AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions, outreach: svc}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var wg sync.WaitGroup
+	a := &app{cfg: &config.Config{AllowedHandles: map[string]bool{}}, log: log, store: st, agent: ag, actions: actions, pending: pendingStore, outreach: svc}
 	r := router{tg: tg}
+	rm := newRichManager(a, r, nil)
+	a.confirm = newConfirmManager(a, rm)
+	ag.SetConfirmGate(a.confirm)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var wg sync.WaitGroup
 	d := &dispatcher{ctx: ctx, a: a, out: r, queues: map[string]chan dispatchMsg{}, wg: &wg}
+	return a, d, r
+}
 
-	tap := telegram.Message{ChatID: 42, WidgetQueryID: "wq-1", WidgetData: acts[0].ID, WidgetMessageID: 55}
-	a.handleTelegramWidgetQuery(ctx, d, r, tap)
+// TestConfirmationTextReplyExecutesPendingActionExactlyOnce is the
+// regression test for docs/security-audit-2026-11.md #9, in the exact
+// shape the finding itself asks for: a gated tool call (contact_business)
+// must not send anything by itself — proposing it only creates a pending
+// action and shows its own card. A literal "да" reply then executes it
+// directly (internal/app's resolveAction), without the model ever being
+// asked to decide whether to send again — and a second "да" is a no-op.
+func TestConfirmationTextReplyExecutesPendingActionExactlyOnce(t *testing.T) {
+	wa := &fakeSender{}
+	llm := &scriptedLLM{resps: []*claude.Response{
+		// Only ever asked to narrate an already-done fact — never to decide
+		// whether to send.
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Написал в Хинкальную, жду ответ 👌"}}},
+	}}
+	a, d, r := newConfirmTestApp(t, llm, wa)
 
-	deadline := time.Now().Add(3 * time.Second)
-	for len(llm.reqs) < 2 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	args := json.RawMessage(`{"business":"Хинкальная, Кунаева 10","phone":"+7 701 111 22 33","purpose":"столик на 4, сегодня 19:00",
+		"message":"Здравствуйте! Можно столик на 4 человека сегодня на 19:00?"}`)
+	if err := a.confirm.Propose(context.Background(), "tg:42", nil, "contact_business", "Написать «Хинкальная»: столик на 4", "", args); err != nil {
+		t.Fatal(err)
 	}
-	if len(llm.reqs) != 2 {
-		t.Fatalf("llm.reqs = %d, want exactly 2 (tool call + final reply) — no extra confirmation round trip", len(llm.reqs))
+	if len(wa.snapshot()) != 0 {
+		t.Fatalf("proposing must not send anything: wa.sent = %v", wa.snapshot())
 	}
-	const wantPrompt = "[Нажал «Да» в карточке «Забронировать Хинкальную на 4, сегодня в 19:00?»] да"
-	if prompt := llm.reqs[0].Messages[len(llm.reqs[0].Messages)-1].Content[0].Text; prompt != wantPrompt {
-		t.Fatalf("prompt = %q, want %q", prompt, wantPrompt)
+
+	a.incoming(d, r, "tg:42", "да")
+	if got := wa.snapshot(); len(got) != 1 || !strings.HasPrefix(got[0], "wa:+77713061616|") {
+		t.Fatalf("a verified да must send exactly once: wa.sent = %v", got)
 	}
-	if len(wa.sent) != 1 || !strings.HasPrefix(wa.sent[0], "wa:+77713061616|") {
-		t.Fatalf("contact_business must message the business right away: wa.sent = %v", wa.sent)
+
+	// A second "да" (replay, or a stray later message) must not resend.
+	a.incoming(d, r, "tg:42", "да")
+	if got := wa.snapshot(); len(got) != 1 {
+		t.Fatalf("replaying да must not send again: wa.sent = %v", got)
+	}
+}
+
+// TestConfirmationRejectCancelsWithoutSending covers the "Нет" half of the
+// same card: nothing is ever sent, and the pending action is consumed
+// (not left around for a later stray "да" to still approve).
+func TestConfirmationRejectCancelsWithoutSending(t *testing.T) {
+	wa := &fakeSender{}
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "Хорошо, не пишу"}}},
+	}}
+	a, d, r := newConfirmTestApp(t, llm, wa)
+
+	args := json.RawMessage(`{"business":"Хинкальная","phone":"+77011112233","purpose":"столик","message":"Здравствуйте"}`)
+	if err := a.confirm.Propose(context.Background(), "tg:42", nil, "contact_business", "Написать «Хинкальная»", "", args); err != nil {
+		t.Fatal(err)
+	}
+
+	a.incoming(d, r, "tg:42", "нет")
+	if got := wa.snapshot(); len(got) != 0 {
+		t.Fatalf("rejecting must not send: wa.sent = %v", got)
+	}
+
+	// A late "да" against the same (now-resolved) card must not send either.
+	a.incoming(d, r, "tg:42", "да")
+	if got := wa.snapshot(); len(got) != 0 {
+		t.Fatalf("да after нет must not send: wa.sent = %v", got)
+	}
+}
+
+// TestConfirmationArgumentChangeBurnsOldCard covers rule #3: proposing the
+// same owner+kind again with different arguments must burn the first card
+// — a late "да" against it must not send with the OLD arguments, and must
+// not touch the new one either (a specific card answers only itself).
+func TestConfirmationArgumentChangeBurnsOldCard(t *testing.T) {
+	wa := &fakeSender{}
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ok"}}},
+	}}
+	a, d, r := newConfirmTestApp(t, llm, wa)
+
+	argsA := json.RawMessage(`{"business":"A","phone":"+77011112233","purpose":"x","message":"to A"}`)
+	if err := a.confirm.Propose(context.Background(), "tg:42", nil, "contact_business", "Написать A", "", argsA); err != nil {
+		t.Fatal(err)
+	}
+	argsB := json.RawMessage(`{"business":"B","phone":"+77022223344","purpose":"x","message":"to B"}`)
+	if err := a.confirm.Propose(context.Background(), "tg:42", nil, "contact_business", "Написать B", "", argsB); err != nil {
+		t.Fatal(err)
+	}
+
+	a.incoming(d, r, "tg:42", "да")
+	got := wa.snapshot()
+	if len(got) != 1 || !strings.Contains(got[0], "+77022223344") {
+		t.Fatalf("да must resolve to the newest card (B), got wa.sent = %v", got)
 	}
 }
 

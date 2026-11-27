@@ -110,10 +110,14 @@ func Open(dir string) (*Store, error) {
 // (undecided, unexpired) action for the same owner+kind is marked
 // superseded first — rule: changing the arguments (a new business, a new
 // text, a new time) burns the old card instead of letting it still resolve
-// to the old arguments.
-func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary string) (Action, error) {
+// to the old arguments. supersededBatchIDs names the old action(s)' own
+// confirmation-card batch (internal/action), if one was ever bound via
+// BindBatch — the caller (internal/app) still has to disable that card
+// itself (action.Store.Cancel) so a stale tap on it reports expired
+// instead of silently doing nothing.
+func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary string) (newAction Action, supersededBatchIDs []string, err error) {
 	if strings.TrimSpace(owner) == "" || strings.TrimSpace(kind) == "" || strings.TrimSpace(summary) == "" {
-		return Action{}, errors.New("pending action needs owner, kind and summary")
+		return Action{}, nil, errors.New("pending action needs owner, kind and summary")
 	}
 	now := s.now()
 	s.mu.Lock()
@@ -123,6 +127,9 @@ func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary
 		if existing.Owner == owner && existing.Kind == kind && existing.active(now) {
 			existing.Decision = DecisionSuperseded
 			s.disk.Actions[id] = existing
+			if existing.BatchID != "" {
+				supersededBatchIDs = append(supersededBatchIDs, existing.BatchID)
+			}
 		}
 	}
 	a := Action{
@@ -131,9 +138,9 @@ func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary
 	}
 	s.disk.Actions[a.ID] = a
 	if err := s.saveLocked(); err != nil {
-		return Action{}, err
+		return Action{}, nil, err
 	}
-	return a, nil
+	return a, supersededBatchIDs, nil
 }
 
 // BindBatch records which internal/action confirmation-card batch resolves

@@ -2,44 +2,36 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/browserbase"
 	"github.com/rauan/ziz/internal/google"
 	"github.com/rauan/ziz/internal/i18n"
-	"github.com/rauan/ziz/internal/rich"
 )
-
-const myDataConfirmWindow = 15 * time.Minute
 
 // myDataManager owns the app-level privacy boundary: agent may request an
 // export or erasure, but it never receives OAuth credentials or raw stores.
+// Deletion confirmation (docs/security-audit-2026-11.md #9) is the common
+// pending-action mechanism (confirm.go) — RequestDelete only sends the
+// detailed plan and names a short card summary; it holds no token or state
+// of its own, unlike the ad-hoc confirm/cancel-token map this used to keep.
 type myDataManager struct {
-	a       *app
-	r       router
-	rich    *richManager
-	now     func() time.Time
-	mu      sync.Mutex
-	pending map[string]dataDeletePending
+	a   *app
+	r   router
+	now func() time.Time
 }
 
-type dataDeletePending struct {
-	token   string
-	expires time.Time
-}
-
-func (a *app) startMyData(r router, rm *richManager) {
+func (a *app) startMyData(r router) {
 	if a.exports == nil {
 		return
 	}
-	m := &myDataManager{a: a, r: r, rich: rm, now: a.now, pending: map[string]dataDeletePending{}}
+	m := &myDataManager{a: a, r: r, now: a.now}
 	a.myData = m
 	a.agent.SetMyData(m)
 }
@@ -108,78 +100,22 @@ func hasGoogleMail(scopes []string) bool {
 	return containsScope(scopes, google.ScopeGmailReadonly) || containsScope(scopes, google.ScopeGmailCompose) || containsScope(scopes, google.ScopeGmailSend)
 }
 
+// RequestDelete sends the detailed plan as its own message (localized,
+// since it's a real message to the person) and returns a short summary —
+// the confirmation card's entire visible text (confirm.go,
+// docs/security-audit-2026-11.md #9), so it must stay well under
+// rich.Choices.Validate's 160-rune title limit, unlike the plan itself.
 func (m *myDataManager) RequestDelete(ctx context.Context, owner string) (string, error) {
-	if m.rich == nil {
-		return "", errors.New("[internal note — do not quote, reply in the user's language] deletion confirmation is not available right now")
-	}
-	// plan is Russian regardless of owner's language on purpose: it's also
-	// the tool-result the model sees when it calls my_data(delete_all) —
-	// see internal/agent/mydata.go — and the model is told not to repeat
-	// it (the direct send below already shows the real message). The
-	// direct send itself uses sentPlan, in the owner's own language.
-	plan := "Будут удалены: история и факты, память, документы и сайты, напоминания, подключения, задачи и наблюдатели, записи групп только от твоего имени, онбординг и лист ожидания, логи обращений и usage, вход и история в мобильном приложении. Google-доступ будет отозван. Данные других людей и сообщения других участников групп не затронутся."
 	lang := m.a.userLang(owner)
-	sentPlan := i18n.T(lang, "mydata.delete_plan")
-	if err := m.r.Send(ctx, owner, sentPlan); err != nil {
+	if err := m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_plan")); err != nil {
 		return "", err
 	}
-	token, err := newMyDataConfirmToken()
-	if err != nil {
-		return "", err
-	}
-	m.mu.Lock()
-	m.pending[owner] = dataDeletePending{token: token, expires: m.now().Add(myDataConfirmWindow)}
-	m.mu.Unlock()
-	choices := rich.Choices{Title: i18n.T(lang, "mydata.delete_confirm_title"), Confirmation: true, Buttons: []rich.Choice{
-		{Label: i18n.T(lang, "mydata.delete_confirm_yes"), Value: "mydata_delete:" + token},
-		{Label: i18n.T(lang, "mydata.delete_confirm_no"), Value: "mydata_cancel:" + token},
-	}}
-	if err := m.rich.AskChoice(ctx, owner, nil, choices); err != nil {
-		m.mu.Lock()
-		delete(m.pending, owner)
-		m.mu.Unlock()
-		return "", err
-	}
-	return plan, nil
-}
-
-func newMyDataConfirmToken() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
-func (m *myDataManager) ConfirmDelete(owner string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	pending, ok := m.pending[owner]
-	return ok && pending.expires.After(m.now())
-}
-
-func (m *myDataManager) takeConfirmation(owner, token string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	pending, ok := m.pending[owner]
-	delete(m.pending, owner)
-	return ok && pending.token == token && pending.expires.After(m.now())
-}
-
-func (m *myDataManager) cancelConfirmation(owner, token string) bool {
-	m.mu.Lock()
-	pending, ok := m.pending[owner]
-	if !ok || pending.token != token || !pending.expires.After(m.now()) {
-		m.mu.Unlock()
-		return false
-	}
-	delete(m.pending, owner)
-	m.mu.Unlock()
-	return true
+	return i18n.T(lang, "mydata.delete_confirm_title"), nil
 }
 
 // HandleText makes the named privacy commands reliable without requiring a
-// model call. A destructive operation accepts only a resolved server button.
+// model call to even recognize them — "удали все мои данные" still goes
+// through the same pending-action confirmation as the my_data model tool.
 func (m *myDataManager) HandleText(ctx context.Context, owner, text string) bool {
 	// normalized is matched against these exact Russian phrases only —
 	// deliberately not translated, per instructions: the same actions
@@ -188,20 +124,6 @@ func (m *myDataManager) HandleText(ctx context.Context, owner, text string) bool
 	// path. Only the responses below are translated.
 	normalized := strings.ToLower(strings.Join(strings.Fields(text), " "))
 	lang := m.a.userLang(owner)
-	if token, approved, ok := myDataConfirmation(text); ok {
-		if !approved && m.cancelConfirmation(owner, token) {
-			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.cancelled"))
-			return true
-		}
-		if approved && m.takeConfirmation(owner, token) {
-			if _, err := m.erase(ctx, owner); err != nil {
-				_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_failed"))
-				return true
-			}
-			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_done"))
-			return true
-		}
-	}
 	switch normalized {
 	case "мои данные", "что ты обо мне знаешь":
 		// Not m.Summary(ctx, owner): that one is model-facing (tagged
@@ -215,7 +137,11 @@ func (m *myDataManager) HandleText(ctx context.Context, owner, text string) bool
 		}
 		return true
 	case "удали все мои данные":
-		if _, err := m.RequestDelete(ctx, owner); err != nil {
+		summary, err := m.RequestDelete(ctx, owner)
+		if err == nil && m.a.confirm != nil {
+			err = m.a.confirm.Propose(ctx, owner, nil, "my_data", summary, "", json.RawMessage(agent.MyDataDeleteAllArgs))
+		}
+		if err != nil || m.a.confirm == nil {
 			_ = m.r.Send(ctx, owner, i18n.T(lang, "mydata.delete_confirm_failed"))
 		}
 		return true
@@ -238,24 +164,6 @@ func (m *myDataManager) HandleText(ctx context.Context, owner, text string) bool
 	default:
 		return false
 	}
-}
-
-func myDataConfirmation(text string) (token string, approved, ok bool) {
-	text = strings.TrimSpace(text)
-	if !strings.HasPrefix(text, "[Нажал «") {
-		return "", false, false
-	}
-	_, value, found := strings.Cut(text, "] ")
-	if !found {
-		return "", false, false
-	}
-	if token, found = strings.CutPrefix(value, "mydata_delete:"); found && token != "" {
-		return token, true, true
-	}
-	if token, found = strings.CutPrefix(value, "mydata_cancel:"); found && token != "" {
-		return token, false, true
-	}
-	return "", false, false
 }
 
 // ownerDataEraser is the subset of *docstore.Store / *sites.Service that
@@ -295,11 +203,11 @@ func eraseOwnerData(s ownerDataEraser, owner string) (int, error) {
 	return n, err
 }
 
-func (m *myDataManager) Delete(ctx context.Context, owner, confirmation string) (string, error) {
-	token, approved, ok := myDataConfirmation(confirmation)
-	if !ok || !approved || !m.takeConfirmation(owner, token) {
-		return "", errors.New("[internal note — do not quote, reply in the user's language] deletion confirmation has expired")
-	}
+// Delete performs the real erasure. By the time this is called, the only
+// path in is Agent.RunConfirmedTool, strictly after a verified Да consumed
+// the matching pending action exactly once (confirm.go,
+// docs/security-audit-2026-11.md #9) — no confirmation token to check here.
+func (m *myDataManager) Delete(ctx context.Context, owner string) (string, error) {
 	return m.erase(ctx, owner)
 }
 

@@ -37,6 +37,14 @@ type toolCtx struct {
 	userText   string
 	taskID     string       // set during Agent.Advance: tools that start outreach/calls/reminders auto-link to this task
 	automation bool         // a recipe wake-up: irreversible/external actions are prohibited
+	// confirmed is true ONLY when Agent.RunConfirmedTool is invoking this
+	// call — i.e. strictly after internal/app's resolution of a verified
+	// Да consumed the matching pending.Action exactly once (see confirm.go,
+	// docs/security-audit-2026-11.md #9). A tool whose own schema has a
+	// "confirmed"-style argument (my_data's delete_all, web_task's resume)
+	// must gate its real effect on tc.confirmed, never on that argument —
+	// the model can set its own argument to anything, it can never set this.
+	confirmed bool
 	elder      *elder.Elder // set only in an elder-mode conversation (задача 19): restricts the tool set, see elderToolDefs
 	// toolsOverride (задача "desktop ux round 4" п.1/2), when set, replaces
 	// the usual group/elder tool-set selection entirely — used by

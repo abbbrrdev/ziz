@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -57,7 +56,8 @@ func (rm *richManager) SendBriefingNow(ctx context.Context, handle string) error
 }
 
 func (rm *richManager) ShowOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options) error {
-	return rm.showOptions(ctx, handle, msg, options, "")
+	_, err := rm.showOptions(ctx, handle, msg, options, "")
+	return err
 }
 
 // AskChoice renders compact server-owned buttons for a quick answer. It uses
@@ -72,30 +72,16 @@ func (rm *richManager) AskChoice(ctx context.Context, handle string, msg *group.
 	if choices.Confirmation {
 		kind = "button_confirm"
 	}
-	return rm.showOptions(ctx, handle, msg, rich.Options{Title: choices.Title, Items: items}, kind)
+	_, err := rm.showOptions(ctx, handle, msg, rich.Options{Title: choices.Title, Items: items}, kind)
+	return err
 }
 
 // showOptions creates the opaque action batch shared by detailed cards and
-// compact buttons. forcedKind is empty for the original show_options flow.
-func (rm *richManager) showOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options, forcedKind string) error {
-	// A mobile-originated turn captures the card as mobile "choices"/"link"
-	// instead of actually sending it — see mobileapi.Capture. The app has no
-	// groups, so this only ever applies to a personal card.
-	if msg == nil {
-		if cap, ok := mobileapi.CaptureFrom(ctx); ok && handle == cap.Owner {
-			items := make([]mobileapi.OptionItem, len(options.Items))
-			for i, it := range options.Items {
-				items[i] = mobileapi.OptionItem{Title: it.Title, Choice: it.Choice, URL: it.URL}
-			}
-			cap.AddOptions(options.Title, items)
-			return nil
-		}
-		// Went out for real over a messenger — still worth a plain-text line
-		// in the mobile journal, so the app's history shows it happened too.
-		if rm.a.mobile != nil {
-			_ = rm.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "messenger", Text: options.Text(), At: rm.a.now()})
-		}
-	}
+// compact buttons, and returns it — a zero Batch when the card went out
+// through a path with no real batch at all (a mobile capture, or any error)
+// — so confirmManager (confirm.go) can bind a pending action to it. forcedKind
+// is empty for the original show_options flow.
+func (rm *richManager) showOptions(ctx context.Context, handle string, msg *group.Message, options rich.Options, forcedKind string) (action.Batch, error) {
 	owner, groupID, author := handle, "", ""
 	if msg != nil {
 		groupID, author = handle, msg.Author.ID
@@ -137,32 +123,54 @@ func (rm *richManager) showOptions(ctx context.Context, handle string, msg *grou
 	// used to spam a fresh card each time).
 	signature := action.Signature(options.Title, labels)
 	if _, dup := rm.actions.RecentUnanswered(owner, groupID, author, signature, cardDedupWindow, rm.a.now()); dup {
-		return rich.ErrAlreadyShown
+		return action.Batch{}, rich.ErrAlreadyShown
 	}
 
 	batch, acts, err := rm.actions.CreateBatch(owner, groupID, author, signature, kind, options.Title, labels, payloads)
 	if err != nil {
-		return err
+		return action.Batch{}, err
+	}
+
+	// A mobile-originated turn captures the card as mobile "choices"/"link"
+	// instead of actually sending it — see mobileapi.Capture. The app has no
+	// groups, so this only ever applies to a personal card. The batch above
+	// still exists either way, so a tap on it resolves exactly like a
+	// Telegram button press (action.Store.Resolve by id) — see
+	// handleMobileSendMessage.
+	if msg == nil {
+		if cap, ok := mobileapi.CaptureFrom(ctx); ok && handle == cap.Owner {
+			items := make([]mobileapi.OptionItem, len(options.Items))
+			for i, it := range options.Items {
+				items[i] = mobileapi.OptionItem{Title: it.Title, Choice: acts[i].ID, URL: it.URL}
+			}
+			cap.AddOptions(options.Title, items)
+			return batch, nil
+		}
+		// Went out for real over a messenger — still worth a plain-text line
+		// in the mobile journal, so the app's history shows it happened too.
+		if rm.a.mobile != nil {
+			_ = rm.a.mobile.journal.Append(handle, mobileapi.JournalEntry{Role: "assistant", Channel: "messenger", Text: options.Text(), At: rm.a.now()})
+		}
 	}
 
 	switch {
 	case strings.HasPrefix(handle, "tg:") || strings.HasPrefix(handle, "tgg:"):
 		if strings.HasPrefix(kind, "button") && !rm.a.cfg.Buttons {
-			return rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
+			return batch, rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
 		}
-		return rm.showTelegram(ctx, handle, options, batch, acts, imageURL)
+		return batch, rm.showTelegram(ctx, handle, options, batch, acts, imageURL)
 	case strings.HasPrefix(handle, "wag:"):
-		return rm.showWhatsAppGroup(ctx, *msg, options)
+		return batch, rm.showWhatsAppGroup(ctx, *msg, options)
 	case strings.HasPrefix(handle, "wa:"):
 		if strings.HasPrefix(kind, "button") && (!rm.a.cfg.Buttons || len(options.Items) == 1) {
-			return rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
+			return batch, rm.r.Send(ctx, handle, numberedOptions(options, rm.a.userLang(handle)))
 		}
-		return rm.showWhatsAppPersonal(ctx, handle, options, batch, labels)
+		return batch, rm.showWhatsAppPersonal(ctx, handle, options, batch, labels)
 	default:
 		// iMessage (and any other handle this router doesn't special-case)
 		// has no buttons, poll or widget — PlainList is the entire message
 		// the person sees, hint included, so there is nothing else to send.
-		return rm.r.Send(ctx, handle, options.PlainList())
+		return batch, rm.r.Send(ctx, handle, options.PlainList())
 	}
 }
 
@@ -344,154 +352,4 @@ func optionsWithLinks(options rich.Options, lang string) string {
 	}
 	b.WriteString("\n\n" + i18n.T(lang, "rich.answer_with_number"))
 	return b.String()
-}
-
-// handleTelegramOption resolves a show_options button press (opt:<id>) and
-// feeds the chosen option back to the agent, exactly as if the person had
-// typed it. In a group, only the author of the request may choose.
-func (a *app) handleTelegramOption(ctx context.Context, d *dispatcher, r router, m telegram.Message, actionID string) {
-	owner, groupID, author := fmt.Sprintf("tg:%d", m.ChatID), "", ""
-	if m.ChatType == "group" || m.ChatType == "supergroup" {
-		groupID = fmt.Sprintf("tgg:%d", m.ChatID)
-		owner, author = groupID, fmt.Sprintf("tg:%d", m.UserID)
-	}
-	act, err := a.actions.Resolve(actionID, owner, groupID, author)
-	tapperLang := a.userLang(fmt.Sprintf("tg:%d", m.UserID))
-	switch {
-	case errors.Is(err, action.ErrForbidden):
-		name := firstNonEmpty(m.FirstName, m.Username)
-		_ = r.tg.AnswerCallbackAlert(ctx, m.CallbackID, i18n.T(tapperLang, "rich.choice_for_other", name))
-		return
-	case errors.Is(err, action.ErrExpired):
-		_ = r.tg.AnswerCallback(ctx, m.CallbackID, i18n.T(tapperLang, "rich.card_expired"))
-		return
-	case err != nil:
-		_ = r.tg.AnswerCallback(ctx, m.CallbackID, i18n.T(tapperLang, "rich.failed"))
-		return
-	}
-	if m.MessageID != 0 {
-		if err := r.tg.ClearMessageButtons(ctx, m.ChatID, m.MessageID); err != nil {
-			a.log.Warn("telegram: clear chosen buttons", "err", err)
-		}
-	}
-	_ = r.tg.AnswerCallback(ctx, m.CallbackID, "")
-	text := a.resolvedMessage(act)
-	if groupID == "" {
-		a.incomingNamed(d, r, owner, text, m.FirstName)
-		return
-	}
-	if manager, ok := a.agentGroupActions(); ok {
-		manager.Incoming(group.Message{
-			Channel: "telegram", GroupID: groupID,
-			Author:         group.Author{ID: author, Name: firstNonEmpty(m.FirstName, m.Username)},
-			Text:           text,
-			AddressedToZiz: true,
-		})
-	}
-}
-
-// handleTelegramWidgetQuery resolves a tap inside a live Telegram Widget
-// (task 14): the widget's own JS already sent the short internal/action id
-// via TelegramWidget.request, so this is ResolveWidget's job, not ours — we
-// only answer within Telegram's 15s window and, on success, feed the agent
-// the same payload a button press or typed reply would have. Widgets are
-// production-ready only in a private chat, so there is no group branch here.
-func (a *app) handleTelegramWidgetQuery(ctx context.Context, d *dispatcher, r router, m telegram.Message) {
-	owner := fmt.Sprintf("tg:%d", m.ChatID)
-	if a.kinoSeatmaps != nil {
-		if info, ok := a.kinoSeatmaps.get(m.ChatID, m.WidgetMessageID); ok {
-			a.handleKinoSeatmapTap(ctx, r, m, info)
-			return
-		}
-	}
-	act, err := a.actions.ResolveWidget(m.WidgetData, owner, m.ChatID, m.WidgetMessageID)
-	switch {
-	case errors.Is(err, action.ErrExpired):
-		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "expired")
-		return
-	case errors.Is(err, action.ErrForbidden), errors.Is(err, action.ErrNotFound):
-		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "forbidden")
-		return
-	case err != nil:
-		_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "error")
-		return
-	}
-	_ = r.tg.AnswerWidgetQuery(ctx, m.WidgetQueryID, "ok")
-	a.updateWidgetAfterTap(ctx, r, act)
-	a.incoming(d, r, owner, a.resolvedMessage(act))
-}
-
-// resolvedMessage wraps a resolved confirm-card choice in the note the
-// model must act on immediately ("[Нажал «Да» в карточке «<title>»] да") so
-// a tap behaves exactly like the person typing that line themselves — no
-// second confirmation. Any other card (plain options, numbered reply) is
-// fed back as-is: its payload already reads like a normal chosen answer.
-func (a *app) resolvedMessage(act action.Action) string {
-	b, ok := a.actions.Batch(act.BatchID)
-	if !ok || (b.Kind != "confirm" && b.Kind != "button_confirm") {
-		return act.Payload
-	}
-	display := act.Payload
-	for i, id := range b.Actions {
-		if id == act.ID && i < len(b.Labels) {
-			display = b.Labels[i]
-			break
-		}
-	}
-	return fmt.Sprintf("[Нажал «%s» в карточке «%s»] %s", display, b.Title, act.Payload)
-}
-
-// updateWidgetAfterTap makes the widget "come alive" after a tap: the
-// options template highlights the chosen row, the confirm template swaps
-// its buttons for the result — both from the SAME chat_data shape the
-// widget was created with (editMessageWidgetData replaces chat_data
-// wholesale, so this reads the last snapshot back rather than guessing it).
-// Best-effort: a failure here still lets the agent react normally in chat.
-func (a *app) updateWidgetAfterTap(ctx context.Context, r router, act action.Action) {
-	b, ok := a.actions.Batch(act.BatchID)
-	if !ok || b.WidgetMessageID == 0 {
-		return
-	}
-	var next string
-	switch widget.Kind(b.Kind) {
-	case widget.Options:
-		var data widget.OptionsData
-		if err := json.Unmarshal([]byte(b.WidgetData), &data); err != nil {
-			a.log.Warn("widget: decode options chat_data", "err", err)
-			return
-		}
-		data.Sel = act.ID
-		js, err := data.Marshal()
-		if err != nil {
-			a.log.Warn("widget: re-marshal options chat_data", "err", err)
-			return
-		}
-		next = js
-	case widget.Confirm:
-		var data widget.ConfirmData
-		if err := json.Unmarshal([]byte(b.WidgetData), &data); err != nil {
-			a.log.Warn("widget: decode confirm chat_data", "err", err)
-			return
-		}
-		if act.ID == data.YesID {
-			data.Done = "yes"
-		} else {
-			data.Done = "no"
-		}
-		js, err := data.Marshal()
-		if err != nil {
-			a.log.Warn("widget: re-marshal confirm chat_data", "err", err)
-			return
-		}
-		next = js
-	default:
-		return
-	}
-	if err := r.tg.EditWidgetData(ctx, b.WidgetChatID, b.WidgetMessageID, next, ""); err != nil {
-		a.log.Warn("widget: edit after tap", "err", err)
-		return
-	}
-	if err := a.actions.UpdateWidgetData(b.ID, next); err != nil {
-		a.log.Warn("widget: save updated chat_data", "err", err)
-	}
 }

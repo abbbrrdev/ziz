@@ -39,6 +39,7 @@ import (
 	"github.com/rauan/ziz/internal/mydata"
 	"github.com/rauan/ziz/internal/onboarding"
 	"github.com/rauan/ziz/internal/outreach"
+	"github.com/rauan/ziz/internal/pending"
 	"github.com/rauan/ziz/internal/people"
 	"github.com/rauan/ziz/internal/rates"
 	"github.com/rauan/ziz/internal/recipe"
@@ -198,6 +199,8 @@ type app struct {
 	mcpServers         []agent.MCPServer // kept for registerDocsRoutes' fact-check (задача 30b), built before the router exists
 	shortlinks         *shortlink.Store  // 📍 "на карте" links, instead of printing raw coordinates
 	actions            *action.Store
+	pending            *pending.Store  // docs/security-audit-2026-11.md #9 — see confirm.go
+	confirm            *confirmManager // same, nil unless richManager is (needs actions+pending)
 	groups             *group.Store
 	groupHistory       *grouphistory.Store // nil unless ZIZ_GROUP_CATCHUP=on
 	groupMu            sync.Mutex
@@ -279,6 +282,11 @@ func setup() (*app, error) {
 		return nil, fmt.Errorf("actions: %w", err)
 	}
 	a.actions = actionStore
+	pendingStore, err := pending.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("pending actions: %w", err)
+	}
+	a.pending = pendingStore
 	onboardingStore, err := onboarding.Open(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("onboarding: %w", err)
@@ -462,29 +470,8 @@ func setup() (*app, error) {
 			ag.SetCodeAgents(codeAgentsAdapter{a})
 		}
 	}
-	if cfg.Watchers {
-		watchStore, err := watch.Open(cfg.DataDir)
-		if err != nil {
-			return nil, fmt.Errorf("watchers: %w", err)
-		}
-		a.watches = watchStore
-	}
-	if cfg.Elder {
-		elderStore, err := elder.Open(cfg.DataDir)
-		if err != nil {
-			return nil, fmt.Errorf("elders: %w", err)
-		}
-		a.elders = elderStore
-		ag.SetElders(elderStore)
-	}
-	if cfg.Helpers {
-		helperStore, err := helpers.Open(cfg.DataDir)
-		if err != nil {
-			return nil, fmt.Errorf("helpers: %w", err)
-		}
-		a.helpers = helperStore
-		a.helperMeal = helpers.NewMealClassifier(cloudPhotoLLM(cfg, usageStore))
-		ag.SetHelperActions(newHelperManager(a))
+	if err := setupWatchersElderHelpers(a, ag, cfg, usageStore); err != nil {
+		return nil, err
 	}
 	if err := a.openMobileStores(cfg); err != nil {
 		return nil, err

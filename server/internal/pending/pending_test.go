@@ -27,7 +27,7 @@ func args(t *testing.T, v any) json.RawMessage {
 
 func TestCreateAndResolveApprove(t *testing.T) {
 	s := openTest(t)
-	a, err := s.Create("tg:1", "email_send_draft", "", args(t, map[string]string{"draft_id": "d1"}), "Письмо Асель: «Привет»")
+	a, _, err := s.Create("tg:1", "email_send_draft", "", args(t, map[string]string{"draft_id": "d1"}), "Письмо Асель: «Привет»")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestCreateAndResolveApprove(t *testing.T) {
 
 func TestResolveRejected(t *testing.T) {
 	s := openTest(t)
-	a, _ := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "X"}), "Написать X")
+	a, _, _ := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "X"}), "Написать X")
 	settled, err := s.Resolve(a.ID, "tg:1", false)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestResolveRejected(t *testing.T) {
 
 func TestResolveTwiceFails(t *testing.T) {
 	s := openTest(t)
-	a, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
+	a, _, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
 	if _, err := s.Resolve(a.ID, "tg:1", true); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestResolveTwiceFails(t *testing.T) {
 
 func TestResolveWrongOwner(t *testing.T) {
 	s := openTest(t)
-	a, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
+	a, _, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
 	if _, err := s.Resolve(a.ID, "tg:2", true); err != ErrForbidden {
 		t.Fatalf("err = %v, want ErrForbidden", err)
 	}
@@ -95,7 +95,7 @@ func TestResolveExpired(t *testing.T) {
 	s := openTest(t)
 	start := time.Now()
 	s.now = func() time.Time { return start }
-	a, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
+	a, _, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
 	s.now = func() time.Time { return start.Add(TTL + time.Minute) }
 	if _, err := s.Resolve(a.ID, "tg:1", true); err != ErrExpired {
 		t.Fatalf("err = %v, want ErrExpired", err)
@@ -107,13 +107,19 @@ func TestResolveExpired(t *testing.T) {
 // than let it still approve the old arguments.
 func TestCreateSupersedesSameOwnerKind(t *testing.T) {
 	s := openTest(t)
-	first, _ := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "A"}), "Написать A")
-	second, err := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "B"}), "Написать B")
+	first, _, _ := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "A"}), "Написать A")
+	if err := s.BindBatch(first.ID, "batch-a"); err != nil {
+		t.Fatal(err)
+	}
+	second, superseded, err := s.Create("tg:1", "contact_business", "", args(t, map[string]string{"business": "B"}), "Написать B")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.ID == second.ID {
 		t.Fatal("expected a new id")
+	}
+	if len(superseded) != 1 || superseded[0] != "batch-a" {
+		t.Fatalf("superseded batch ids = %v, want [batch-a] — internal/app needs this to also disable the old card", superseded)
 	}
 	if _, err := s.Resolve(first.ID, "tg:1", true); err != ErrSuperseded {
 		t.Fatalf("resolving the superseded card: err = %v, want ErrSuperseded", err)
@@ -124,13 +130,28 @@ func TestCreateSupersedesSameOwnerKind(t *testing.T) {
 	}
 }
 
+// TestCreateSupersedingUnboundActionReportsNoBatch covers superseding an
+// action whose card was never shown (Propose failed between Create and
+// BindBatch) — there's no card to disable, so no batch id is reported.
+func TestCreateSupersedingUnboundActionReportsNoBatch(t *testing.T) {
+	s := openTest(t)
+	s.Create("tg:1", "contact_business", "", args(t, 1), "A")
+	_, superseded, err := s.Create("tg:1", "contact_business", "", args(t, 1), "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(superseded) != 0 {
+		t.Fatalf("superseded = %v, want none (the old action was never bound to a card)", superseded)
+	}
+}
+
 // A different owner, or a different kind for the same owner, must not be
 // superseded by an unrelated Create.
 func TestCreateDoesNotSupersedeOtherOwnerOrKind(t *testing.T) {
 	s := openTest(t)
-	other, _ := s.Create("tg:2", "contact_business", "", args(t, 1), "X")
-	diffKind, _ := s.Create("tg:1", "hold_for_me", "", args(t, 1), "Y")
-	_, _ = s.Create("tg:1", "contact_business", "", args(t, 1), "Z")
+	other, _, _ := s.Create("tg:2", "contact_business", "", args(t, 1), "X")
+	diffKind, _, _ := s.Create("tg:1", "hold_for_me", "", args(t, 1), "Y")
+	_, _, _ = s.Create("tg:1", "contact_business", "", args(t, 1), "Z")
 	if a, _ := s.Get(other.ID); a.Decision != "" {
 		t.Fatal("other owner's action was superseded")
 	}
@@ -141,7 +162,7 @@ func TestCreateDoesNotSupersedeOtherOwnerOrKind(t *testing.T) {
 
 func TestBindAndFindByBatch(t *testing.T) {
 	s := openTest(t)
-	a, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
+	a, _, _ := s.Create("tg:1", "contact_business", "", args(t, 1), "X")
 	if err := s.BindBatch(a.ID, "batch1"); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +188,7 @@ func TestOpenPersistsAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := s1.Create("tg:1", "contact_business", "task1", args(t, map[string]string{"business": "A"}), "X")
+	a, _, err := s1.Create("tg:1", "contact_business", "task1", args(t, map[string]string{"business": "A"}), "X")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +210,7 @@ func TestCreateValidation(t *testing.T) {
 	for _, c := range []struct{ owner, kind, summary string }{
 		{"", "k", "s"}, {"o", "", "s"}, {"o", "k", ""},
 	} {
-		if _, err := s.Create(c.owner, c.kind, "", args(t, 1), c.summary); err == nil {
+		if _, _, err := s.Create(c.owner, c.kind, "", args(t, 1), c.summary); err == nil {
 			t.Fatalf("expected error for %+v", c)
 		}
 	}

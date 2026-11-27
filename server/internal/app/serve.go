@@ -93,6 +93,10 @@ func serve(ctx context.Context, plugins []Channel) error {
 		rm = newRichManager(a, r, groups)
 		a.agent.SetRichActions(rm)
 		a.agent.SetBriefingSender(rm)
+		if a.pending != nil {
+			a.confirm = newConfirmManager(a, rm)
+			a.agent.SetConfirmGate(a.confirm)
+		}
 	}
 	if (a.cfg.Photos || a.cfg.PhotoShop) && rm != nil {
 		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg, a.usage)), a.photoShop)
@@ -151,7 +155,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 	if err := a.registerRoutes(ctx, d, r, &wg); err != nil {
 		return err
 	}
-	a.startMyData(r, rm)
+	a.startMyData(r)
 
 	if err := a.startWatchers(ctx, d, r, &wg); err != nil {
 		return err

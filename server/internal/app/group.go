@@ -154,10 +154,13 @@ func (m *groupManager) Incoming(msg group.Message) {
 			}
 		}
 	}
-	// A clean "1"–"8" reply to a show_options card this person was shown.
+	// A clean "1"–"8" reply, or a да/нет reply to a confirm card, this
+	// person was shown.
 	if m.a.actions != nil {
 		if act, err := m.a.actions.ResolveNumber(msg.GroupID, msg.GroupID, msg.Author.ID, msg.Text); err == nil {
-			msg.Text, msg.AddressedToZiz = m.a.resolvedMessage(act), true
+			msg.Text, msg.AddressedToZiz = m.a.resolveAction(m.d.ctx, act), true
+		} else if act, err := m.a.actions.ResolveWord(msg.GroupID, msg.GroupID, msg.Author.ID, msg.Text); err == nil {
+			msg.Text, msg.AddressedToZiz = m.a.resolveAction(m.d.ctx, act), true
 		}
 	}
 	if !msg.AddressedToZiz && !msg.ReplyToZiz {

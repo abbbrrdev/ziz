@@ -91,6 +91,22 @@ func (a *Agent) RunConfirmedTool(ctx context.Context, kind, owner, taskID string
 	if !ok {
 		return nil, fmt.Errorf("unknown tool %s", kind)
 	}
-	tc := toolCtx{handle: owner, now: time.Now().In(a.loc), taskID: taskID}
+	tc := toolCtx{handle: owner, now: time.Now().In(a.loc), taskID: taskID, confirmed: true}
 	return t.run(ctx, a, tc, args)
+}
+
+// ProposePendingAction lets a tool with its own bespoke two-phase protocol
+// (my_data's delete_all action, web_task's confirmed resume) show a
+// confirmation card itself, from inside its own run — for a plain
+// tool.confirmSummary-gated tool (see invoke), the dispatcher already does
+// this uniformly and a tool never needs to call it directly. args is
+// whatever RunConfirmedTool should replay on approval — not necessarily
+// this call's own input (my_data, for one, replays a fixed
+// {"action":"delete_all"} with tc.confirmed doing the gating, never a
+// "confirmed" field the model could set itself).
+func (a *Agent) ProposePendingAction(ctx context.Context, tc toolCtx, kind, summary string, args json.RawMessage) error {
+	if a.confirmGate == nil {
+		return errNoConfirmGate
+	}
+	return a.confirmGate.Propose(ctx, tc.handle, tc.group, kind, summary, tc.taskID, args)
 }
