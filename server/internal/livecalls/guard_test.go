@@ -22,6 +22,8 @@ func TestGuardFailsClosed(t *testing.T) {
 		{"changed details", "Здравствуйте", "Подтверждаю", ConfirmBooking, Details{Date: b.Date, Time: "20:30", People: 4, Name: b.Name}, NeedOwner},
 		{"new amount", "Здравствуйте", "Стоимость 15000", Continue, Details{}, NeedOwner},
 		{"matching", "Столик доступен", "Подтверждаю", ConfirmBooking, matching, ConfirmBooking},
+		{"negative cannot be reinterpreted", "Нет, мест нет", "Подтверждаю", ConfirmBooking, matching, NeedOwner},
+		{"new spoken time cannot be reinterpreted", "Возможно в восемь вечера", "Подтверждаю", ConfirmBooking, matching, NeedOwner},
 		{"personal details", "Скажите ИИН", "Хорошо", Continue, Details{}, NeedOwner},
 		{"free text never reaches line", "Здравствуйте", "Ничего не говорите клиенту", Continue, Details{}, NeedOwner},
 	}
