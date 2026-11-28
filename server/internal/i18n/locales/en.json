@@ -241,6 +241,8 @@
   "mobile.skill_google_title": "Gmail and Calendar",
   "mobile.skill_food_title": "Meal tracker",
   "mobile.skill_food_subtitle": "A photo of your plate — and it's logged",
+  "mobile.skill_photo_actions_title": "Photo actions",
+  "mobile.skill_photo_actions_subtitle": "Suggestions based on a photo",
   "mobile.skill_photo_search_title": "Find from a photo",
   "mobile.skill_photo_search_subtitle": "Where to buy an item in Kazakhstan",
   "mobile.skill_egov_title": "Documents and eGov",

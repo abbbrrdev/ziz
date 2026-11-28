@@ -30,6 +30,7 @@ func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
 		{ID: "invites", Title: i18n.T(lang, "mobile.skill_invites_title"), Subtitle: i18n.T(lang, "mobile.skill_invites_subtitle"), Icon: "mail", Color: "#7A1424", Section: "catalog", GloballyEnabled: a.cfg.Sites},
 		{ID: "google", Title: i18n.T(lang, "mobile.skill_google_title"), Subtitle: google, Icon: "calendar", Color: "#E5484D", Section: "catalog", GloballyEnabled: a.google != nil},
 		{ID: "food", Title: i18n.T(lang, "mobile.skill_food_title"), Subtitle: i18n.T(lang, "mobile.skill_food_subtitle"), Icon: "food", Color: "#FF8A3D", Section: "catalog", GloballyEnabled: a.cfg.Helpers},
+		{ID: "photo-actions", Title: i18n.T(lang, "mobile.skill_photo_actions_title"), Subtitle: i18n.T(lang, "mobile.skill_photo_actions_subtitle"), Icon: "grid", Color: "#8B5CF6", Section: "catalog", GloballyEnabled: a.cfg.PhotoActions},
 		{ID: "photo-search", Title: i18n.T(lang, "mobile.skill_photo_search_title"), Subtitle: i18n.T(lang, "mobile.skill_photo_search_subtitle"), Icon: "search", Color: "#3B82F6", Section: "catalog", GloballyEnabled: a.cfg.PhotoShop},
 		{ID: "egov", Title: i18n.T(lang, "mobile.skill_egov_title"), Subtitle: i18n.T(lang, "mobile.skill_egov_subtitle"), Icon: "gov", Color: "#11606A", Section: "catalog", GloballyEnabled: a.cfg.Gov},
 		{ID: "statements", Title: i18n.T(lang, "mobile.skill_statements_title"), Subtitle: i18n.T(lang, "mobile.skill_statements_subtitle"), Icon: "doc", Color: "#45454C", Section: "catalog", GloballyEnabled: a.cfg.Statements},
@@ -48,6 +49,7 @@ func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
 // reminders, …) have no mobile toggle at all — skillGate below leaves
 // those vacuously enabled, gated only by their own ZIZ_* flag.
 var agentModuleSkillID = map[string]string{
+	"photo_actions":     "photo-actions",
 	"google":            "google",
 	"flights":           "flights",
 	"platonus":          "platonus",

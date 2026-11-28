@@ -242,6 +242,8 @@
   "mobile.skill_google_title": "Gmail и Календарь",
   "mobile.skill_food_title": "Трекер питания",
   "mobile.skill_food_subtitle": "Фото тарелки — и запись готова",
+  "mobile.skill_photo_actions_title": "Действия по фото",
+  "mobile.skill_photo_actions_subtitle": "Предложения на основе содержимого фото",
   "mobile.skill_photo_search_title": "Найти по фото",
   "mobile.skill_photo_search_subtitle": "Где купить вещь в Казахстане",
   "mobile.skill_egov_title": "Документы и eGov",
