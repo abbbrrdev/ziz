@@ -65,7 +65,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `mcp.md` — минимальный клиент MCP
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`)
 - `osm.md` — заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
-- `voice.md` — звонки на stdlib, SIP/UDP; `ZIZ_LIVE_CALLS=on` пока только карточка, фильтрованный SIP не подключён (задача 56)
+- `voice.md` — звонки на stdlib, SIP/UDP; `ZIZ_LIVE_CALLS=on` включает экспериментальный фильтрованный SIP; hold и повтор ещё не подключены (задача 56)
 - `desktop.md` — `internal/desktop`: управление компьютером только через agent-desktop
 - `document-templates.md` — документ по образцу с компьютера (`ZIZ_DOC_TEMPLATES=on`)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
