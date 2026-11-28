@@ -42,6 +42,9 @@ func (m *photoManager) actionPhoto(ctx context.Context, owner string, msg *group
 		return false
 	}
 	lang := m.a.userLang(user)
+	if lang == "" {
+		lang = "ru"
+	}
 	in, err := photo.Normalize(photo.Input{Bytes: image, MIME: mime, Caption: caption})
 	if err != nil {
 		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.cant_parse_image", err.Error()))

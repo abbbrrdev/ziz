@@ -99,6 +99,17 @@
   "watch.price_line": "\nPrice: %.0f ₸",
   "watch.open_line": "\nOpen: %s",
   "watch.stop_hint": "\n\nSay \"stop watching %s\" if it's no longer relevant.",
+  "photo_action.uncertain": "I'm not sure I understood the photo correctly. What does it show?",
+  "photo_action.unreadable": "I couldn't read the photo. Please send a clearer one.",
+  "photo_action.bill_private": "The bill total is %.2f %s. Who would you like to split it with?",
+  "photo_action.ask_date": "What date and time should I add the event for?",
+  "photo_action.ask_due": "What is the payment due date?",
+  "photo_action.event_confirm": "Add “%s” to your calendar and remind you 2 hours before?",
+  "photo_action.fine_confirm": "Bill: %s, %.2f %s, due %s. Remind you 3 days before? You pay it yourself.",
+  "photo_action.event_reminder": "In 2 hours: %s.",
+  "photo_action.fine_reminder": "Payment is due in 3 days: %s, %.2f %s, %s. You will need to pay it yourself.",
+  "photo_action.yes": "Yes",
+  "photo_action.no": "No",
   "photo.receipt_action_title": "What should I do with the receipt?",
   "photo.receipt_split_equal": "Split evenly",
   "photo.dismiss": "No thanks",
@@ -436,5 +447,6 @@
   "heroes.voice_save_failed": "Could not save the voice reply",
   "mobile.sites_disabled": "Sites are disabled",
   "mobile.body_read_failed": "Could not read the request body",
-  "operator.ticket_taken": "Ticket taken"
+  "operator.ticket_taken": "Ticket taken",
+  "photo_action.too_soon": "The event is less than two hours away, so a two-hour reminder is no longer possible. Please check the time."
 }

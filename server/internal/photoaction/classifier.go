@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -59,6 +60,9 @@ type Classification struct {
 // Parse rejects malformed, partial or non-schema JSON without retaining its contents.
 func Parse(raw string) Classification {
 	fallback := Classification{Kind: Other}
+	if len(raw) > 65536 {
+		return fallback
+	}
 	var c Classification
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -84,10 +88,32 @@ func Parse(raw string) Classification {
 	}
 	// Require all top-level fields, including zero confidence and an object fields.
 	var envelope map[string]json.RawMessage
-	if json.Unmarshal([]byte(raw), &envelope) != nil || len(envelope) != 3 || len(bytes.TrimSpace(envelope["fields"])) == 0 || bytes.Equal(bytes.TrimSpace(envelope["fields"]), []byte("null")) || len(envelope["confidence"]) == 0 {
+	if json.Unmarshal([]byte(raw), &envelope) != nil || len(envelope) != 3 || len(bytes.TrimSpace(envelope["fields"])) == 0 || bytes.Equal(bytes.TrimSpace(envelope["fields"]), []byte("null")) || len(envelope["confidence"]) == 0 || bytes.Equal(bytes.TrimSpace(envelope["confidence"]), []byte("null")) {
+		return fallback
+	}
+	if !safeFields(c.Fields) {
 		return fallback
 	}
 	return c
+}
+
+var sensitiveNumber = regexp.MustCompile(`(?:\d[ -]?){11,18}\d`)
+
+func safeFields(f Fields) bool {
+	values := []string{f.Summary, f.Title, f.StartsAt, f.Address, f.DueAt, f.Payee, f.Reference, f.Currency, f.Translation}
+	for _, it := range f.Items {
+		values = append(values, it.Name)
+	}
+	for _, event := range f.Events {
+		values = append(values, event.Title, event.StartsAt, event.Address)
+	}
+	values = append(values, f.Recommendations...)
+	for _, value := range values {
+		if len(value) > 4000 || sensitiveNumber.MatchString(value) {
+			return false
+		}
+	}
+	return true
 }
 
 //go:embed prompts/photo_action.md

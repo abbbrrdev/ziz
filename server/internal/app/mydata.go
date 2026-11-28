@@ -349,6 +349,22 @@ func (m *myDataManager) deleteOwnedStores(ctx context.Context, owner string, rem
 	if m.a.onboarding != nil {
 		remove("onboarding and waitlist", func() (int, error) { return 1, m.a.onboarding.DeleteUser(owner) })
 	}
+	if m.a.pending != nil {
+		remove("pending actions", func() (int, error) {
+			batches, err := m.a.pending.ForgetOwner(owner)
+			if err != nil {
+				return 0, err
+			}
+			if m.a.actions != nil {
+				for _, id := range batches {
+					if err := m.a.actions.DeleteBatch(id); err != nil {
+						return 0, err
+					}
+				}
+			}
+			return len(batches), nil
+		})
+	}
 	if m.a.actions != nil {
 		remove("pending cards", func() (int, error) { return m.a.actions.DeleteOwner(owner) })
 	}

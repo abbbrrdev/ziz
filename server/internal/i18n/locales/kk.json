@@ -98,6 +98,17 @@
   "watch.price_line": "\nБағасы: %.0f ₸",
   "watch.open_line": "\nАшу: %s",
   "watch.stop_hint": "\n\nЕнді керек болмаса, «%s бақылауын тоқтат» деп айт.",
+  "photo_action.uncertain": "Суретті дұрыс түсінгеніме сенімді емеспін. Онда не бейнеленген?",
+  "photo_action.unreadable": "Суретті анық көре алмадым. Анығырақ сурет жіберші.",
+  "photo_action.bill_private": "Чек сомасы: %.2f %s. Кіммен бөлісеміз?",
+  "photo_action.ask_date": "Оқиғаны қай күнге және сағат нешеге қосайын?",
+  "photo_action.ask_due": "Қай күнге дейін төлеу керек?",
+  "photo_action.event_confirm": "«%s» оқиғасын күнтізбеге қосып, 2 сағат бұрын еске салайын ба?",
+  "photo_action.fine_confirm": "Түбіртек: %s, %.2f %s, мерзімі %s. 3 күн бұрын еске салайын ба? Төлемді өзіңіз жасайсыз.",
+  "photo_action.event_reminder": "2 сағаттан кейін: %s.",
+  "photo_action.fine_reminder": "Төлеу мерзіміне 3 күн қалды: %s, %.2f %s, %s. Төлемді өзің жасауың керек.",
+  "photo_action.yes": "Иә",
+  "photo_action.no": "Жоқ",
   "photo.receipt_action_title": "Чекпен не істейік?",
   "photo.receipt_split_equal": "Теңдей бөлу",
   "photo.dismiss": "Қажет емес",
@@ -435,5 +446,6 @@
   "heroes.voice_save_failed": "Дауыстық жауапты сақтау мүмкін болмады",
   "mobile.sites_disabled": "Сайттар өшірулі",
   "mobile.body_read_failed": "Сұрау денесін оқу мүмкін болмады",
-  "operator.ticket_taken": "Өтінім алынды"
+  "operator.ticket_taken": "Өтінім алынды",
+  "photo_action.too_soon": "Оқиғаға екі сағаттан аз қалды — 2 сағат бұрын еске салу мүмкін емес. Уақытты нақтылаңыз."
 }

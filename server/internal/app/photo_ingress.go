@@ -79,7 +79,7 @@ func (a *app) processIncomingPhoto(d *dispatcher, r router, handle string, image
 	// once (never written to disk) and logged straight to its journal —
 	// задача 24, see internal/app/helpers_checkin.go. It never reaches the
 	// generic ZIZ_PHOTOS classifier below.
-	if a.helperMealPhotoCheckIn(d.ctx, r, handle, image, mime, caption) {
+	if !(a.cfg != nil && a.cfg.PhotoActions && genericPhotoCaption(caption) && a.skillGate(handle, "photo_actions")) && a.helperMealPhotoCheckIn(d.ctx, r, handle, image, mime, caption) {
 		return
 	}
 	if a.photos == nil {

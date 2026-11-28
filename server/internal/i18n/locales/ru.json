@@ -100,6 +100,17 @@
   "watch.price_line": "\nЦена: %.0f ₸",
   "watch.open_line": "\nОткрыть: %s",
   "watch.stop_hint": "\n\nСкажи «хватит следить за %s», если больше не актуально.",
+  "photo_action.uncertain": "Не уверен, что правильно понял фото. Подскажи, что на нём?",
+  "photo_action.unreadable": "Не удалось разобрать фото. Пришли, пожалуйста, более чёткое.",
+  "photo_action.bill_private": "Сумма чека: %.2f %s. С кем разделить?",
+  "photo_action.ask_date": "На какую дату и время добавить событие?",
+  "photo_action.ask_due": "До какой даты нужно оплатить?",
+  "photo_action.event_confirm": "Добавить «%s» в календарь и напомнить за 2 часа?",
+  "photo_action.fine_confirm": "Квитанция: %s, %.2f %s, срок %s. Напомнить за 3 дня? Оплачиваешь самостоятельно.",
+  "photo_action.event_reminder": "Через 2 часа: %s.",
+  "photo_action.fine_reminder": "Через 3 дня срок оплаты: %s, %.2f %s, %s. Оплатить нужно самостоятельно.",
+  "photo_action.yes": "Да",
+  "photo_action.no": "Нет",
   "photo.receipt_action_title": "Что сделать с чеком?",
   "photo.receipt_split_equal": "Разделить поровну",
   "photo.dismiss": "Не надо",
@@ -437,5 +448,6 @@
   "heroes.voice_save_failed": "Не удалось сохранить голосовой ответ",
   "mobile.sites_disabled": "Сайты выключены",
   "mobile.body_read_failed": "Не получилось прочитать тело запроса",
-  "operator.ticket_taken": "Заявка взята"
+  "operator.ticket_taken": "Заявка взята",
+  "photo_action.too_soon": "До события меньше двух часов — напоминание за 2 часа уже невозможно. Уточни время."
 }

@@ -72,8 +72,13 @@ func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg 
 				reply(i18n.T(lang, "photo_action.ask_date"))
 				return
 			}
+			if !at.Add(-2 * time.Hour).After(m.now()) {
+				reply(i18n.T(lang, "photo_action.too_soon"))
+				return
+			}
 			lines = append(lines, e.Title+" — "+e.StartsAt+" "+e.Address)
 		}
+		c.Fields = photoaction.Fields{Events: c.Fields.Events}
 		m.proposePhotoAction(ctx, owner, msg, lang, c, i18n.T(lang, "photo_action.event_confirm", strings.Join(lines, "; ")))
 	case photoaction.Fine, photoaction.Invoice:
 		due, err := time.ParseInLocation(time.DateOnly, f.DueAt, m.a.cfg.Location)
@@ -81,7 +86,11 @@ func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg 
 			reply(i18n.T(lang, "photo_action.ask_due"))
 			return
 		}
-		summary := i18n.T(lang, "photo_action.fine_confirm", f.Payee, f.Total, fallbackCurrency(f.Currency), f.DueAt, f.Reference)
+		summary := i18n.T(lang, "photo_action.fine_confirm", f.Payee, f.Total, fallbackCurrency(f.Currency), f.DueAt)
+		if f.Reference != "" {
+			reply(f.Reference)
+		}
+		c.Fields = photoaction.Fields{Payee: f.Payee, Total: f.Total, Currency: f.Currency, DueAt: f.DueAt}
 		m.proposePhotoAction(ctx, owner, msg, lang, c, summary)
 	default:
 		text := strings.TrimSpace(f.Summary)
@@ -98,7 +107,11 @@ func (m *photoManager) proposePhotoAction(ctx context.Context, owner string, msg
 	}
 	raw, err := json.Marshal(c)
 	if err == nil {
-		err = m.a.confirm.Propose(ctx, owner, msg, "photo_action", summary, "", raw)
+		actor := owner
+		if msg != nil {
+			actor = msg.Author.ID
+		}
+		err = m.a.confirm.Propose(ctx, owner, msg, "photo_action", summary, actor, raw)
 	}
 	if err != nil {
 		m.photoActionReply(ctx, owner, msg, i18n.T(lang, "photo.show_actions_failed"))
@@ -116,7 +129,7 @@ func (a *app) runConfirmedPhotoAction(ctx context.Context, owner string, raw jso
 		count := 0
 		for _, e := range c.Fields.Events {
 			at, err := parsePhotoTime(e.StartsAt, a.cfg.Location, true)
-			if err != nil || !at.After(a.now()) {
+			if err != nil || !at.Add(-2*time.Hour).After(a.now()) {
 				return fmt.Sprintf("[photo action: %d events created; invalid time]", count)
 			}
 			busy, err := provider.FreeBusy(ctx, at, at.Add(time.Hour))
