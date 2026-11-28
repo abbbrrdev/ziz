@@ -63,6 +63,9 @@ func SafeResponse(text, lang string) bool {
 			return false
 		}
 		if unicode.Is(unicode.Cyrillic, r) {
+			if lang == "en" {
+				return false
+			}
 			cyrillic = true
 		}
 		if (lang == "ru" || lang == "kk") && unicode.Is(unicode.Latin, r) {

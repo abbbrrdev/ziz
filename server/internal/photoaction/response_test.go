@@ -59,3 +59,9 @@ func TestResponseRejectsWrongLanguageAndDescription(t *testing.T) {
 		})
 	}
 }
+
+func TestSafeResponseRejectsRussianForEnglish(t *testing.T) {
+	if SafeResponse("Чай — 500", "en") {
+		t.Fatal("wrong language accepted")
+	}
+}
