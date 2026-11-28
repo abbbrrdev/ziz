@@ -450,5 +450,13 @@
   "mobile.body_read_failed": "Сұрау денесін оқу мүмкін болмады",
   "operator.ticket_taken": "Өтінім алынды",
   "photo_action.too_soon": "Оқиғаға екі сағаттан аз қалды — 2 сағат бұрын еске салу мүмкін емес. Уақытты нақтылаңыз.",
-  "mobile.skill_enabled_required": "enabled мәнін көрсетіңіз."
+  "mobile.skill_enabled_required": "enabled мәнін көрсетіңіз.",
+  "live_call.dialing": "📞 Қоңырау шалудамын…",
+  "live_call.talking": "📞 Сөйлесіп жатырмын…",
+  "live_call.unconfirmed": "Қоңырау аяқталды; нәтиже расталмады.",
+  "live_call.booked": "✅ Брондалды: %s, %s %s, %d адам, %s",
+  "live_call.no_answer": "Қоңырауға жауап берілмеді.",
+  "live_call.not_started": "Қоңырау басталмады.",
+  "live_call.quiet": "Тыныштық уақыты: қоңырау басталмады.",
+  "live_call.quota": "Күнделікті қоңырау лимиті таусылды."
 }

@@ -352,6 +352,8 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 		a.startCodeAgents(ctx, d, wg)
 	}
 
+	a.startFilteredCalls(ctx, r)
+
 	if svc := newCalls(a.cfg, a.log); svc != nil {
 		if err := svc.Enabled(); err != nil {
 			a.log.Warn("calls disabled", "reason", err)

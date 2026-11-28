@@ -451,5 +451,13 @@
   "mobile.body_read_failed": "Could not read the request body",
   "operator.ticket_taken": "Ticket taken",
   "photo_action.too_soon": "The event is less than two hours away, so a two-hour reminder is no longer possible. Please check the time.",
-  "mobile.skill_enabled_required": "Provide enabled."
+  "mobile.skill_enabled_required": "Provide enabled.",
+  "live_call.dialing": "📞 Dialing…",
+  "live_call.talking": "📞 Talking…",
+  "live_call.unconfirmed": "Call ended; the outcome is unconfirmed.",
+  "live_call.booked": "✅ Booked: %s, %s %s, %d people, %s",
+  "live_call.no_answer": "No answer.",
+  "live_call.not_started": "The call did not start.",
+  "live_call.quiet": "Quiet hours: the call did not start.",
+  "live_call.quota": "Daily call limit reached."
 }

@@ -452,5 +452,13 @@
   "mobile.body_read_failed": "Не получилось прочитать тело запроса",
   "operator.ticket_taken": "Заявка взята",
   "photo_action.too_soon": "До события меньше двух часов — напоминание за 2 часа уже невозможно. Уточни время.",
-  "mobile.skill_enabled_required": "Нужно указать enabled."
+  "mobile.skill_enabled_required": "Нужно указать enabled.",
+  "live_call.dialing": "📞 Набираю…",
+  "live_call.talking": "📞 Разговариваю…",
+  "live_call.unconfirmed": "Звонок завершён; итог не подтверждён.",
+  "live_call.booked": "✅ Забронировано: %s, %s %s, %d чел., %s",
+  "live_call.no_answer": "Не удалось дозвониться.",
+  "live_call.not_started": "Звонок не начался.",
+  "live_call.quiet": "Тихие часы: звонок не начался.",
+  "live_call.quota": "Дневной лимит звонков исчерпан."
 }
