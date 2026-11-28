@@ -27,6 +27,7 @@ func (a *app) mobileSkillDefs(handle string) []mobileapi.SkillDef {
 	}
 	return []mobileapi.SkillDef{
 		{ID: "calls", Title: i18n.T(lang, "mobile.skill_calls_title"), Subtitle: i18n.T(lang, "mobile.skill_calls_subtitle"), Icon: "phone", Color: "#2FA35A", Section: "catalog", GloballyEnabled: outreachOn},
+		{ID: "live-calls", Title: i18n.T(lang, "mobile.skill_live_calls_title"), Subtitle: i18n.T(lang, "mobile.skill_live_calls_subtitle"), Icon: "phone", Color: "#2FA35A", Section: "catalog", GloballyEnabled: a.cfg.LiveCalls},
 		{ID: "invites", Title: i18n.T(lang, "mobile.skill_invites_title"), Subtitle: i18n.T(lang, "mobile.skill_invites_subtitle"), Icon: "mail", Color: "#7A1424", Section: "catalog", GloballyEnabled: a.cfg.Sites},
 		{ID: "google", Title: i18n.T(lang, "mobile.skill_google_title"), Subtitle: google, Icon: "calendar", Color: "#E5484D", Section: "catalog", GloballyEnabled: a.google != nil},
 		{ID: "food", Title: i18n.T(lang, "mobile.skill_food_title"), Subtitle: i18n.T(lang, "mobile.skill_food_subtitle"), Icon: "food", Color: "#FF8A3D", Section: "catalog", GloballyEnabled: a.cfg.Helpers},
@@ -55,6 +56,7 @@ var agentModuleSkillID = map[string]string{
 	"platonus":          "platonus",
 	"bookings_outreach": "calls",
 	"calls":             "calls",
+	"live_calls":        "live-calls",
 	"helpers":           "food",
 }
 

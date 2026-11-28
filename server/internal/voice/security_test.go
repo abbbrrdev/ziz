@@ -3,7 +3,7 @@ package voice
 import "testing"
 
 func TestCallsFailClosedInTestMode(t *testing.T) {
-	s := &Service{Mode: ModeTest, TestTo: "invalid", Acc: Account{User: "u", Password: "p"}}
+	s := &Service{Direct: true, Mode: ModeTest, TestTo: "invalid", Acc: Account{User: "u", Password: "p"}}
 	s.RT.Key = "key"
 	if s.Enabled() == nil {
 		t.Fatal("invalid test number accepted")

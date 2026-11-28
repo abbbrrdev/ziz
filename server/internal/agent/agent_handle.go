@@ -250,6 +250,18 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 // not just left out of the prompt text.
 func (a *Agent) toolsFor(handle string) []claude.Tool {
 	disabled := a.disabledTools(handle)
+	if a.liveCalls != nil {
+		if disabled == nil {
+			disabled = map[string]bool{}
+		}
+		disabled["call_business"] = true
+	}
+	if a.liveCalls != nil && a.skillGate != nil && !a.skillGate(handle, "live_calls") {
+		if disabled == nil {
+			disabled = map[string]bool{}
+		}
+		disabled["live_call_business"] = true
+	}
 	if len(disabled) == 0 {
 		return a.toolDefs
 	}
@@ -264,6 +276,10 @@ func (a *Agent) toolsFor(handle string) []claude.Tool {
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {
 	res := claude.Block{Type: "tool_result", ToolUseID: call.ID}
+	if a.liveCalls != nil && call.Name == "call_business" {
+		res.Content, res.IsError = "Use live_call_business for business calls", true
+		return res
+	}
 	if tc.group != nil && !groupToolAllowed(call.Name) {
 		res.Content, res.IsError = "этот инструмент личный и недоступен в группе; попроси автора написать Ziz в личку", true
 		return res
@@ -282,7 +298,7 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 	}
 	start := time.Now()
 	out, err := a.invoke(ctx, tc, call.Name, t, call.Input)
-	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" {
+	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" || call.Name == "live_call_business" {
 		// Memory content is personal: never put a fact or search query in logs.
 		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "err", err)
 	} else {

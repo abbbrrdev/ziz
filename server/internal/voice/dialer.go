@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"strconv"
 	"time"
 )
 
@@ -120,20 +119,13 @@ func (s *sipConn) read() {
 			s.log.Debug("sip: unparsable packet", "err", err)
 			continue
 		}
-		s.log.Debug("sip <-", "first", firstLine(m), "cseq", m.Get("CSeq"))
+		s.log.Debug("sip received", "status", m.Status)
 		s.in <- m
 	}
 }
 
-func firstLine(m *sipMsg) string {
-	if m.IsRequest() {
-		return m.Method + " " + m.URI
-	}
-	return strconv.Itoa(m.Status) + " " + m.Reason
-}
-
 func (s *sipConn) send(m *sipMsg) error {
-	s.log.Debug("sip ->", "first", firstLine(m), "cseq", m.Get("CSeq"))
+	s.log.Debug("sip sent", "status", m.Status)
 	_, err := s.conn.WriteToUDP(m.Bytes(), s.server)
 	return err
 }

@@ -80,6 +80,8 @@ var promptModules = []promptModule{
 		tools: []string{"helper_create", "helper_list", "helper_pause", "helper_delete", "helper_log"}},
 	{id: "bookings_outreach", file: "bookings_outreach.md", enabled: func(a *Agent) bool { return a.outreach != nil },
 		tools: []string{"find_places", "contact_business", "business_reply", "close_business_chat", "request_quotes", "rfq_status", "rfq_choose", "rfq_cancel"}},
+	{id: "live_calls", file: "live_calls.md", enabled: func(a *Agent) bool { return a.liveCalls != nil },
+		tools: []string{"live_call_business"}},
 	{id: "calls", file: "calls.md", enabled: func(a *Agent) bool { return a.caller != nil || a.holdCaller != nil },
 		tools: []string{"call_business", "set_my_phone", "call_me", "hold_for_me"}},
 	{id: "computers", file: "computers.md", enabled: func(a *Agent) bool { return a.computer != nil },

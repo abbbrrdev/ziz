@@ -279,6 +279,14 @@ func (m *myDataManager) erase(ctx context.Context, owner string) (string, error)
 }
 
 func (m *myDataManager) deleteOwnedStores(ctx context.Context, owner string, remove func(string, func() (int, error)), failed *bool) {
+	if m.a.agent != nil {
+		m.a.agent.ForgetLiveCallEvidence(owner)
+	}
+	if m.a.callLog != nil {
+		if err := m.a.callLog.DeleteOwner(owner); err != nil {
+			*failed = true
+		}
+	}
 	if m.a.helpers != nil {
 		remove("helpers", func() (int, error) { return m.a.helpers.DeleteAll(owner) })
 	}

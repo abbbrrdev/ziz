@@ -248,6 +248,8 @@
   "mobile.skill_google_connected": "Подключено",
   "mobile.skill_calls_title": "Брони и звонки",
   "mobile.skill_calls_subtitle": "Звонит в рестораны, салоны, кино",
+  "mobile.skill_live_calls_title": "Живые звонки",
+  "mobile.skill_live_calls_subtitle": "Разговор с Ziz по телефону",
   "mobile.skill_invites_title": "Приглашения",
   "mobile.skill_invites_subtitle": "Сайты на свадьбу, той, день рождения",
   "mobile.skill_google_title": "Gmail и Календарь",
@@ -450,5 +452,13 @@
   "mobile.body_read_failed": "Не получилось прочитать тело запроса",
   "operator.ticket_taken": "Заявка взята",
   "photo_action.too_soon": "До события меньше двух часов — напоминание за 2 часа уже невозможно. Уточни время.",
-  "mobile.skill_enabled_required": "Нужно указать enabled."
+  "mobile.skill_enabled_required": "Нужно указать enabled.",
+  "live_call.dialing": "📞 Набираю…",
+  "live_call.talking": "📞 Разговариваю…",
+  "live_call.unconfirmed": "Звонок завершён; итог не подтверждён.",
+  "live_call.booked": "✅ Забронировано: %s, %s %s, %d чел., %s",
+  "live_call.no_answer": "Не удалось дозвониться.",
+  "live_call.not_started": "Звонок не начался.",
+  "live_call.quiet": "Тихие часы: звонок не начался.",
+  "live_call.quota": "Дневной лимит звонков исчерпан."
 }

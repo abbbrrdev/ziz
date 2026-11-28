@@ -21,8 +21,12 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 	if cfg.Calls == voice.ModeOff || cfg.SIPUser == "" {
 		return nil
 	}
+	mode := cfg.Calls
+	if cfg.Outreach == voice.ModeTest {
+		mode = voice.ModeTest
+	}
 	return voice.New(voice.Config{
-		Mode: cfg.Calls, TestTo: cfg.OutreachTestTo, DialFormat: cfg.DialFormat,
+		Mode: mode, Direct: cfg.CallsDirect, TestTo: cfg.OutreachTestTo, DialFormat: cfg.DialFormat,
 		Account:   voice.Account{Server: cfg.SIPServer, User: cfg.SIPUser, Password: cfg.SIPPassword, STUN: cfg.STUN},
 		OpenAIKey: cfg.OpenAIKey, Model: cfg.VoiceModel, Voice: cfg.Voice, MaxConcurrency: 2,
 		MaxCallTime: cfg.CallMax, HoldMax: cfg.HoldMax, HoldAllow: cfg.HoldAllow,
@@ -30,17 +34,20 @@ func newCalls(cfg *config.Config, log *slog.Logger) *voice.Service {
 	}, log)
 }
 
-// allowCall/markCallSent enforce ZIZ_CALLS_USER_MAX_DAY across every way a
-// call gets placed for one person (call_business, call_me) — phone calls
-// cost real money, unlike a reminder or a chat message.
+// allowCall reports the quota for existing callers; reserveCall atomically
+// counts a phone attempt before it can be sent.
 func (a *app) allowCall(handle string) bool {
 	return a.store.AllowCallToday(handle, a.now().In(a.cfg.Location).Format(time.DateOnly), a.cfg.CallsUserMaxDay)
 }
 
-func (a *app) markCallSent(handle string) {
-	if err := a.store.MarkCallSent(handle, a.now().In(a.cfg.Location).Format(time.DateOnly)); err != nil {
-		a.log.Warn("call: mark sent", "handle", handle, "err", err)
+// reserveCall counts an attempt before dialing, atomically and fail-closed.
+func (a *app) reserveCall(handle string) bool {
+	ok, err := a.store.ReserveCallToday(handle, a.now().In(a.cfg.Location).Format(time.DateOnly), a.cfg.CallsUserMaxDay)
+	if err != nil {
+		a.log.Warn("call: could not reserve quota", "err", err)
+		return false
 	}
+	return ok
 }
 
 func (a *app) recordCallUsage(req voice.Request, res voice.Result) {
@@ -69,7 +76,7 @@ func (a *app) onIncomingCall(d *dispatcher, r voice.IncomingResult) {
 		}
 	}
 	if !r.Known {
-		a.log.Info("incoming call: unknown number", "from", r.From, "duration", r.Duration)
+		a.log.Info("incoming call: unknown number", "duration", r.Duration)
 		return
 	}
 	if r.Duration > 0 {

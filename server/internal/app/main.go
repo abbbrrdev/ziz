@@ -20,6 +20,7 @@ import (
 	"github.com/rauan/ziz/internal/boardgames"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
+	"github.com/rauan/ziz/internal/calllog"
 	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/codeagent"
 	"github.com/rauan/ziz/internal/communities"
@@ -126,14 +127,6 @@ func Main(plugins ...Channel) {
 	}
 }
 
-func newLogger() *slog.Logger {
-	level := slog.LevelInfo
-	if strings.EqualFold(os.Getenv("ZIZ_LOG"), "debug") {
-		level = slog.LevelDebug
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-}
-
 type app struct {
 	oauthIdentityClient *http.Client // optional test client for fixed identity endpoints
 	cfg                 *config.Config
@@ -150,6 +143,7 @@ type app struct {
 	onboarding *onboarding.Store
 
 	outreach      *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	callLog       *calllog.Store    // nil until explicitly initialized for live calls
 	calls         *voice.Service    // nil when phone calls are off or not configured
 	callcenters   []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
 	desktop       *desktop.Hub      // nil when Ziz Desktop is off
@@ -252,6 +246,9 @@ func setup() (*app, error) {
 	}
 	browserMCP := connectBrowserMCP(cfg, log)
 	ag := agent.New(newLLM(cfg, usageStore), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	if cfg.LiveCalls {
+		ag.EnableLiveCalls()
+	}
 	var memoryStore *memory.Store
 	if cfg.Memory {
 		memoryStore, err = openMemory(cfg, usageStore)

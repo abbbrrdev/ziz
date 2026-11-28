@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,8 +63,9 @@ type User struct {
 	// CallsDate/CallsCount track ZIZ_CALLS_USER_MAX_DAY, the same way
 	// ProactiveDate/ProactiveCount track the followup limit — phone calls
 	// cost real money, so they get their own daily cap (docs/tasks/05-calls.md).
-	CallsDate  string `json:"calls_date,omitempty"`
-	CallsCount int    `json:"calls_count,omitempty"`
+	CallsDate  string         `json:"calls_date,omitempty"`
+	CallsCount int            `json:"calls_count,omitempty"`
+	CallsDaily map[string]int `json:"calls_daily,omitempty"`
 
 	// HoldDate/HoldCount track ZIZ_HOLD_PER_DAY — «повиси на линии» calls
 	// (hold_for_me, задача 15) can occupy a line for up to an hour each, so
@@ -170,6 +172,7 @@ func (st *Store) User(handle string, defaultCity int) User {
 	defer st.mu.Unlock()
 	u := st.userLocked(handle, defaultCity)
 	cp := *u
+	cp.CallsDaily = maps.Clone(u.CallsDaily)
 	cp.Facts = slices.Clone(u.Facts)
 	cp.History = slices.Clone(u.History)
 	return cp

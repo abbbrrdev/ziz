@@ -80,6 +80,8 @@ type Config struct {
 	RFQTimeout time.Duration // ZIZ_RFQ_TIMEOUT, default 3h
 
 	// Phone calls to businesses: SIP (Zadarma PBX extension) + OpenAI Realtime voice.
+	LiveCalls   bool   // ZIZ_LIVE_CALLS=on: live calls, off by default
+	CallsDirect bool   // ZIZ_CALLS_DIRECT=on: legacy direct audio, off by default
 	Calls       string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
 	SIPServer   string // ZIZ_SIP_SERVER, e.g. pbx.zadarma.com
 	SIPUser     string // ZIZ_SIP_USER, e.g. 560107-100
@@ -90,7 +92,7 @@ type Config struct {
 	Voice       string // ZIZ_VOICE, default marin
 	DialFormat  string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
 	// CallMax caps how long one call may run (docs/tasks/05-calls.md).
-	CallMax time.Duration // ZIZ_CALL_MAX, default 5m
+	CallMax time.Duration // ZIZ_CALL_MAX, default 3m
 	// CallsUserMaxDay caps phone calls placed for one person per day
 	// (call_business + call_me combined) — real money, unlike a reminder.
 	CallsUserMaxDay int // ZIZ_CALLS_USER_MAX_DAY, default 5
@@ -491,7 +493,6 @@ func Load(envFile string) (*Config, error) {
 	if err := loadMediaAndMobile(c); err != nil {
 		return nil, err
 	}
-
 	if err := validateListeners(c); err != nil {
 		return nil, err
 	}

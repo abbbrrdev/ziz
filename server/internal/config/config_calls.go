@@ -17,6 +17,22 @@ func loadCalls(c *Config) error {
 	default:
 		return fmt.Errorf("ZIZ_CALLS must be off, test or live")
 	}
+	switch strings.ToLower(get("ZIZ_LIVE_CALLS", "off")) {
+	case "on":
+		c.LiveCalls = true
+	case "off":
+		c.LiveCalls = false
+	default:
+		return fmt.Errorf("ZIZ_LIVE_CALLS must be on or off")
+	}
+	switch strings.ToLower(get("ZIZ_CALLS_DIRECT", "off")) {
+	case "on":
+		c.CallsDirect = true
+	case "off":
+		c.CallsDirect = false
+	default:
+		return fmt.Errorf("ZIZ_CALLS_DIRECT must be on or off")
+	}
 	c.SIPServer = get("ZIZ_SIP_SERVER", "pbx.zadarma.com")
 	c.SIPUser = get("ZIZ_SIP_USER", "")
 	if c.SIPPassword, err = resolveSecret(os.Getenv("ZIZ_SIP_PASSWORD")); err != nil {
@@ -30,7 +46,7 @@ func loadCalls(c *Config) error {
 	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
 	c.Voice = get("ZIZ_VOICE", "marin")
 	c.DialFormat = get("ZIZ_DIAL_FORMAT", "8")
-	if c.CallMax, err = time.ParseDuration(get("ZIZ_CALL_MAX", "5m")); err != nil {
+	if c.CallMax, err = time.ParseDuration(get("ZIZ_CALL_MAX", "3m")); err != nil {
 		return fmt.Errorf("ZIZ_CALL_MAX: %w", err)
 	}
 	if c.CallsUserMaxDay, err = strconv.Atoi(get("ZIZ_CALLS_USER_MAX_DAY", "5")); err != nil {

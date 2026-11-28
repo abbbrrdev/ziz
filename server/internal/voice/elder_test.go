@@ -114,7 +114,7 @@ func TestIncomingCallElder(t *testing.T) {
 	defer rtSrv.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+	s := New(Config{Direct: true, Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
 		Account: Account{Server: pbxConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 
@@ -230,7 +230,7 @@ func TestOutboundElderConsentCall(t *testing.T) {
 	defer rtSrv.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+	s := New(Config{Direct: true, Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
 		Account: Account{Server: sipConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 

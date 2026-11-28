@@ -117,6 +117,19 @@ func Open(dir string, key []byte) (*Store, error) {
 // itself (action.Store.Cancel) so a stale tap on it reports expired
 // instead of silently doing nothing.
 func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary string) (newAction Action, supersededBatchIDs []string, err error) {
+	return s.create(owner, kind, taskID, args, summary, TTL)
+}
+
+// CreateShort records a confirmation with an explicit lifetime no longer than
+// the standard TTL. It is used only by server-owned short-lived workflows.
+func (s *Store) CreateShort(owner, kind, taskID string, args json.RawMessage, summary string, ttl time.Duration) (Action, []string, error) {
+	if ttl <= 0 || ttl > TTL {
+		return Action{}, nil, errors.New("invalid pending action lifetime")
+	}
+	return s.create(owner, kind, taskID, args, summary, ttl)
+}
+
+func (s *Store) create(owner, kind, taskID string, args json.RawMessage, summary string, ttl time.Duration) (newAction Action, supersededBatchIDs []string, err error) {
 	if strings.TrimSpace(owner) == "" || strings.TrimSpace(kind) == "" || strings.TrimSpace(summary) == "" {
 		return Action{}, nil, errors.New("pending action needs owner, kind and summary")
 	}
@@ -135,7 +148,7 @@ func (s *Store) Create(owner, kind, taskID string, args json.RawMessage, summary
 	}
 	a := Action{
 		ID: newID(), Owner: owner, Kind: kind, Args: append(json.RawMessage(nil), args...),
-		Summary: summary, TaskID: taskID, CreatedAt: now, ExpiresAt: now.Add(TTL),
+		Summary: summary, TaskID: taskID, CreatedAt: now, ExpiresAt: now.Add(ttl),
 	}
 	s.disk.Actions[a.ID] = a
 	if err := s.saveLocked(); err != nil {

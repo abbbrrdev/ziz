@@ -41,13 +41,14 @@ const (
 
 // HoldRequest is one «дозвонись и соедини» job.
 type HoldRequest struct {
-	Owner    string // person's handle, for the result
-	Business string // «Kaspi»
-	Phone    string // call centre number, +7…
-	Goal     string // «поговорить с оператором про блокировку карты»
-	MyPhone  string // the person's own number — dialled when an operator answers
-	OnBehalf string // the person's name, the only personal detail the model may say
-	Ref      string // opaque correlation id (the hold task's id), round-tripped in events
+	NoCommitments bool   // server-asserted nonbinding direct call
+	Owner         string // person's handle, for the result
+	Business      string // «Kaspi»
+	Phone         string // call centre number, +7…
+	Goal          string // «поговорить с оператором про блокировку карты»
+	MyPhone       string // the person's own number — dialled when an operator answers
+	OnBehalf      string // the person's name, the only personal detail the model may say
+	Ref           string // opaque correlation id (the hold task's id), round-tripped in events
 }
 
 // HoldEvent is one progress step. Stage is one of: dialing, answered, menu,
@@ -65,6 +66,12 @@ type HoldEvent struct {
 // progress and, last, the "done" event. In test mode the call centre number
 // is redirected to TestTo.
 func (s *Service) StartHold(ctx context.Context, req HoldRequest, onEvent func(HoldRequest, HoldEvent)) (target string, err error) {
+	if s == nil || !s.Direct {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
+	if !req.NoCommitments {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] this call requires filtered mode")
+	}
 	if err := s.Enabled(); err != nil {
 		return "", err
 	}
@@ -100,7 +107,7 @@ func (s *Service) holdTarget(phone string) string {
 
 func (s *Service) holdCall(ctx context.Context, req HoldRequest, target string, emit func(HoldEvent)) {
 	start := time.Now()
-	log := s.Log.With("hold", req.Business, "to", target)
+	log := s.Log.With("component", "hold_call")
 	done := func(status, summary string, transcript []Line) {
 		log.Info("hold: done", "status", status, "waited", time.Since(start).Round(time.Second))
 		emit(HoldEvent{Stage: "done", Status: status, Detail: summary, Waited: time.Since(start).Round(time.Second), Transcript: transcript})
@@ -399,7 +406,7 @@ func (s *Service) holdLoop(ctx context.Context, req HoldRequest, d *dialog, rt *
 					var p struct{ Digits string }
 					_ = json.Unmarshal([]byte(e.Arguments), &p)
 					digits := cleanDigits(p.Digits)
-					log.Info("hold: press", "digits", digits)
+					log.Info("hold: press")
 					line.SendDigits(digits)
 					emit(HoldEvent{Stage: "menu", Detail: digits, Waited: time.Since(start).Round(time.Second)})
 					_ = rt.ToolResult(e.CallID, `{"ok":true}`, false)
@@ -429,7 +436,7 @@ func (s *Service) holdLoop(ctx context.Context, req HoldRequest, d *dialog, rt *
 					_ = rt.ToolResult(e.CallID, `{"error":"unknown tool"}`, false)
 				}
 			case "error":
-				log.Warn("hold: model error", "error", string(e.Error))
+				log.Warn("hold: model error")
 			}
 		}
 	}

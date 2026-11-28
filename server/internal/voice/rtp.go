@@ -31,10 +31,12 @@ type rtpSession struct {
 	pt     int
 	mu     sync.Mutex
 	remote *net.UDPAddr
-	queue  []byte
-	ssrc   uint32
-	seq    uint16
-	ts     uint32
+	// expectedIP, when set by filtered calls, prevents another source from hijacking media.
+	expectedIP net.IP
+	queue      []byte
+	ssrc       uint32
+	seq        uint16
+	ts         uint32
 
 	// dtmfPT is the negotiated RFC 4733 telephone-event payload type (see
 	// dtmfPayloadType); 0 means not negotiated — SendDigits falls back to
@@ -196,7 +198,7 @@ func (r *rtpSession) receive(ctx context.Context) {
 		if ok {
 			r.In.Add(1)
 		}
-		if !ok || pt != r.pt {
+		if !ok || pt != r.pt || (r.expectedIP != nil && !r.expectedIP.Equal(from.IP)) {
 			continue // DTMF, comfort noise, RTCP
 		}
 		// symmetric RTP: answer to where the audio actually comes from (NAT on their side too)

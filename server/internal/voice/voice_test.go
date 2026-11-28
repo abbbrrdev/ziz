@@ -293,12 +293,12 @@ func TestCallEndToEnd(t *testing.T) {
 	defer rtSrv.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+	s := New(Config{Direct: true, Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
 		Account: Account{Server: sipConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 
 	done := make(chan Result, 1)
-	target, err := s.Start(context.Background(), Request{Owner: "tg:1", OnBehalf: "Рауан", Business: "Nana", Phone: "+77765998855",
+	target, err := s.Start(context.Background(), Request{NoCommitments: true, Owner: "tg:1", OnBehalf: "Рауан", Business: "Nana", Phone: "+77765998855",
 		Purpose: "столик на 4 сегодня в 19:00"}, func(_ Request, r Result) { done <- r })
 	if err != nil || target != "+77713061616" {
 		t.Fatalf("start: %v %s", err, target)
@@ -361,7 +361,7 @@ func TestCallRejected(t *testing.T) {
 			sipConn.WriteToUDP(r.Bytes(), from)
 		}
 	}()
-	s := New(Config{Mode: ModeLive, OpenAIKey: "k", Model: "m", Account: Account{Server: sipConn.LocalAddr().String(), User: "u", Password: "p"}},
+	s := New(Config{Direct: true, Mode: ModeLive, OpenAIKey: "k", Model: "m", Account: Account{Server: sipConn.LocalAddr().String(), User: "u", Password: "p"}},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	res := s.call(context.Background(), Request{Phone: "+77011112233"}, "+77011112233")
 	if res.Status != "no_answer" || res.Summary != "занято" {
@@ -571,7 +571,7 @@ func TestIncomingCallEndToEnd(t *testing.T) {
 	defer rtSrv.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+	s := New(Config{Direct: true, Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
 		Account: Account{Server: pbxConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 
@@ -689,7 +689,7 @@ func TestIncomingCallStranger(t *testing.T) {
 	defer rtSrv.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := New(Config{Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
+	s := New(Config{Direct: true, Mode: ModeTest, TestTo: "+77713061616", OpenAIKey: "sk-test", Model: "gpt-realtime-test", Voice: "marin",
 		Account: Account{Server: pbxConn.LocalAddr().String(), User: "560107-100", Password: "secret"}}, log)
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 	s.Identify = func(string) (string, bool) { return "", false }

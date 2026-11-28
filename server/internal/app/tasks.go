@@ -104,7 +104,7 @@ func (a *app) tickCallMe(ctx context.Context, d *dispatcher, t task.Task, now ti
 		fail("нет сохранённого номера телефона")
 		return
 	}
-	if !a.allowCall(t.Owner) {
+	if !a.reserveCall(t.Owner) {
 		fail("дневной лимит звонков исчерпан")
 		return
 	}
@@ -119,7 +119,6 @@ func (a *app) tickCallMe(ctx context.Context, d *dispatcher, t task.Task, now ti
 		fail(err.Error())
 		return
 	}
-	a.markCallSent(t.Owner)
 }
 
 // followupMaxBackoff caps how long a followup that keeps having nothing to

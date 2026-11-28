@@ -28,18 +28,19 @@ const (
 	ModeLive = "live"
 
 	ringTimeout = 45 * time.Second
-	maxCallTime = 4 * time.Minute
+	maxCallTime = 3 * time.Minute
 )
 
 // Request is what Ziz wants from the call.
 type Request struct {
-	Owner    string // person's handle, for the result
-	OnBehalf string // whose name to book under, e.g. «Рауан»
-	Business string
-	Phone    string // +7…
-	Purpose  string // «столик на 4 сегодня в 19:00»
-	Allowed  string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
-	Ref      string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
+	NoCommitments bool   // server-asserted nonbinding direct call; never set from model text
+	Owner         string // person's handle, for the result
+	OnBehalf      string // whose name to book under, e.g. «Рауан»
+	Business      string
+	Phone         string // +7…
+	Purpose       string // «столик на 4 сегодня в 19:00»
+	Allowed       string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
+	Ref           string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
 
 	// CallMe marks a call to the person themselves (call_me), not a
 	// business: a warmer tone, no finish_call — instead ask_ziz lets them
@@ -95,6 +96,7 @@ type Result struct {
 
 type Service struct {
 	Mode   string
+	Direct bool   // explicitly enabled legacy direct-audio mode
 	TestTo string // +7…, required in test mode
 	Acc    Account
 	RT     rtConfig
@@ -134,6 +136,7 @@ type Service struct {
 type Config struct {
 	DialFormat                string
 	Mode, TestTo              string
+	Direct                    bool
 	Account                   Account
 	OpenAIKey                 string
 	Model, Voice              string
@@ -146,7 +149,7 @@ type Config struct {
 
 func New(c Config, log *slog.Logger) *Service {
 	return &Service{
-		Mode: c.Mode, TestTo: c.TestTo, Acc: c.Account, Log: log,
+		Mode: c.Mode, Direct: c.Direct, TestTo: c.TestTo, Acc: c.Account, Log: log,
 		RT:    rtConfig{URL: "wss://api.openai.com/v1/realtime", Key: c.OpenAIKey, Model: c.Model, Voice: c.Voice},
 		slots: make(chan struct{}, max(c.MaxConcurrency, 1)), DialFormat: c.DialFormat,
 		MaxCallTime: c.MaxCallTime, HoldMax: c.HoldMax, HoldAllow: c.HoldAllow,
@@ -154,7 +157,7 @@ func New(c Config, log *slog.Logger) *Service {
 	}
 }
 
-// callTimeout is MaxCallTime, or the 4-minute default when unset.
+// callTimeout is MaxCallTime, or the 3-minute default when unset.
 func (s *Service) callTimeout() time.Duration {
 	if s.MaxCallTime > 0 {
 		return s.MaxCallTime
@@ -187,6 +190,8 @@ func (s *Service) Enabled() error {
 	switch {
 	case s == nil || s.Mode == ModeOff || s.Mode == "":
 		return errors.New("звонки выключены")
+	case !s.Direct:
+		return errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
 	case s.Acc.User == "" || s.Acc.Password == "":
 		return errors.New("звонки не настроены: нужны ZIZ_SIP_USER и ZIZ_SIP_PASSWORD")
 	case s.RT.Key == "":
@@ -211,16 +216,19 @@ func (s *Service) Status() string {
 
 // Start places the call in the background and calls done with the result.
 func (s *Service) Start(ctx context.Context, req Request, done func(Request, Result)) (target string, err error) {
+	if s == nil || !s.Direct {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
+	if !req.CallMe && !req.ElderConsent && req.ElderReminder == "" && !req.NoCommitments {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] binding business calls require filtered mode")
+	}
 	if err := s.Enabled(); err != nil {
 		return "", err
 	}
 	if digits(req.Phone) == "" && !strings.HasPrefix(req.Phone, "=") {
 		return "", errors.New("нужен номер заведения в формате +7…")
 	}
-	target = req.Phone
-	if s.Mode == ModeTest {
-		target = outreach.NormalizePhone(s.TestTo)
-	}
+	target = s.holdTarget(req.Phone)
 	select {
 	case s.slots <- struct{}{}:
 	default:
@@ -279,7 +287,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	start := time.Now()
 	res.Target = target
 	defer func() { res.Duration = time.Since(start).Round(time.Second) }()
-	log := s.Log.With("business", req.Business, "to", target)
+	log := s.Log.With("component", "business_call")
 
 	if err := s.checkBalance(ctx); err != nil {
 		return Result{Status: "failed", Summary: err.Error()}
@@ -336,7 +344,6 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 
 	log.Info("call: dialing")
 	dial := DialString(target, s.DialFormat)
-	log.Info("call: dial string", "dial", dial)
 	d, err := sipc.invite(ctx, dial, offerSDP(media.IP.String(), media.Port, fmt.Sprint(time.Now().Unix())), ringTimeout,
 		func() { log.Info("call: ringing") })
 	if err != nil {
@@ -345,7 +352,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		}
 		var ce *CallError
 		if errors.As(err, &ce) {
-			log.Info("call: not answered", "status", ce.Status, "reason", ce.Reason)
+			log.Info("call: not answered", "status", ce.Status)
 			st := "no_answer"
 			if ce.Status == 401 || ce.Status == 403 || ce.Status == 407 || ce.Status == 404 || ce.Status == 484 {
 				st = "failed"
@@ -365,7 +372,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		d.bye()
 		return Result{Status: "failed", Summary: err.Error()}
 	}
-	log.Info("call: media", "ours", media.String(), "theirs", net.JoinHostPort(ip, fmt.Sprint(port)), "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
+	log.Info("call: media", "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
 	remote := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 
 	if rtErr != nil {
@@ -408,7 +415,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		}
 	}
 	res.Recording = rec.WAV()
-	log.Info("call: done", "status", res.Status, "summary", res.Summary, "lines", len(res.Transcript))
+	log.Info("call: done", "status", res.Status, "lines", len(res.Transcript))
 	return res
 }
 
