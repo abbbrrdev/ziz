@@ -29,18 +29,29 @@ type Entry struct {
 }
 
 type Store struct {
-	mu  sync.Mutex
-	dir string
-	key []byte
-	now func() time.Time
+	mu       sync.Mutex
+	dir      string
+	key      []byte
+	now      func() time.Time
+	versions map[string]uint64
 }
+
+// Ticket identifies an owner's active call session within a particular Store.
+type Ticket struct {
+	store   *Store
+	owner   string
+	version uint64
+}
+
+// ErrStaleTicket means the owner deleted their data after the call began.
+var ErrStaleTicket = errors.New("calllog: call session invalidated")
 
 // Open creates a store rooted under dataDir and removes expired entries.
 func Open(dataDir string, key []byte) (*Store, error) {
 	if err := crypt.RequireKey(key, "calllog"); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: filepath.Join(dataDir, "calllog"), key: append([]byte(nil), key...), now: time.Now}
+	s := &Store{dir: filepath.Join(dataDir, "calllog"), key: append([]byte(nil), key...), now: time.Now, versions: make(map[string]uint64)}
 	if err := os.MkdirAll(s.dir, 0700); err != nil {
 		return nil, err
 	}
@@ -88,11 +99,27 @@ func validateOwner(owner string) error {
 	return nil
 }
 
-// Add assigns an ID and creation time, then persists the transcript for owner.
-func (s *Store) Add(owner string, entry Entry) (Entry, error) {
+// Begin creates a ticket for a call. DeleteOwner invalidates all prior tickets.
+func (s *Store) Begin(owner string) (Ticket, error) {
 	if err := validateOwner(owner); err != nil {
-		return Entry{}, err
+		return Ticket{}, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Ticket{store: s, owner: owner, version: s.versions[owner]}, nil
+}
+
+// AddCurrent saves only if the ticket has not been invalidated by DeleteOwner.
+func (s *Store) AddCurrent(ticket Ticket, entry Entry) (Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ticket.store != s || ticket.owner == "" || ticket.version != s.versions[ticket.owner] {
+		return Entry{}, ErrStaleTicket
+	}
+	return s.addLocked(ticket.owner, entry)
+}
+
+func (s *Store) addLocked(owner string, entry Entry) (Entry, error) {
 	if strings.TrimSpace(entry.Text) == "" {
 		return Entry{}, errors.New("calllog: transcript is empty")
 	}
@@ -105,8 +132,6 @@ func (s *Store) Add(owner string, entry Entry) (Entry, error) {
 	}
 	entry.ID = hex.EncodeToString(id[:])
 	entry.CreatedAt = s.now().UTC()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	path := s.path(owner)
 	entries, err := s.load(path)
 	if err != nil {
@@ -202,6 +227,7 @@ func (s *Store) DeleteOwner(owner string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.versions[owner]++
 	err := os.Remove(s.path(owner))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
