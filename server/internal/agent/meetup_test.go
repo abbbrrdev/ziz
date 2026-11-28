@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +113,27 @@ func TestMeetupToolOffByDefault(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})
 	if _, ok := a.toolIndex["meetup_create"]; ok {
 		t.Fatal("disabled tool registered")
+	}
+}
+
+func TestMeetupSkillEnabledForGroupAuthor(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: "ok"}}}}}
+	a, _ := newTestAgent(t, llm)
+	a.SetMeetupActions(&fakeMeetupActions{})
+	a.SetSkillGate(func(handle, module string) bool { return module != "meetup" || handle == "tg:42" })
+	if _, err := a.HandleGroup(context.Background(), group.Message{GroupID: "tgg:1", Author: group.Author{ID: "tg:42", Name: "A"}, Text: "собери футбол"}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range llm.reqs[0].Tools {
+		if tool.Name == "meetup_create" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("author's enabled meetup tool missing")
+	}
+	if !strings.Contains(sysText(llm.reqs[0].System), "the person who requested it is the organizer") {
+		t.Fatal("meetup prompt missing")
 	}
 }
