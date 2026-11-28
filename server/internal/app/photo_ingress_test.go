@@ -176,3 +176,20 @@ func TestIncomingSendsOrdinaryTextToPhotoHandlerImmediately(t *testing.T) {
 		t.Fatalf("ordinary text was delayed: %#v", receiver.personalTexts)
 	}
 }
+
+func TestIncomingGreetingAfterPhotoIsNotLost(t *testing.T) {
+	receiver := &recordingPhotoReceiver{handleText: true}
+	a := &app{
+		cfg: &config.Config{}, photos: receiver,
+		photoPairs: newPhotoPairerWithAfter(time.Now, func(_ time.Duration, _ func()) func() bool { return func() bool { return true } }),
+	}
+	d := &dispatcher{ctx: context.Background()}
+	a.incomingPhoto(d, router{}, "tg:1", photoFixture(t), "image/png", "")
+	a.incoming(d, router{}, "tg:1", "Привет!")
+	if receiver.calls != 1 || len(receiver.captions) != 1 || receiver.captions[0] != "" {
+		t.Fatalf("photo was not delivered without the greeting: calls=%d captions=%q", receiver.calls, receiver.captions)
+	}
+	if len(receiver.personalTexts) != 1 || receiver.personalTexts[0] != "Привет!" {
+		t.Fatalf("greeting did not continue as chat text: %q", receiver.personalTexts)
+	}
+}
