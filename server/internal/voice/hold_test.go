@@ -144,7 +144,7 @@ func TestHoldEndToEnd(t *testing.T) {
 	done := make(chan HoldEvent, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	target, err := s.StartHold(ctx, HoldRequest{Owner: "tg:1", Business: "Kaspi", Phone: "+77012223344",
+	target, err := s.StartHold(ctx, HoldRequest{NoCommitments: true, Owner: "tg:1", Business: "Kaspi", Phone: "+77012223344",
 		Goal: "поговорить с оператором про блокировку карты", MyPhone: "+77770001122", OnBehalf: "Рауан", Ref: "d1"},
 		func(_ HoldRequest, e HoldEvent) {
 			emu.Lock()
@@ -304,7 +304,7 @@ func TestHoldGiveUp(t *testing.T) {
 	s.RT.URL = "ws" + strings.TrimPrefix(rtSrv.URL, "http")
 
 	done := make(chan HoldEvent, 1)
-	_, err := s.StartHold(context.Background(), HoldRequest{Owner: "tg:1", Business: "Kaspi", Phone: "+77012223344",
+	_, err := s.StartHold(context.Background(), HoldRequest{NoCommitments: true, Owner: "tg:1", Business: "Kaspi", Phone: "+77012223344",
 		Goal: "оператор", MyPhone: "+77770001122"}, func(_ HoldRequest, e HoldEvent) {
 		if e.Stage == "done" {
 			done <- e

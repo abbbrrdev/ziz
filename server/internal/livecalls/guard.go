@@ -90,6 +90,22 @@ func validName(s string) bool {
 var risky = regexp.MustCompile(`(?i)(депозит|предоплат|оплат|плат[её]|платить|сумм|тенге|₸|карт|иин|иiн|паспорт|удостовер|адрес|парол|код|номер сч[её]та|взнос|комисси|ақша|төлем|төле|карта|алдын ала|жсн|мекенжай|құпия|номер телефона|телефон нөмір|₽|рубл|доллар|тенге|usd|kzt|сумма|залог|аванс|тысяч|миллион|ақша|төлем|төле|карта|алдын|жарна|кепіл|мың|миллион)`)
 var number = regexp.MustCompile(`[0-9]+`)
 
+// Spoken numbers are not interpreted as approved numeric values. A human
+// resolves them instead of relying on a language model's extraction.
+var spokenNumbers = map[string]bool{
+	"ноль": true, "один": true, "одна": true, "одно": true, "одну": true, "два": true, "две": true, "двух": true, "три": true, "трёх": true, "трех": true, "четыре": true, "четырёх": true, "четырех": true, "пять": true, "пяти": true, "шесть": true, "семь": true, "восемь": true, "девять": true, "десять": true, "одиннадцать": true, "двенадцать": true, "тринадцать": true, "четырнадцать": true, "пятнадцать": true, "шестнадцать": true, "семнадцать": true, "восемнадцать": true, "девятнадцать": true, "двадцать": true, "тридцать": true, "сорок": true, "пятьдесят": true, "шестьдесят": true, "сто": true, "тысяча": true, "полтора": true, "половина": true,
+	"нөл": true, "бір": true, "екі": true, "үш": true, "төрт": true, "бес": true, "алты": true, "жеті": true, "сегіз": true, "тоғыз": true, "он": true, "жиырма": true, "отыз": true, "қырық": true, "елу": true, "жүз": true, "мың": true,
+}
+
+func hasSpokenNumber(s string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if spokenNumbers[word] {
+			return true
+		}
+	}
+	return false
+}
+
 func validBooking(b Booking) bool {
 	if _, err := time.Parse(time.DateOnly, b.Date); err != nil {
 		return false
@@ -125,7 +141,7 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 	if !validBooking(b) || len(raw) > 8192 || len(heard) > 4096 || !uniqueKeys(raw) {
 		return hold("invalid")
 	}
-	if risky.MatchString(heard) || !allowedNumbers(heard, b) {
+	if risky.MatchString(heard) || hasSpokenNumber(heard) || !allowedNumbers(heard, b) {
 		return hold("unsafe_incoming")
 	}
 	var envelope map[string]json.RawMessage
@@ -165,7 +181,7 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 		// A positive operator response must itself be unambiguous; never let a
 		// model turn an arbitrary or negated transcript into a confirmation.
 		switch strings.TrimSpace(strings.ToLower(heard)) {
-		case "столик доступен", "да", "да, столик доступен", "всё верно", "все верно", "иә", "үстел бос", "бәрі дұрыс":
+		case "столик доступен", "да, столик доступен", "всё верно", "все верно", "үстел бос", "бәрі дұрыс":
 		default:
 			return hold("unrecognized_confirmation")
 		}

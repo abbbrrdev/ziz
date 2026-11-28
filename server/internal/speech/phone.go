@@ -14,7 +14,7 @@ import (
 	"github.com/rauan/ziz/internal/redact"
 )
 
-const maxPhonePCMBytes = 12 << 20
+const maxPhonePCMBytes = 24_000 * 2 * 30 // at most 30 seconds of mono PCM
 
 // SynthesizePhone synthesizes server-selected text as raw signed 16-bit
 // little-endian PCM at 24 kHz, mono. The caller is responsible for choosing

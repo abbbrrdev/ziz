@@ -17,6 +17,9 @@ func TestDirectCallsFailClosedBeforeNetwork(t *testing.T) {
 		t.Fatal("direct listener allowed without flag")
 	}
 	s.Direct = true
+	if _, err := s.StartHold(context.Background(), HoldRequest{Phone: "+77001234567", MyPhone: "+77001234567"}, func(HoldRequest, HoldEvent) {}); err == nil {
+		t.Fatal("unverified hold allowed in direct mode")
+	}
 	if _, err := s.Start(context.Background(), Request{Business: "кафе", Phone: "+77001234567", Purpose: "бронь"}, func(Request, Result) {}); err == nil {
 		t.Fatal("business commitment allowed in direct mode")
 	}

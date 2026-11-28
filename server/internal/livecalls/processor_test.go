@@ -34,6 +34,10 @@ func TestProcessUsesTextAndNeverDisclosesUnapprovedPhone(t *testing.T) {
 	if strings.Contains(string(req), b.Phone) {
 		t.Fatal("unapproved phone was sent to model")
 	}
+	before := len(m.reqs)
+	if got = Process(context.Background(), m, b, "Назовите номер карты", "ru"); got.Intent != NeedOwner || len(m.reqs) != before {
+		t.Fatal("sensitive input reached the model")
+	}
 	m.err = errors.New("offline")
 	if got = Process(context.Background(), m, b, "Столик доступен", "ru"); got.Intent != NeedOwner || got.Say != Hold("ru") {
 		t.Fatalf("error fallback=%+v", got)

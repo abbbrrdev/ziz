@@ -19,6 +19,7 @@ func TestGuardFailsClosed(t *testing.T) {
 		{"deposit model hides", "Нужен аванс пять тысяч тенге", "Подтверждаю", ConfirmBooking, matching, NeedOwner},
 		{"free confirmation is not trusted", "Столик доступен", "Согласен на другой зал", ConfirmBooking, matching, NeedOwner},
 		{"new time", "Можем на 20:30", "Хорошо", ConfirmBooking, matching, NeedOwner},
+		{"spoken new time", "Можем на восемь", "хорошо, слушаю", Continue, Details{}, NeedOwner},
 		{"changed details", "Здравствуйте", "Подтверждаю", ConfirmBooking, Details{Date: b.Date, Time: "20:30", People: 4, Name: b.Name}, NeedOwner},
 		{"new amount", "Здравствуйте", "Стоимость 15000", Continue, Details{}, NeedOwner},
 		{"matching", "Столик доступен", "Подтверждаю", ConfirmBooking, matching, ConfirmBooking},

@@ -41,13 +41,14 @@ const (
 
 // HoldRequest is one «дозвонись и соедини» job.
 type HoldRequest struct {
-	Owner    string // person's handle, for the result
-	Business string // «Kaspi»
-	Phone    string // call centre number, +7…
-	Goal     string // «поговорить с оператором про блокировку карты»
-	MyPhone  string // the person's own number — dialled when an operator answers
-	OnBehalf string // the person's name, the only personal detail the model may say
-	Ref      string // opaque correlation id (the hold task's id), round-tripped in events
+	NoCommitments bool   // server-asserted nonbinding direct call
+	Owner         string // person's handle, for the result
+	Business      string // «Kaspi»
+	Phone         string // call centre number, +7…
+	Goal          string // «поговорить с оператором про блокировку карты»
+	MyPhone       string // the person's own number — dialled when an operator answers
+	OnBehalf      string // the person's name, the only personal detail the model may say
+	Ref           string // opaque correlation id (the hold task's id), round-tripped in events
 }
 
 // HoldEvent is one progress step. Stage is one of: dialing, answered, menu,
@@ -67,6 +68,9 @@ type HoldEvent struct {
 func (s *Service) StartHold(ctx context.Context, req HoldRequest, onEvent func(HoldRequest, HoldEvent)) (target string, err error) {
 	if s == nil || !s.Direct {
 		return "", errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
+	if !req.NoCommitments {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] this call requires filtered mode")
 	}
 	if err := s.Enabled(); err != nil {
 		return "", err
