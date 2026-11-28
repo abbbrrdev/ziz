@@ -30,7 +30,32 @@ func genericPhotoCaption(s string) bool {
 	return false
 }
 
+// Strip only a leading address to the bot from an already addressed group message.
+func actionGroupCaption(msg *group.Message, caption string) string {
+	if msg == nil || !msg.AddressedToZiz {
+		return caption
+	}
+	s := strings.TrimSpace(caption)
+	if strings.HasPrefix(s, "@") {
+		if end := strings.IndexAny(s, " ,:\n\t"); end >= 0 {
+			s = s[end:]
+		} else {
+			return ""
+		}
+	} else {
+		lower := strings.ToLower(s)
+		for _, prefix := range []string{"ziz", "зиз"} {
+			if strings.HasPrefix(lower, prefix) && (len(s) == len(prefix) || strings.ContainsAny(s[len(prefix):len(prefix)+1], " ,:!?")) {
+				s = s[len(prefix):]
+				break
+			}
+		}
+	}
+	return strings.TrimSpace(strings.TrimLeft(s, " ,:!?"))
+}
+
 func (m *photoManager) actionPhoto(ctx context.Context, owner string, msg *group.Message, image []byte, mime, caption string) bool {
+	caption = actionGroupCaption(msg, caption)
 	if m.actionClassifier == nil || !m.a.cfg.PhotoActions || !genericPhotoCaption(caption) {
 		return false
 	}
