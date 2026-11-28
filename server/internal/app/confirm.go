@@ -80,6 +80,9 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	if !approve {
 		return fmt.Sprintf("[Действие «%s» отменено по просьбе человека]", settled.Summary)
 	}
+	if settled.Kind == "photo_action" {
+		return a.runConfirmedPhotoAction(ctx, settled.Owner, settled.Args)
+	}
 	out, err := a.agent.RunConfirmedTool(ctx, settled.Kind, settled.Owner, settled.TaskID, settled.Args)
 	if err != nil {
 		return fmt.Sprintf("[Действие «%s» не выполнено: %s]", settled.Summary, err.Error())

@@ -1,0 +1,155 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rauan/ziz/internal/calendar"
+	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
+	"github.com/rauan/ziz/internal/photo"
+	"github.com/rauan/ziz/internal/photoaction"
+)
+
+func (m *photoManager) photoActionReply(ctx context.Context, owner string, msg *group.Message, text string) {
+	if msg != nil {
+		m.replyGroup(ctx, *msg, text)
+	} else {
+		_ = m.r.Send(ctx, owner, text)
+	}
+}
+func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg *group.Message, lang string, c photoaction.Classification) {
+	reply := func(text string) { m.photoActionReply(ctx, owner, msg, text) }
+	f := c.Fields
+	if c.Kind != photoaction.Other && c.Confidence < .7 {
+		reply(i18n.T(lang, "photo_action.uncertain"))
+		return
+	}
+	switch c.Kind {
+	case photoaction.Foreign:
+		if f.Translation == "" {
+			reply(i18n.T(lang, "photo_action.unreadable"))
+			return
+		}
+		reply(strings.TrimSpace(f.Translation + "\n" + strings.Join(f.Recommendations, "\n")))
+		return
+	case photoaction.Bill:
+		if f.Total <= 0 {
+			reply(i18n.T(lang, "photo_action.unreadable"))
+			return
+		}
+		if msg == nil {
+			reply(i18n.T(lang, "photo_action.bill_private", f.Total, fallbackCurrency(f.Currency)))
+			return
+		}
+		items := make([]photo.Item, len(f.Items))
+		for i, item := range f.Items {
+			items[i] = photo.Item{Name: item.Name, Price: item.Price}
+		}
+		result := photo.Classification{Kind: photo.Receipt, Confidence: c.Confidence, Extracted: photo.Extracted{Total: f.Total, Currency: f.Currency, Items: items}}
+		id := m.remember(owner, owner, msg.Author.ID, result)
+		opts, ok := groupPhotoOptions(id, lang, result)
+		if !ok || m.rich.ShowOptions(ctx, owner, msg, opts) != nil {
+			m.forget(id)
+			reply(i18n.T(lang, "photo.show_actions_failed"))
+		}
+		return
+	case photoaction.Event:
+		c.Fields.Events = []photoaction.EventFields{{Title: f.Title, StartsAt: f.StartsAt, Address: f.Address}}
+		fallthrough
+	case photoaction.Schedule:
+		if len(c.Fields.Events) == 0 {
+			reply(i18n.T(lang, "photo_action.ask_date"))
+			return
+		}
+		lines := make([]string, 0, len(c.Fields.Events))
+		for _, e := range c.Fields.Events {
+			at, err := parsePhotoTime(e.StartsAt, m.a.cfg.Location, true)
+			if err != nil || !at.After(m.now()) || strings.TrimSpace(e.Title) == "" {
+				reply(i18n.T(lang, "photo_action.ask_date"))
+				return
+			}
+			lines = append(lines, e.Title+" — "+e.StartsAt+" "+e.Address)
+		}
+		m.proposePhotoAction(ctx, owner, msg, lang, c, i18n.T(lang, "photo_action.event_confirm", strings.Join(lines, "; ")))
+	case photoaction.Fine, photoaction.Invoice:
+		due, err := time.ParseInLocation(time.DateOnly, f.DueAt, m.a.cfg.Location)
+		if err != nil || !due.Add(-72*time.Hour+9*time.Hour).After(m.now()) {
+			reply(i18n.T(lang, "photo_action.ask_due"))
+			return
+		}
+		summary := i18n.T(lang, "photo_action.fine_confirm", f.Payee, f.Total, fallbackCurrency(f.Currency), f.DueAt, f.Reference)
+		m.proposePhotoAction(ctx, owner, msg, lang, c, summary)
+	default:
+		text := strings.TrimSpace(f.Summary)
+		if text == "" {
+			text = i18n.T(lang, "photo.unsure_what_it_is")
+		}
+		reply(text)
+	}
+}
+func (m *photoManager) proposePhotoAction(ctx context.Context, owner string, msg *group.Message, lang string, c photoaction.Classification, summary string) {
+	if m.a.confirm == nil {
+		m.photoActionReply(ctx, owner, msg, i18n.T(lang, "photo.show_actions_failed"))
+		return
+	}
+	raw, err := json.Marshal(c)
+	if err == nil {
+		err = m.a.confirm.Propose(ctx, owner, msg, "photo_action", summary, "", raw)
+	}
+	if err != nil {
+		m.photoActionReply(ctx, owner, msg, i18n.T(lang, "photo.show_actions_failed"))
+	}
+}
+func (a *app) runConfirmedPhotoAction(ctx context.Context, owner string, raw json.RawMessage) string {
+	var c photoaction.Classification
+	if json.Unmarshal(raw, &c) != nil {
+		return "[photo action failed]"
+	}
+	lang := a.userLang(owner)
+	switch c.Kind {
+	case photoaction.Event, photoaction.Schedule:
+		provider, _ := a.calendar.Provider(owner)
+		count := 0
+		for _, e := range c.Fields.Events {
+			at, err := parsePhotoTime(e.StartsAt, a.cfg.Location, true)
+			if err != nil || !at.After(a.now()) {
+				return fmt.Sprintf("[photo action: %d events created; invalid time]", count)
+			}
+			busy, err := provider.FreeBusy(ctx, at, at.Add(time.Hour))
+			if err != nil || len(busy) > 0 {
+				return fmt.Sprintf("[photo action: %d events created; calendar conflict]", count)
+			}
+			_, err = provider.Create(ctx, calendar.Event{Title: e.Title, Start: at, End: at.Add(time.Hour), Location: e.Address})
+			if err != nil {
+				return fmt.Sprintf("[photo action: %d events created; calendar error]", count)
+			}
+			count++
+			reminder := at.Add(-2 * time.Hour)
+			if reminder.After(a.now()) {
+				if _, err = a.store.AddReminder(owner, reminder, i18n.T(lang, "photo_action.event_reminder", e.Title)); err != nil {
+					return fmt.Sprintf("[photo action: %d events created; reminder failed]", count)
+				}
+			}
+		}
+		return fmt.Sprintf("[photo action: %d events created]", count)
+	case photoaction.Fine, photoaction.Invoice:
+		due, err := time.ParseInLocation(time.DateOnly, c.Fields.DueAt, a.cfg.Location)
+		if err != nil {
+			return "[photo action: invalid due date]"
+		}
+		at := due.Add(-72*time.Hour + 9*time.Hour)
+		if !at.After(a.now()) {
+			return "[photo action: reminder time passed]"
+		}
+		_, err = a.store.AddReminder(owner, at, i18n.T(lang, "photo_action.fine_reminder", c.Fields.Payee, c.Fields.Total, fallbackCurrency(c.Fields.Currency), c.Fields.DueAt))
+		if err != nil {
+			return "[photo action: reminder failed]"
+		}
+		return "[photo action: reminder created]"
+	}
+	return "[photo action failed]"
+}

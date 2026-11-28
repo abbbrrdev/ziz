@@ -55,15 +55,3 @@ func (m *photoManager) actionPhoto(ctx context.Context, owner string, msg *group
 	m.handlePhotoAction(ctx, owner, msg, lang, result)
 	return true
 }
-
-func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg *group.Message, lang string, result photoaction.Classification) {
-	text := strings.TrimSpace(result.Fields.Summary)
-	if text == "" {
-		text = i18n.T(lang, "photo.unsure_what_it_is")
-	}
-	if msg != nil {
-		m.replyGroup(ctx, *msg, text)
-	} else {
-		_ = m.r.Send(ctx, owner, text)
-	}
-}
