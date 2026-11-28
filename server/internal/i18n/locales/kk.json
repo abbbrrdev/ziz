@@ -246,6 +246,8 @@
   "mobile.skill_google_connected": "Қосылған",
   "mobile.skill_calls_title": "Брондар мен қоңыраулар",
   "mobile.skill_calls_subtitle": "Мейрамхана, салон, кинотеатрға қоңырау шалады",
+  "mobile.skill_live_calls_title": "Тікелей қоңыраулар",
+  "mobile.skill_live_calls_subtitle": "Ziz-пен телефон арқылы сөйлесу",
   "mobile.skill_invites_title": "Шақырулар",
   "mobile.skill_invites_subtitle": "Үйлену тойына, тойға, туған күнге сайттар",
   "mobile.skill_google_title": "Gmail және Күнтізбе",

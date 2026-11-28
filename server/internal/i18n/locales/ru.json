@@ -248,6 +248,8 @@
   "mobile.skill_google_connected": "Подключено",
   "mobile.skill_calls_title": "Брони и звонки",
   "mobile.skill_calls_subtitle": "Звонит в рестораны, салоны, кино",
+  "mobile.skill_live_calls_title": "Живые звонки",
+  "mobile.skill_live_calls_subtitle": "Разговор с Ziz по телефону",
   "mobile.skill_invites_title": "Приглашения",
   "mobile.skill_invites_subtitle": "Сайты на свадьбу, той, день рождения",
   "mobile.skill_google_title": "Gmail и Календарь",
