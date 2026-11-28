@@ -147,7 +147,7 @@ func (m *rfqManager) startCall(r rfq.RFQ, v rfq.Venue, booking bool) error {
 		_, err := m.a.rfqs.MarkVenue(r.ID, v.ID, rfq.VenueDeferred)
 		return err
 	}
-	if !m.a.allowCall(r.Owner) {
+	if !m.a.reserveCall(r.Owner) {
 		return errors.New("[internal note — do not quote, reply in the user's language] daily call limit reached")
 	}
 	kind := "quote"
@@ -167,7 +167,6 @@ func (m *rfqManager) startCall(r rfq.RFQ, v rfq.Venue, booking bool) error {
 	if err != nil {
 		return err
 	}
-	m.a.markCallSent(r.Owner)
 	return m.a.tasks.AddLink(r.TaskID, task.LinkCall, ref)
 }
 

@@ -359,7 +359,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 			a.calls = svc
 			svc.OnFinished = a.recordCallUsage
 			a.agent.SetCaller(func(_ context.Context, owner string, r agent.CallRequest) (string, error) {
-				if !a.allowCall(owner) {
+				if !a.reserveCall(owner) {
 					return "", errors.New("дневной лимит звонков исчерпан — попробуй написать в WhatsApp, или завтра")
 				}
 				// the call outlives the message that asked for it: use the app's context
@@ -380,7 +380,6 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 				if err != nil {
 					return "", err
 				}
-				a.markCallSent(owner)
 				return target, nil
 			})
 			a.wireHold(ctx, d, svc) // hold_for_me: «повиси на линии за меня» (задача 15)
