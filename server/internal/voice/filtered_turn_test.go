@@ -29,3 +29,31 @@ func TestFilteredTurnAudioNeverSynthesizesModelWords(t *testing.T) {
 		t.Fatalf("decision=%+v audio=%d spoken=%q err=%v", decision, len(audio), tts.got, err)
 	}
 }
+
+type filteredFakeSTT struct {
+	text  string
+	calls int
+}
+
+func (f *filteredFakeSTT) Transcribe(_ context.Context, _ []byte, mime string) (string, error) {
+	f.calls++
+	if mime != "audio/wav" {
+		panic("wrong MIME")
+	}
+	return f.text, nil
+}
+func TestFilteredAudioTurnUsesFixedHoldForDeposit(t *testing.T) {
+	wav := make([]byte, 44)
+	copy(wav, []byte("RIFF"))
+	copy(wav[8:], []byte("WAVE"))
+	stt := &filteredFakeSTT{text: "Нужен депозит"}
+	tts := &filteredFakeTTS{}
+	b := livecalls.Booking{Date: "2027-05-15", Time: "19:30", People: 4, Name: "Алия"}
+	d, a, err := filteredAudioTurn(context.Background(), stt, filteredFakeModel{}, tts, b, wav, "ru", 0)
+	if err != nil || stt.calls != 1 || d.Intent != livecalls.NeedOwner || tts.got != livecalls.Hold("ru") || len(a) != 1 {
+		t.Fatalf("decision=%+v err=%v", d, err)
+	}
+	if _, _, err = filteredAudioTurn(context.Background(), stt, filteredFakeModel{}, tts, b, []byte("bad"), "ru", 0); err == nil {
+		t.Fatal("invalid audio accepted")
+	}
+}
