@@ -125,6 +125,14 @@ func loadFeatureToggles(c *Config) error {
 	default:
 		return errors.New("ZIZ_BOARDGAMES must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_MEETUP", "off")) {
+	case "", "off":
+		c.Meetup = false
+	case "on":
+		c.Meetup = true
+	default:
+		return errors.New("ZIZ_MEETUP must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_COMMUNITIES", "off")) {
 	case "", "off", "false", "0":
 		c.Communities = false

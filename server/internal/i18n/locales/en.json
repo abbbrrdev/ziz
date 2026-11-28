@@ -247,6 +247,8 @@
   "mobile.skill_google_connected": "Connected",
   "mobile.skill_calls_title": "Bookings and calls",
   "mobile.skill_calls_subtitle": "Calls restaurants, salons, cinemas",
+  "mobile.skill_meetup_title": "Meetups",
+  "mobile.skill_meetup_subtitle": "Help a group get together",
   "mobile.skill_live_calls_title": "Live calls",
   "mobile.skill_live_calls_subtitle": "Talk to Ziz by phone",
   "mobile.skill_invites_title": "Invitations",
