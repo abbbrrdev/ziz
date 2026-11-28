@@ -399,7 +399,7 @@ func (s *Service) holdLoop(ctx context.Context, req HoldRequest, d *dialog, rt *
 					var p struct{ Digits string }
 					_ = json.Unmarshal([]byte(e.Arguments), &p)
 					digits := cleanDigits(p.Digits)
-					log.Info("hold: press", "digits", digits)
+					log.Info("hold: press")
 					line.SendDigits(digits)
 					emit(HoldEvent{Stage: "menu", Detail: digits, Waited: time.Since(start).Round(time.Second)})
 					_ = rt.ToolResult(e.CallID, `{"ok":true}`, false)
@@ -429,7 +429,7 @@ func (s *Service) holdLoop(ctx context.Context, req HoldRequest, d *dialog, rt *
 					_ = rt.ToolResult(e.CallID, `{"error":"unknown tool"}`, false)
 				}
 			case "error":
-				log.Warn("hold: model error", "error", string(e.Error))
+				log.Warn("hold: model error")
 			}
 		}
 	}

@@ -147,7 +147,7 @@ func (s *Service) converse(ctx context.Context, d *dialog, in <-chan *sipMsg, rt
 			}
 			if m.IsRequest() {
 				if d.handleRequest(m) {
-					log.Info("call: they hung up", "after_answer", time.Since(answered).Round(100*time.Millisecond), "q850", m.Get("Reason"))
+					log.Info("call: they hung up", "after_answer", time.Since(answered).Round(100*time.Millisecond))
 					return res
 				}
 			} else if m.Status >= 200 && m.Status < 300 {
@@ -193,7 +193,7 @@ func (s *Service) converse(ctx context.Context, d *dialog, in <-chan *sipMsg, rt
 					hangupAt = time.After(300 * time.Millisecond)
 				}
 			case "error":
-				log.Warn("call: model error", "error", string(e.Error))
+				log.Warn("call: model error")
 			case "session.updated":
 				log.Info("call: model ready")
 			}

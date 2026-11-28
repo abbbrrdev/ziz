@@ -217,10 +217,7 @@ func (s *Service) Start(ctx context.Context, req Request, done func(Request, Res
 	if digits(req.Phone) == "" && !strings.HasPrefix(req.Phone, "=") {
 		return "", errors.New("нужен номер заведения в формате +7…")
 	}
-	target = req.Phone
-	if s.Mode == ModeTest {
-		target = outreach.NormalizePhone(s.TestTo)
-	}
+	target = s.holdTarget(req.Phone)
 	select {
 	case s.slots <- struct{}{}:
 	default:
@@ -344,7 +341,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		}
 		var ce *CallError
 		if errors.As(err, &ce) {
-			log.Info("call: not answered", "status", ce.Status, "reason", ce.Reason)
+			log.Info("call: not answered", "status", ce.Status)
 			st := "no_answer"
 			if ce.Status == 401 || ce.Status == 403 || ce.Status == 407 || ce.Status == 404 || ce.Status == 484 {
 				st = "failed"
@@ -364,7 +361,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		d.bye()
 		return Result{Status: "failed", Summary: err.Error()}
 	}
-	log.Info("call: media", "ours", media.String(), "theirs", net.JoinHostPort(ip, fmt.Sprint(port)), "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
+	log.Info("call: media", "codec", map[int]string{0: "PCMU", 8: "PCMA"}[pt])
 	remote := &net.UDPAddr{IP: net.ParseIP(ip), Port: port}
 
 	if rtErr != nil {

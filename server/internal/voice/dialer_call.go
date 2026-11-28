@@ -89,7 +89,7 @@ func (s *sipConn) invite(ctx context.Context, number string, sdp []byte, ringTim
 				continue
 			}
 			if m.Status != 100 {
-				s.log.Info("call: sip", "status", m.Status, "reason", m.Reason, "q850", m.Get("Reason"))
+				s.log.Info("call: sip", "status", m.Status)
 			}
 			switch {
 			case m.Status < 200:
