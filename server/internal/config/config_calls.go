@@ -30,7 +30,7 @@ func loadCalls(c *Config) error {
 	c.VoiceModel = get("ZIZ_VOICE_MODEL", "gpt-realtime-2.1")
 	c.Voice = get("ZIZ_VOICE", "marin")
 	c.DialFormat = get("ZIZ_DIAL_FORMAT", "8")
-	if c.CallMax, err = time.ParseDuration(get("ZIZ_CALL_MAX", "5m")); err != nil {
+	if c.CallMax, err = time.ParseDuration(get("ZIZ_CALL_MAX", "3m")); err != nil {
 		return fmt.Errorf("ZIZ_CALL_MAX: %w", err)
 	}
 	if c.CallsUserMaxDay, err = strconv.Atoi(get("ZIZ_CALLS_USER_MAX_DAY", "5")); err != nil {

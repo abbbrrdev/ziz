@@ -14,3 +14,9 @@ func TestBusinessInstructionsRequireAIDisclosure(t *testing.T) {
 		}
 	}
 }
+
+func TestBusinessCallDefaultDuration(t *testing.T) {
+	if got := (&Service{}).callTimeout(); got != 3*time.Minute {
+		t.Fatalf("default=%s", got)
+	}
+}

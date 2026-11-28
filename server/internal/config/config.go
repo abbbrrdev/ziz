@@ -90,7 +90,7 @@ type Config struct {
 	Voice       string // ZIZ_VOICE, default marin
 	DialFormat  string // ZIZ_DIAL_FORMAT: 8 (default) | 7 | + — how the PBX wants Kazakh numbers
 	// CallMax caps how long one call may run (docs/tasks/05-calls.md).
-	CallMax time.Duration // ZIZ_CALL_MAX, default 5m
+	CallMax time.Duration // ZIZ_CALL_MAX, default 3m
 	// CallsUserMaxDay caps phone calls placed for one person per day
 	// (call_business + call_me combined) — real money, unlike a reminder.
 	CallsUserMaxDay int // ZIZ_CALLS_USER_MAX_DAY, default 5

@@ -28,7 +28,7 @@ const (
 	ModeLive = "live"
 
 	ringTimeout = 45 * time.Second
-	maxCallTime = 4 * time.Minute
+	maxCallTime = 3 * time.Minute
 )
 
 // Request is what Ziz wants from the call.
@@ -154,7 +154,7 @@ func New(c Config, log *slog.Logger) *Service {
 	}
 }
 
-// callTimeout is MaxCallTime, or the 4-minute default when unset.
+// callTimeout is MaxCallTime, or the 3-minute default when unset.
 func (s *Service) callTimeout() time.Duration {
 	if s.MaxCallTime > 0 {
 		return s.MaxCallTime
