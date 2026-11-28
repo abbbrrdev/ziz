@@ -411,6 +411,7 @@
   "heroes.check_unavailable": "Hero screening is unavailable. Try again later.",
   "heroes.rejected": "This character cannot be created.",
   "heroes.read_failed": "Could not read hero data",
+  "heroes.friends_unavailable": "Friends visibility is unavailable for now. Choose Only me or Everyone",
   "heroes.invalid": "Check the hero details",
   "heroes.public_too_long": "Shorten the public hero description or traits so moderators can review them.",
   "heroes.not_found": "Hero not found",

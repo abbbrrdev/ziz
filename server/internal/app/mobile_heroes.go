@@ -53,6 +53,10 @@ func (a *app) handleMobileHeroesList(w http.ResponseWriter, r *http.Request, own
 	writeMobileJSON(w, http.StatusOK, map[string]any{"heroes": out})
 }
 func (a *app) checkHero(w http.ResponseWriter, r *http.Request, owner string, h heroes.Hero) bool {
+	if h.Visibility == "friends" {
+		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(owner), "heroes.friends_unavailable"))
+		return false
+	}
 	if h.Visibility != "me" && len(moderationText(h)) > 3500 {
 		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(owner), "heroes.public_too_long"))
 		return false

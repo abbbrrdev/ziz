@@ -72,20 +72,6 @@ func TestStoreIsolationAndModeration(t *testing.T) {
 	if err = s.SetPublication("alice", h.ID, "approved", h.Revision-1); err != ErrRevision {
 		t.Fatal(err)
 	}
-	h.Visibility = "friends"
-	h, err = s.Update("alice", h.ID, h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.SetPublication("alice", h.ID, "approved", h.Revision); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok = s.Get("bob", h.ID); ok {
-		t.Fatal("friends must fail closed")
-	}
-	if _, err = s.History("bob", h.ID); err != ErrNotFound {
-		t.Fatal(err)
-	}
 	if _, err = OpenStore(dir, bytes.Repeat([]byte{8}, 32)); err == nil {
 		t.Fatal("wrong key accepted")
 	}
@@ -220,5 +206,54 @@ func TestInitiativeLimitAcrossViewersSurvivesRestart(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	if yes, err := s.AllowInitiative("bob", h.ID, now.Add(-24*time.Hour)); err != nil || !yes {
 		t.Fatal("next day blocked", yes, err)
+	}
+}
+
+func TestLegacyFriendsBecomesPrivate(t *testing.T) {
+	dir := t.TempDir()
+	key := bytes.Repeat([]byte{3}, 32)
+	s, err := OpenStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.Create("alice", Hero{Name: "legacy", Visibility: "me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := s.clone()
+	legacy := d.Heroes[h.ID]
+	legacy.Hero.Visibility = "friends"
+	legacy.Hero.PublicationStatus = "approved"
+	d.Heroes[h.ID] = legacy
+	if err := s.save(d); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := s.Get("alice", h.ID)
+	if !ok || got.Visibility != "me" {
+		t.Fatalf("legacy hero: %+v, %v", got, ok)
+	}
+	if _, ok := s.Get("bob", h.ID); ok {
+		t.Fatal("legacy hero visible to another user")
+	}
+	if _, err := s.Update("alice", h.ID, got); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.d.Heroes[h.ID].Hero.Visibility != "me" {
+		t.Fatal("legacy visibility not persisted")
+	}
+	if _, err := s.Create("alice", Hero{Name: "invalid", Visibility: "friends"}); err != ErrInvalid {
+		t.Fatalf("create: %v", err)
+	}
+	got.Visibility = "friends"
+	if _, err := s.Update("alice", h.ID, got); err != ErrInvalid {
+		t.Fatalf("update: %v", err)
 	}
 }

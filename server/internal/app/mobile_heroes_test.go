@@ -40,6 +40,13 @@ func TestHeroesMobileCRUDAndModeration(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := created.Hero.ID
+	friends := map[string]any{"name": "Hero", "visibility": "friends"}
+	for _, request := range []struct{ method, path string }{{"POST", "/v1/mobile/heroes"}, {"PATCH", "/v1/mobile/heroes/" + id}} {
+		rec = doMobile(t, mux, request.method, request.path, owner, friends)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "друзей") {
+			t.Fatalf("friends %s: %d %s", request.method, rec.Code, rec.Body.String())
+		}
+	}
 	tooLong := map[string]any{"name": "Аврора", "bio": strings.Repeat("x", 3600), "visibility": "all"}
 	rec = doMobile(t, mux, "POST", "/v1/mobile/heroes", owner, tooLong)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Сократите описание") {
