@@ -17,6 +17,14 @@ func loadCalls(c *Config) error {
 	default:
 		return fmt.Errorf("ZIZ_CALLS must be off, test or live")
 	}
+	switch strings.ToLower(get("ZIZ_CALLS_DIRECT", "off")) {
+	case "on":
+		c.CallsDirect = true
+	case "off":
+		c.CallsDirect = false
+	default:
+		return fmt.Errorf("ZIZ_CALLS_DIRECT must be on or off")
+	}
 	c.SIPServer = get("ZIZ_SIP_SERVER", "pbx.zadarma.com")
 	c.SIPUser = get("ZIZ_SIP_USER", "")
 	if c.SIPPassword, err = resolveSecret(os.Getenv("ZIZ_SIP_PASSWORD")); err != nil {

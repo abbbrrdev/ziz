@@ -65,6 +65,9 @@ type HoldEvent struct {
 // progress and, last, the "done" event. In test mode the call centre number
 // is redirected to TestTo.
 func (s *Service) StartHold(ctx context.Context, req HoldRequest, onEvent func(HoldRequest, HoldEvent)) (target string, err error) {
+	if s == nil || !s.Direct {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
 	if err := s.Enabled(); err != nil {
 		return "", err
 	}

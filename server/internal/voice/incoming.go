@@ -79,6 +79,9 @@ func (r *callRegistry) forward(callID string, m *sipMsg) bool {
 // is cancelled. onResult is called once per finished call. It blocks; run it
 // in its own goroutine.
 func (s *Service) Listen(ctx context.Context, onResult func(IncomingResult)) error {
+	if s == nil || !s.Direct {
+		return errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
 	if err := s.Enabled(); err != nil {
 		return err
 	}

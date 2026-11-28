@@ -11,7 +11,7 @@ import (
 
 func TestOutreachTestForcesCallsTestMode(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := &config.Config{Calls: voice.ModeLive, Outreach: voice.ModeTest, SIPUser: "test", SIPPassword: "test", OpenAIKey: "test"}
+	cfg := &config.Config{CallsDirect: true, Calls: voice.ModeLive, Outreach: voice.ModeTest, SIPUser: "test", SIPPassword: "test", OpenAIKey: "test"}
 	svc := newCalls(cfg, log)
 	if svc == nil || svc.Mode != voice.ModeTest {
 		t.Fatal("outreach test mode must redirect calls")

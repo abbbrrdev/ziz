@@ -14,7 +14,7 @@ import (
 // testCallsConfig is just enough for newCalls to return a non-nil
 // *voice.Service — these tests never actually complete a real call.
 func testCallsConfig() *config.Config {
-	return &config.Config{Calls: voice.ModeTest, SIPUser: "test", SIPPassword: "secret", SIPServer: "127.0.0.1:1",
+	return &config.Config{CallsDirect: true, Calls: voice.ModeTest, SIPUser: "test", SIPPassword: "secret", SIPServer: "127.0.0.1:1",
 		OutreachTestTo: "+77713061616", DialFormat: "8", CallMax: time.Minute}
 }
 

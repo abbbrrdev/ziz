@@ -33,13 +33,14 @@ const (
 
 // Request is what Ziz wants from the call.
 type Request struct {
-	Owner    string // person's handle, for the result
-	OnBehalf string // whose name to book under, e.g. «Рауан»
-	Business string
-	Phone    string // +7…
-	Purpose  string // «столик на 4 сегодня в 19:00»
-	Allowed  string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
-	Ref      string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
+	NoCommitments bool   // server-asserted nonbinding direct call; never set from model text
+	Owner         string // person's handle, for the result
+	OnBehalf      string // whose name to book under, e.g. «Рауан»
+	Business      string
+	Phone         string // +7…
+	Purpose       string // «столик на 4 сегодня в 19:00»
+	Allowed       string // what may be agreed without asking, e.g. «время с 18:30 до 20:00»
+	Ref           string // opaque caller-supplied correlation id (e.g. a long-running task id), round-tripped to the done callback unused
 
 	// CallMe marks a call to the person themselves (call_me), not a
 	// business: a warmer tone, no finish_call — instead ask_ziz lets them
@@ -95,6 +96,7 @@ type Result struct {
 
 type Service struct {
 	Mode   string
+	Direct bool   // explicitly enabled legacy direct-audio mode
 	TestTo string // +7…, required in test mode
 	Acc    Account
 	RT     rtConfig
@@ -134,6 +136,7 @@ type Service struct {
 type Config struct {
 	DialFormat                string
 	Mode, TestTo              string
+	Direct                    bool
 	Account                   Account
 	OpenAIKey                 string
 	Model, Voice              string
@@ -146,7 +149,7 @@ type Config struct {
 
 func New(c Config, log *slog.Logger) *Service {
 	return &Service{
-		Mode: c.Mode, TestTo: c.TestTo, Acc: c.Account, Log: log,
+		Mode: c.Mode, Direct: c.Direct, TestTo: c.TestTo, Acc: c.Account, Log: log,
 		RT:    rtConfig{URL: "wss://api.openai.com/v1/realtime", Key: c.OpenAIKey, Model: c.Model, Voice: c.Voice},
 		slots: make(chan struct{}, max(c.MaxConcurrency, 1)), DialFormat: c.DialFormat,
 		MaxCallTime: c.MaxCallTime, HoldMax: c.HoldMax, HoldAllow: c.HoldAllow,
@@ -187,6 +190,8 @@ func (s *Service) Enabled() error {
 	switch {
 	case s == nil || s.Mode == ModeOff || s.Mode == "":
 		return errors.New("звонки выключены")
+	case !s.Direct:
+		return errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
 	case s.Acc.User == "" || s.Acc.Password == "":
 		return errors.New("звонки не настроены: нужны ZIZ_SIP_USER и ZIZ_SIP_PASSWORD")
 	case s.RT.Key == "":
@@ -211,6 +216,12 @@ func (s *Service) Status() string {
 
 // Start places the call in the background and calls done with the result.
 func (s *Service) Start(ctx context.Context, req Request, done func(Request, Result)) (target string, err error) {
+	if s == nil || !s.Direct {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] direct voice calls are disabled")
+	}
+	if !req.CallMe && !req.ElderConsent && req.ElderReminder == "" && !req.NoCommitments {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] binding business calls require filtered mode")
+	}
 	if err := s.Enabled(); err != nil {
 		return "", err
 	}
