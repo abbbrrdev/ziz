@@ -20,6 +20,7 @@ import (
 	"github.com/rauan/ziz/internal/boardgames"
 	"github.com/rauan/ziz/internal/browser"
 	"github.com/rauan/ziz/internal/calendar"
+	"github.com/rauan/ziz/internal/calllog"
 	"github.com/rauan/ziz/internal/classroom"
 	"github.com/rauan/ziz/internal/codeagent"
 	"github.com/rauan/ziz/internal/communities"
@@ -150,6 +151,7 @@ type app struct {
 	onboarding *onboarding.Store
 
 	outreach      *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
+	callLog       *calllog.Store    // nil until explicitly initialized for live calls
 	calls         *voice.Service    // nil when phone calls are off or not configured
 	callcenters   []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
 	desktop       *desktop.Hub      // nil when Ziz Desktop is off
