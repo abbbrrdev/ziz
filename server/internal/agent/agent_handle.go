@@ -250,6 +250,12 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 // not just left out of the prompt text.
 func (a *Agent) toolsFor(handle string) []claude.Tool {
 	disabled := a.disabledTools(handle)
+	if a.liveCalls != nil {
+		if disabled == nil {
+			disabled = map[string]bool{}
+		}
+		disabled["call_business"] = true
+	}
 	if a.liveCalls != nil && a.skillGate != nil && !a.skillGate(handle, "live_calls") {
 		if disabled == nil {
 			disabled = map[string]bool{}
@@ -270,6 +276,10 @@ func (a *Agent) toolsFor(handle string) []claude.Tool {
 
 func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) claude.Block {
 	res := claude.Block{Type: "tool_result", ToolUseID: call.ID}
+	if a.liveCalls != nil && call.Name == "call_business" {
+		res.Content, res.IsError = "Use live_call_business for business calls", true
+		return res
+	}
 	if tc.group != nil && !groupToolAllowed(call.Name) {
 		res.Content, res.IsError = "этот инструмент личный и недоступен в группе; попроси автора написать Ziz в личку", true
 		return res

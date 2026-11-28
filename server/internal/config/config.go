@@ -493,7 +493,6 @@ func Load(envFile string) (*Config, error) {
 	if err := loadMediaAndMobile(c); err != nil {
 		return nil, err
 	}
-
 	if err := validateListeners(c); err != nil {
 		return nil, err
 	}

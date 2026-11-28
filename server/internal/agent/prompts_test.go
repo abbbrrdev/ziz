@@ -84,9 +84,9 @@ func TestAllPromptModulesLoadNonEmpty(t *testing.T) {
 // nothing here calls their methods.
 type fakeComputers struct{}
 
-func (fakeComputers) List(string) []ComputerInfo                                    { return nil }
-func (fakeComputers) Start(context.Context, string, string, string, string) error   { return nil }
-func (fakeComputers) Stop(string, string) bool                                      { return false }
+func (fakeComputers) List(string) []ComputerInfo                                  { return nil }
+func (fakeComputers) Start(context.Context, string, string, string, string) error { return nil }
+func (fakeComputers) Stop(string, string) bool                                    { return false }
 
 type fakeMyData struct{}
 
@@ -109,6 +109,7 @@ func (fakeFlights) Search(context.Context, string, FlightSearchRequest) (string,
 func fullyEnabledAgent(t *testing.T) *Agent {
 	t.Helper()
 	a, _ := newTestAgent(t, &scriptedLLM{})
+	a.EnableLiveCalls()
 	a.docs = &fakeDocsActions{}
 	a.briefingSender = &fakeBriefingSender{}
 	a.myData = fakeMyData{}
