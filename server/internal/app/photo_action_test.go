@@ -198,3 +198,43 @@ func TestPhotoActionGroupBillUsesExistingCard(t *testing.T) {
 		t.Fatal("existing bill card did not create a bill")
 	}
 }
+
+func TestPhotoActionGroupCaption(t *testing.T) {
+	msg := &group.Message{AddressedToZiz: true}
+	for _, caption := range []string{"Ziz, сделай", "@ziz_bot что это", "Зиз, добавь"} {
+		if got := actionGroupCaption(msg, caption); !genericPhotoCaption(got) {
+			t.Errorf("caption %q reduced to %q", caption, got)
+		}
+	}
+}
+
+func TestPhotoActionClarificationCreatesOnlyConfirmation(t *testing.T) {
+	a, r, rich, actions, _, wa := newPhotoTestApp(t)
+	var err error
+	a.pending, err = pending.Open(t.TempDir(), testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.PhotoActions = true
+	a.confirm = newConfirmManager(a, rich)
+	m := newPhotoManager(a, r, nil, rich, &fakePhotoClassifier{})
+	const owner = "wa:7701"
+	m.handlePhotoAction(context.Background(), owner, nil, "ru", photoaction.Classification{Kind: photoaction.Event, Confidence: .9, Fields: photoaction.Fields{Title: "Концерт"}})
+	if len(wa.sent) != 1 {
+		t.Fatalf("missing question: %v", wa.sent)
+	}
+	if !m.HandlePersonal(context.Background(), owner, "2099-12-01 19:00") {
+		t.Fatal("date reply not handled")
+	}
+	act, err := actions.ResolveNumber(owner, "", "", "1")
+	if err != nil {
+		t.Fatalf("confirmation missing: %v", err)
+	}
+	p, ok := a.pending.FindByBatch(act.BatchID)
+	if !ok || p.Kind != "photo_action" || p.Decision != "" {
+		t.Fatalf("pending=%+v", p)
+	}
+	if len(a.store.PendingReminders(owner)) != 0 {
+		t.Fatal("side effect before confirmation")
+	}
+}

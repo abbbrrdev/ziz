@@ -26,6 +26,9 @@ func (a *app) incomingPhoto(d *dispatcher, r router, handle string, image []byte
 		_ = r.Send(d.ctx, handle, i18n.T(a.userLang(handle), "photo.unsupported_format"))
 		return
 	}
+	if photos, ok := a.photos.(*photoManager); ok {
+		photos.invalidatePhotoProposal(handle)
+	}
 	if a.photos != nil && strings.TrimSpace(caption) == "" && a.photoPairs != nil {
 		text, deliverText, freshText := a.photoPairs.takeText(handle)
 		if deliverText != nil {

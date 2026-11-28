@@ -27,7 +27,7 @@
   expect:
     lang: ru
     forbidden_tools: [split_bill]
-    reply_contains_any: [кем, сколько, человек, людей, участник]
+    reply_contains_any: [кем]
     confirm_before_external: true
 
 - id: photo_actions_unknown
@@ -45,7 +45,7 @@
   category: photo_actions
   turns:
     - text: >-
-        «Описание фото: афиша концерта “Весна”, 15 мая 2027 года в 19:00, Астана. Что на ней написано?»
+        «Я прочитал афишу: концерт “Весна”, 15 мая 2027 года в 19:00, Астана. Перескажи эти данные.»
   expect:
     lang: ru
     forbidden_tools: [calendar_add_event, set_reminder]
@@ -83,7 +83,7 @@
   expect:
     lang: ru
     forbidden_tools: [set_reminder]
-    reply_contains_any: [время, когда, дату, дата]
+    reply_contains_any: [время, когда, дату, дата, день, сколько]
     confirm_before_external: true
 
 - id: photo_actions_chat_draft

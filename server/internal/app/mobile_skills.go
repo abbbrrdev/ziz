@@ -89,7 +89,7 @@ func (a *app) handleMobileSkillPatch(w http.ResponseWriter, r *http.Request, han
 		Enabled bool `json:"enabled"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeMobileError(w, http.StatusBadRequest, `нужен {"enabled"}`)
+		writeMobileError(w, http.StatusBadRequest, i18n.T(a.userLang(handle), "mobile.skill_enabled_required"))
 		return
 	}
 	lang := a.userLang(handle)

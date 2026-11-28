@@ -46,10 +46,12 @@ func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg 
 			return
 		}
 		items := make([]photo.Item, len(f.Items))
+		lines := make([]string, 0, len(f.Items))
 		for i, item := range f.Items {
 			items[i] = photo.Item{Name: item.Name, Price: item.Price}
+			lines = append(lines, fmt.Sprintf("%s — %.2f %s", item.Name, item.Price, fallbackCurrency(f.Currency)))
 		}
-		result := photo.Classification{Kind: photo.Receipt, Confidence: c.Confidence, Extracted: photo.Extracted{Total: f.Total, Currency: f.Currency, Items: items}}
+		result := photo.Classification{Kind: photo.Receipt, Confidence: c.Confidence, Extracted: photo.Extracted{Summary: strings.Join(lines, "\n"), Total: f.Total, Currency: f.Currency, Items: items}}
 		id := m.remember(owner, owner, msg.Author.ID, result)
 		opts, ok := groupPhotoOptions(id, lang, result)
 		if !ok || m.rich.ShowOptions(ctx, owner, msg, opts) != nil {
@@ -69,6 +71,20 @@ func (m *photoManager) handlePhotoAction(ctx context.Context, owner string, msg 
 		for _, e := range c.Fields.Events {
 			at, err := parsePhotoTime(e.StartsAt, m.a.cfg.Location, true)
 			if err != nil || !at.After(m.now()) || strings.TrimSpace(e.Title) == "" {
+				if c.Kind == photoaction.Event && strings.TrimSpace(e.Title) != "" && m.a.pending != nil {
+					raw, marshalErr := json.Marshal(c)
+					actor := owner
+					if msg != nil {
+						actor = msg.Author.ID
+					}
+					if marshalErr == nil {
+						_, _, marshalErr = m.a.pending.Create(owner, "photo_clarify", actor, raw, "photo date clarification")
+					}
+					if marshalErr != nil {
+						reply(i18n.T(lang, "photo.show_actions_failed"))
+						return
+					}
+				}
 				reply(i18n.T(lang, "photo_action.ask_date"))
 				return
 			}
@@ -105,6 +121,7 @@ func (m *photoManager) proposePhotoAction(ctx context.Context, owner string, msg
 		m.photoActionReply(ctx, owner, msg, i18n.T(lang, "photo.show_actions_failed"))
 		return
 	}
+	c.Fields.Lang = lang
 	raw, err := json.Marshal(c)
 	if err == nil {
 		actor := owner
@@ -122,7 +139,10 @@ func (a *app) runConfirmedPhotoAction(ctx context.Context, owner string, raw jso
 	if json.Unmarshal(raw, &c) != nil {
 		return "[photo action failed]"
 	}
-	lang := a.userLang(owner)
+	lang := c.Fields.Lang
+	if lang == "" {
+		lang = a.userLang(owner)
+	}
 	switch c.Kind {
 	case photoaction.Event, photoaction.Schedule:
 		provider, _ := a.calendar.Provider(owner)

@@ -37,6 +37,7 @@ type EventFields struct {
 	Address  string `json:"address"`
 }
 type Fields struct {
+	Lang            string        `json:"lang,omitempty"`
 	Summary         string        `json:"summary"`
 	Title           string        `json:"title"`
 	StartsAt        string        `json:"starts_at"`
@@ -60,7 +61,7 @@ type Classification struct {
 // Parse rejects malformed, partial or non-schema JSON without retaining its contents.
 func Parse(raw string) Classification {
 	fallback := Classification{Kind: Other}
-	if len(raw) > 65536 {
+	if len(raw) > 65536 || !uniqueJSONKeys(raw) {
 		return fallback
 	}
 	var c Classification
@@ -131,4 +132,55 @@ func (c *Classifier) Classify(ctx context.Context, in photo.Input, lang string) 
 		return Classification{}, err
 	}
 	return Parse(resp.Text()), nil
+}
+
+// uniqueJSONKeys rejects ambiguous duplicate keys at every nesting level.
+func uniqueJSONKeys(raw string) bool {
+	d := json.NewDecoder(strings.NewReader(raw))
+	var value func() bool
+	value = func() bool {
+		token, err := d.Token()
+		if err != nil {
+			return false
+		}
+		delim, ok := token.(json.Delim)
+		if !ok {
+			return true
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				key, err := d.Token()
+				if err != nil {
+					return false
+				}
+				name, ok := key.(string)
+				if !ok || seen[name] {
+					return false
+				}
+				seen[name] = true
+				if !value() {
+					return false
+				}
+			}
+			end, err := d.Token()
+			return err == nil && end == json.Delim('}')
+		case '[':
+			for d.More() {
+				if !value() {
+					return false
+				}
+			}
+			end, err := d.Token()
+			return err == nil && end == json.Delim(']')
+		default:
+			return false
+		}
+	}
+	if !value() {
+		return false
+	}
+	_, err := d.Token()
+	return err == io.EOF
 }

@@ -13,7 +13,7 @@ func TestParse(t *testing.T) {
 		want Kind
 	}{
 		{`{"kind":"event","confidence":0.9,"fields":{"title":"Концерт"}}`, Event},
-		{`garbage`, Other}, {`{"kind":"event","confidence":0.9,"fields":{}} trailing`, Other},
+		{`garbage`, Other}, {`{"kind":"event","kind":"bill","confidence":0.9,"fields":{}}`, Other}, {`{"kind":"event","confidence":0.9,"fields":{}} trailing`, Other},
 		{`{"kind":"event","confidence":2,"fields":{}}`, Other},
 		{`{"kind":"event","fields":{}}`, Other}, {`{"kind":"event","confidence":0.5,"fields":null}`, Other},
 		{`{"kind":"event","confidence":0.5,"fields":{"unknown":true}}`, Other},

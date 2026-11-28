@@ -42,3 +42,28 @@ func TestPhotoPrivacyScrubAndForget(t *testing.T) {
 		t.Fatalf("replay: %v", err)
 	}
 }
+
+func TestInvalidatePhotoCancelsEarlierCard(t *testing.T) {
+	s, err := Open(t.TempDir(), testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := s.Create("owner", "photo_action", "owner", json.RawMessage(`{"event":"private"}`), "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindBatch(a.ID, "card"); err != nil {
+		t.Fatal(err)
+	}
+	batches, err := s.InvalidatePhoto("owner")
+	if err != nil || len(batches) != 1 || batches[0] != "card" {
+		t.Fatalf("batches=%v err=%v", batches, err)
+	}
+	if _, err = s.Resolve(a.ID, "owner", true); err != ErrSuperseded {
+		t.Fatalf("stale approval: %v", err)
+	}
+	got, _ := s.Get(a.ID)
+	if len(got.Args) != 0 || got.Summary == "private" {
+		t.Fatal("private data survived invalidation")
+	}
+}

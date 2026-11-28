@@ -64,6 +64,7 @@ func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, 
 
 func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte, mime, caption string) {
 	lang := m.a.userLang(owner)
+	m.invalidatePhotoProposal(owner)
 	if m.actionPhoto(ctx, owner, nil, image, mime, caption) {
 		return
 	}
@@ -123,6 +124,7 @@ func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte,
 }
 
 func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
+	m.invalidatePhotoProposal(msg.GroupID)
 	if m.actionPhoto(ctx, msg.GroupID, &msg, msg.Image, msg.ImageMIME, msg.Text) {
 		return
 	}
@@ -257,6 +259,9 @@ func photoAction(text string) (id, verb string, ok bool) {
 }
 
 func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) bool {
+	if m.photoDateReply(ctx, owner, nil, owner, text) {
+		return true
+	}
 	lang := m.a.userLang(owner)
 	if people, ok := parsePeople(text); ok {
 		if id, pending, found := m.awaiting(owner, "people"); found {
@@ -373,6 +378,9 @@ func editActionFor(verb string) photoedit.Action {
 }
 
 func (m *photoManager) HandleGroup(ctx context.Context, msg group.Message) bool {
+	if m.photoDateReply(ctx, msg.GroupID, &msg, msg.Author.ID, msg.Text) {
+		return true
+	}
 	if bill, ok := m.groups.store.ActiveBill(msg.GroupID); ok {
 		if bill.Mode == "equal" {
 			if people, ok := group.ParseBillPeople(msg.Text); ok {

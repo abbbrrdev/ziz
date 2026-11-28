@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/rauan/ziz/internal/agent"
@@ -81,5 +82,51 @@ func (m *photoManager) actionPhoto(ctx context.Context, owner string, msg *group
 		return true
 	}
 	m.handlePhotoAction(ctx, owner, msg, lang, result)
+	return true
+}
+
+// A later image invalidates old confirmations before it is processed.
+func (m *photoManager) invalidatePhotoProposal(owner string) {
+	if m.a.cfg == nil || !m.a.cfg.PhotoActions || m.a.pending == nil {
+		return
+	}
+	batches, err := m.a.pending.InvalidatePhoto(owner)
+	if err != nil {
+		m.a.log.Warn("photo action: invalidate pending", "err", err)
+		return
+	}
+	if m.a.actions != nil {
+		for _, id := range batches {
+			if err := m.a.actions.DeleteBatch(id); err != nil {
+				m.a.log.Warn("photo action: remove card", "err", err)
+			}
+		}
+	}
+}
+
+// A precise date reply completes only the matching, still-live clarification.
+func (m *photoManager) photoDateReply(ctx context.Context, owner string, msg *group.Message, author, text string) bool {
+	if m.a.cfg == nil || !m.a.cfg.PhotoActions || m.a.pending == nil || !m.a.skillGate(author, "photo_actions") {
+		return false
+	}
+	text = strings.TrimSpace(actionGroupCaption(msg, text))
+	if _, err := parsePhotoTime(text, m.a.cfg.Location, true); err != nil {
+		return false
+	}
+	action, ok := m.a.pending.PhotoClarification(owner, author)
+	if !ok {
+		return false
+	}
+	settled, err := m.a.pending.Resolve(action.ID, owner, true)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = m.a.pending.ScrubPhoto(action.ID) }()
+	var c photoaction.Classification
+	if json.Unmarshal(settled.Args, &c) != nil || c.Kind != photoaction.Event {
+		return false
+	}
+	c.Fields.StartsAt = text
+	m.handlePhotoAction(ctx, owner, msg, m.a.userLang(author), c)
 	return true
 }
