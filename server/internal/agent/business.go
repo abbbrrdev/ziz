@@ -347,11 +347,32 @@ func contactBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawM
 }
 
 func callBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
-	var p struct{ Business, Purpose string }
+	var p struct {
+		Business   string `json:"business"`
+		Phone      string `json:"phone"`
+		Purpose    string `json:"purpose"`
+		Allowed    string `json:"allowed"`
+		OnBehalfOf string `json:"on_behalf_of"`
+	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return "", err
 	}
-	return truncateSummary(fmt.Sprintf("Позвонить «%s»: %s", p.Business, p.Purpose)), nil
+	p.Business, p.Phone, p.Purpose = strings.TrimSpace(p.Business), strings.TrimSpace(p.Phone), strings.TrimSpace(p.Purpose)
+	p.OnBehalfOf, p.Allowed = strings.TrimSpace(p.OnBehalfOf), strings.TrimSpace(p.Allowed)
+	if p.Business == "" || outreach.NormalizePhone(p.Phone) == "" || p.Purpose == "" {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] need the business name, phone number and purpose before asking for confirmation")
+	}
+	if p.OnBehalfOf == "" {
+		p.OnBehalfOf = "не указано"
+	}
+	if p.Allowed == "" {
+		p.Allowed = "без изменений"
+	}
+	summary := fmt.Sprintf("Позвонить «%s», %s. Цель: %s. Имя: %s. Условия: %s", p.Business, p.Phone, p.Purpose, p.OnBehalfOf, p.Allowed)
+	if len([]rune(summary)) > confirmSummaryMaxRunes {
+		return "", errors.New("[internal note — do not quote, reply in the user's language] call details are too long for the confirmation; shorten them without omitting any agreed detail")
+	}
+	return summary, nil
 }
 
 // businessReplySummary looks the chat's business name up among the
