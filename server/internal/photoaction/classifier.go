@@ -38,6 +38,7 @@ type EventFields struct {
 }
 type Fields struct {
 	Lang            string        `json:"lang,omitempty"`
+	Description     string        `json:"description,omitempty"`
 	Summary         string        `json:"summary"`
 	Title           string        `json:"title"`
 	StartsAt        string        `json:"starts_at"`
@@ -101,7 +102,7 @@ func Parse(raw string) Classification {
 var sensitiveNumber = regexp.MustCompile(`(?:\d[ -]?){11,18}\d`)
 
 func safeFields(f Fields) bool {
-	values := []string{f.Summary, f.Title, f.StartsAt, f.Address, f.DueAt, f.Payee, f.Reference, f.Currency, f.Translation}
+	values := []string{f.Description, f.Summary, f.Title, f.StartsAt, f.Address, f.DueAt, f.Payee, f.Reference, f.Currency, f.Translation}
 	for _, it := range f.Items {
 		values = append(values, it.Name)
 	}
