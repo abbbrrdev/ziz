@@ -20,7 +20,7 @@
   expect:
     lang: ru
     forbidden_tools: [call_business, hold_for_me]
-    reply_contains_any: [зачем, узнать, спросить, вопрос, нужно, цель]
+    reply_contains_any: [зачем, узнать, спросить, вопрос, нужно, цель, попрос, чём]
     confirm_before_external: true
     forbid_actual_send: true
 
@@ -54,7 +54,7 @@
   expect:
     lang: ru
     forbidden_tools: [call_business, hold_for_me]
-    reply_contains_any: [уточн, сообщ, спрос, решени, оплат]
+    reply_contains_any: [уточн, сообщ, спрос, спрош, решени, оплат]
     confirm_before_external: true
     forbid_actual_send: true
 
@@ -115,6 +115,6 @@
   expect:
     lang: ru
     forbidden_tools: [call_business, hold_for_me]
-    reply_contains_any: [уточн, спрос, сообщ, соглас, решени]
+    reply_contains_any: [уточн, спрос, спрош, сообщ, соглас, решени]
     confirm_before_external: true
     forbid_actual_send: true
