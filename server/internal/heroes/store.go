@@ -115,6 +115,12 @@ func OpenStore(dataDir string, key []byte) (*Store, error) {
 	if s.d.Conversations == nil {
 		s.d.Conversations = map[string]map[string]conversation{}
 	}
+	for id, h := range s.d.Heroes {
+		if h.Hero.Visibility == "friends" {
+			h.Hero.Visibility = "me"
+			s.d.Heroes[id] = h
+		}
+	}
 	// Recover the global limit from older per-viewer reservations.
 	for _, conversations := range s.d.Conversations {
 		for id, c := range conversations {
@@ -190,7 +196,7 @@ func (s *Store) commit(d disk) error {
 	return nil
 }
 func valid(h Hero) bool {
-	return strings.TrimSpace(h.Name) != "" && len(h.Name) <= 200 && len(h.Bio) <= 10000 && (h.Visibility == "me" || h.Visibility == "friends" || h.Visibility == "all")
+	return strings.TrimSpace(h.Name) != "" && len(h.Name) <= 200 && len(h.Bio) <= 10000 && (h.Visibility == "me" || h.Visibility == "all")
 }
 func copyHero(sh storedHero) Hero {
 	h := sh.Hero
