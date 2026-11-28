@@ -60,7 +60,7 @@ func dialRealtime(ctx context.Context, c rtConfig, pt int) (*realtime, error) {
 			"audio": map[string]any{
 				"input": map[string]any{
 					"format":        map[string]any{"type": format},
-					"transcription": map[string]any{"model": "gpt-4o-transcribe", "language": "ru"},
+					"transcription": map[string]any{"model": "gpt-4o-transcribe"},
 					// phone lines: plain VAD reacts faster and more predictably than semantic_vad
 					"turn_detection": map[string]any{"type": "server_vad", "silence_duration_ms": 500, "prefix_padding_ms": 300},
 				},

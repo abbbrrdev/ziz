@@ -100,7 +100,7 @@ func (s *Service) holdTarget(phone string) string {
 
 func (s *Service) holdCall(ctx context.Context, req HoldRequest, target string, emit func(HoldEvent)) {
 	start := time.Now()
-	log := s.Log.With("hold", req.Business, "to", target)
+	log := s.Log.With("component", "hold_call")
 	done := func(status, summary string, transcript []Line) {
 		log.Info("hold: done", "status", status, "waited", time.Since(start).Round(time.Second))
 		emit(HoldEvent{Stage: "done", Status: status, Detail: summary, Waited: time.Since(start).Round(time.Second), Transcript: transcript})

@@ -279,7 +279,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 	start := time.Now()
 	res.Target = target
 	defer func() { res.Duration = time.Since(start).Round(time.Second) }()
-	log := s.Log.With("business", req.Business, "to", target)
+	log := s.Log.With("component", "business_call")
 
 	if err := s.checkBalance(ctx); err != nil {
 		return Result{Status: "failed", Summary: err.Error()}
@@ -336,7 +336,6 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 
 	log.Info("call: dialing")
 	dial := DialString(target, s.DialFormat)
-	log.Info("call: dial string", "dial", dial)
 	d, err := sipc.invite(ctx, dial, offerSDP(media.IP.String(), media.Port, fmt.Sprint(time.Now().Unix())), ringTimeout,
 		func() { log.Info("call: ringing") })
 	if err != nil {
@@ -408,7 +407,7 @@ func (s *Service) call(ctx context.Context, req Request, target string) (res Res
 		}
 	}
 	res.Recording = rec.WAV()
-	log.Info("call: done", "status", res.Status, "summary", res.Summary, "lines", len(res.Transcript))
+	log.Info("call: done", "status", res.Status, "lines", len(res.Transcript))
 	return res
 }
 
