@@ -17,7 +17,7 @@ export function seedHeroes(): Hero[] {
     {
       id: 'volt', name: 'Капитан Вольт', bio: 'Супергерой из Алматы. Спасает мир, но боится лифтов.',
       color: 'yellow', icon: 'bolt', traits: ['Весёлый', 'Смелый'], voice: 'Бодрый, громкий',
-      writesFirst: true, canCall: true, visibility: 'friends', status: 'Пишет вам', online: true,
+      writesFirst: true, canCall: true, visibility: 'me', status: 'Пишет вам', online: true,
       mine: true, popular: true, createdAt: at(20, 10, 0),
     },
     {
@@ -35,7 +35,7 @@ export function seedHeroes(): Hero[] {
     {
       id: 'gulzhan', name: 'Апай Гүлжан', bio: 'Знает рецепт на всё. Обидится, если не поел.',
       color: 'pink', icon: 'pot', traits: ['Строгий', 'Мудрый'], voice: 'Тёплый',
-      writesFirst: true, canCall: true, visibility: 'friends', status: 'Был сегодня', online: false,
+      writesFirst: true, canCall: true, visibility: 'me', status: 'Был сегодня', online: false,
       mine: true, popular: true, createdAt: at(1, 10, 0),
     },
   ];

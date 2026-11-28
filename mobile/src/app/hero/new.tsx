@@ -214,7 +214,6 @@ function HeroForm({ existing }: { existing?: Hero }) {
             onChange={setVisibility}
             options={[
               { value: 'me', label: t('hero.visMe') },
-              { value: 'friends', label: t('hero.visFriends') },
               { value: 'all', label: t('hero.visAll') },
             ]}
             style={{ marginHorizontal: 16 }}

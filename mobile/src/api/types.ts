@@ -67,7 +67,7 @@ export type MessageBody =
   | { type: 'seatmap'; title: string; rows: SeatmapRow[] };
 
 export type HeroTrait = 'Весёлый' | 'Любопытный' | 'Мудрый' | 'С сарказмом' | 'Строгий';
-export type Visibility = 'me' | 'friends' | 'all';
+export type Visibility = 'me' | 'all';
 
 export type Hero = {
   id: string;
