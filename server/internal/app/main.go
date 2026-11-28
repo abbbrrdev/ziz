@@ -127,14 +127,6 @@ func Main(plugins ...Channel) {
 	}
 }
 
-func newLogger() *slog.Logger {
-	level := slog.LevelInfo
-	if strings.EqualFold(os.Getenv("ZIZ_LOG"), "debug") {
-		level = slog.LevelDebug
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-}
-
 type app struct {
 	oauthIdentityClient *http.Client // optional test client for fixed identity endpoints
 	cfg                 *config.Config
