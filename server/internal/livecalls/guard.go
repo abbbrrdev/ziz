@@ -208,7 +208,7 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 		// A positive operator response must itself be unambiguous; never let a
 		// model turn an arbitrary or negated transcript into a confirmation.
 		switch strings.TrimSpace(strings.ToLower(heard)) {
-		case "столик доступен", "да, столик доступен", "всё верно", "все верно", "үстел бос", "бәрі дұрыс":
+		case "столик доступен", "да, столик доступен", "да, свободно", "всё верно", "все верно", "үстел бос", "бәрі дұрыс":
 		default:
 			return hold("unrecognized_confirmation")
 		}

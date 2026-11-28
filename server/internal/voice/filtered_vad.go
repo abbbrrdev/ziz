@@ -4,7 +4,7 @@ import "errors"
 
 // filteredVAD segments 20 ms, 8 kHz G.711 frames using a fixed RMS threshold.
 // It is owned by one stream and must not be called concurrently. A segment is
-// returned only after 500 ms of silence; flush explicitly returns a partial one.
+// returned only after 600 ms of silence; flush explicitly returns a partial one.
 // Long uninterrupted audio is discarded until silence to avoid partial messages.
 type filteredVAD struct {
 	pt       int
@@ -16,7 +16,7 @@ type filteredVAD struct {
 
 const (
 	filteredFrameBytes    = 160
-	filteredSilenceFrames = 25
+	filteredSilenceFrames = 30
 	filteredMaxFrames     = 15 * 50
 	filteredSpeechRMS     = 200
 )
