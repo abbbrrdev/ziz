@@ -19,7 +19,7 @@ const textPrompt = `You are extracting a response for a phone booking, not speak
 // speech. Errors, missing input, or absent dependencies return a fixed hold.
 func Process(ctx context.Context, model TextModel, booking Booking, heard, lang string) Decision {
 	fallback := func(reason string) Decision { return Decision{NeedOwner, Hold(lang), reason} }
-	if model == nil || strings.TrimSpace(heard) == "" || len(heard) > 4096 || !validBooking(booking) {
+	if ctx.Err() != nil || model == nil || strings.TrimSpace(heard) == "" || len(heard) > 4096 || !validBooking(booking) {
 		return fallback("invalid")
 	}
 	if risky.MatchString(heard) || hasSpokenNumber(heard) || !allowedNumbers(heard, booking) {
