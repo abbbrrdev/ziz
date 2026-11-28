@@ -250,6 +250,12 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 // not just left out of the prompt text.
 func (a *Agent) toolsFor(handle string) []claude.Tool {
 	disabled := a.disabledTools(handle)
+	if a.liveCalls != nil && a.skillGate != nil && !a.skillGate(handle, "live_calls") {
+		if disabled == nil {
+			disabled = map[string]bool{}
+		}
+		disabled["live_call_business"] = true
+	}
 	if len(disabled) == 0 {
 		return a.toolDefs
 	}
@@ -282,7 +288,7 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 	}
 	start := time.Now()
 	out, err := a.invoke(ctx, tc, call.Name, t, call.Input)
-	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" {
+	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" || call.Name == "live_call_business" {
 		// Memory content is personal: never put a fact or search query in logs.
 		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "err", err)
 	} else {

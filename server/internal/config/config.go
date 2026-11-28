@@ -80,6 +80,7 @@ type Config struct {
 	RFQTimeout time.Duration // ZIZ_RFQ_TIMEOUT, default 3h
 
 	// Phone calls to businesses: SIP (Zadarma PBX extension) + OpenAI Realtime voice.
+	LiveCalls   bool   // ZIZ_LIVE_CALLS=on: live calls, off by default
 	CallsDirect bool   // ZIZ_CALLS_DIRECT=on: legacy direct audio, off by default
 	Calls       string // ZIZ_CALLS: off | test | live (default test; test calls go to ZIZ_OUTREACH_TEST_TO)
 	SIPServer   string // ZIZ_SIP_SERVER, e.g. pbx.zadarma.com

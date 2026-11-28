@@ -291,6 +291,9 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	if err != nil {
 		return nil, err
 	}
+	if a.liveCalls != nil && tc.group == nil {
+		a.liveCalls.evidence.RememberPlaces(tc.handle, a.places.Source(), found)
+	}
 	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": a.placesForModel(found)}
 	switch {
 	case len(found) == 0:

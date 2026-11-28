@@ -246,6 +246,9 @@ func setup() (*app, error) {
 	}
 	browserMCP := connectBrowserMCP(cfg, log)
 	ag := agent.New(newLLM(cfg, usageStore), kino.New(), weather.New(), rates.New(), st, cfg.Location, cfg.DefaultCity, log, mcpServers)
+	if cfg.LiveCalls {
+		ag.EnableLiveCalls()
+	}
 	var memoryStore *memory.Store
 	if cfg.Memory {
 		memoryStore, err = openMemory(cfg, usageStore)

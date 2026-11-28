@@ -17,6 +17,14 @@ func loadCalls(c *Config) error {
 	default:
 		return fmt.Errorf("ZIZ_CALLS must be off, test or live")
 	}
+	switch strings.ToLower(get("ZIZ_LIVE_CALLS", "off")) {
+	case "on":
+		c.LiveCalls = true
+	case "off":
+		c.LiveCalls = false
+	default:
+		return fmt.Errorf("ZIZ_LIVE_CALLS must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_CALLS_DIRECT", "off")) {
 	case "on":
 		c.CallsDirect = true

@@ -58,19 +58,20 @@ type MCPServer struct {
 
 type Agent struct {
 	memoryIndexWG sync.WaitGroup
-	llm         LLM
-	kino        *kino.Client
-	ticketon    *ticketon.Client
-	weather     *weather.Client
-	rates       *rates.Client
-	store       *store.Store
-	loc         *time.Location
-	defaultCity int
-	log         *slog.Logger
-	now         func() time.Time
-	toolIndex   map[string]tool
-	toolDefs    []claude.Tool
+	llm           LLM
+	kino          *kino.Client
+	ticketon      *ticketon.Client
+	weather       *weather.Client
+	rates         *rates.Client
+	store         *store.Store
+	loc           *time.Location
+	defaultCity   int
+	log           *slog.Logger
+	now           func() time.Time
+	toolIndex     map[string]tool
+	toolDefs      []claude.Tool
 
+	liveCalls  *liveCallAgent    // nil unless the filtered-call feature is enabled
 	places     places.Finder     // nil: no place search
 	outreach   *outreach.Service // nil: Ziz can't write to businesses (e.g. in `ziz chat`)
 	caller     Caller            // nil: Ziz can't phone businesses
