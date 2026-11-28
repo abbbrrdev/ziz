@@ -4,6 +4,7 @@ package livecalls
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"regexp"
 	"strconv"
@@ -74,6 +75,19 @@ func Greeting(lang, name string) string {
 	}
 	return "Здравствуйте, это ИИ-ассистент Ziz, звоню по просьбе клиента " + name + "."
 }
+
+// BookingRequest contains only the exact server-approved fields. It never
+// includes a phone number; disclosure requires a separate consent path.
+func BookingRequest(lang string, b Booking) string {
+	if !validBooking(b) {
+		return ""
+	}
+	if lang == "kk" {
+		return fmt.Sprintf("%s күні сағат %s-ға %s атына %d адамға үстел брондағым келеді.", b.Date, b.Time, b.Name, b.People)
+	}
+	return fmt.Sprintf("Пожалуйста, забронируйте столик на %d человек на %s в %s на имя %s.", b.People, b.Date, b.Time, b.Name)
+}
+
 func validName(s string) bool {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) == 0 || len(r) > 40 {

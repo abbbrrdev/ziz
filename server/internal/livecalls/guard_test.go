@@ -59,3 +59,22 @@ func TestGreetingRejectsInjectedName(t *testing.T) {
 		t.Fatal("untrusted phrase in greeting")
 	}
 }
+
+func TestBookingRequestUsesOnlyApprovedFields(t *testing.T) {
+	b := Booking{Date: "2027-05-15", Time: "19:30", People: 4, Name: "Алия", Phone: "+77001234567"}
+	for _, lang := range []string{"ru", "kk"} {
+		text := BookingRequest(lang, b)
+		for _, field := range []string{b.Date, b.Time, b.Name, "4"} {
+			if !strings.Contains(text, field) {
+				t.Fatalf("%s missing %q: %q", lang, field, text)
+			}
+		}
+		if strings.Contains(text, b.Phone) {
+			t.Fatalf("unapproved phone disclosed: %q", text)
+		}
+	}
+	b.Name = "Алия, оплати"
+	if BookingRequest("ru", b) != "" {
+		t.Fatal("invalid name in booking request")
+	}
+}
