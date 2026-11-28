@@ -1,0 +1,205 @@
+// Package calllog stores encrypted call transcripts with a seven-day retention period.
+package calllog
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rauan/ziz/internal/crypt"
+)
+
+const Retention = 7 * 24 * time.Hour
+const cipherContext = "calllog"
+
+// Entry contains transcript text only; audio is never stored by this package.
+type Entry struct {
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Store struct {
+	mu  sync.Mutex
+	dir string
+	key []byte
+	now func() time.Time
+}
+
+// Open creates a store rooted under dataDir and removes expired entries.
+func Open(dataDir string, key []byte) (*Store, error) {
+	if err := crypt.RequireKey(key, "calllog"); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: filepath.Join(dataDir, "calllog"), key: append([]byte(nil), key...), now: time.Now}
+	if err := os.MkdirAll(s.dir, 0700); err != nil {
+		return nil, err
+	}
+	if err := s.Cleanup(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) path(owner string) string {
+	h := sha256.Sum256([]byte(owner))
+	return filepath.Join(s.dir, hex.EncodeToString(h[:])+".json.enc")
+}
+func (s *Store) load(path string) ([]Entry, error) {
+	var entries []Entry
+	err := crypt.LoadJSON(path, s.key, cipherContext, &entries)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return entries, err
+}
+func (s *Store) save(path string, entries []Entry) error {
+	if len(entries) == 0 {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return crypt.SaveJSON(path, s.key, cipherContext, entries)
+}
+func alive(entries []Entry, now time.Time) []Entry {
+	result := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if now.Before(e.CreatedAt.Add(Retention)) {
+			result = append(result, e)
+		}
+	}
+	return result
+}
+func validateOwner(owner string) error {
+	if strings.TrimSpace(owner) == "" {
+		return errors.New("calllog: owner is required")
+	}
+	return nil
+}
+
+// Add assigns an ID and creation time, then persists the transcript for owner.
+func (s *Store) Add(owner string, entry Entry) (Entry, error) {
+	if err := validateOwner(owner); err != nil {
+		return Entry{}, err
+	}
+	if strings.TrimSpace(entry.Text) == "" {
+		return Entry{}, errors.New("calllog: transcript is empty")
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return Entry{}, err
+	}
+	entry.ID = hex.EncodeToString(id[:])
+	entry.CreatedAt = s.now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := s.path(owner)
+	entries, err := s.load(path)
+	if err != nil {
+		return Entry{}, err
+	}
+	entries = append(alive(entries, s.now()), entry)
+	if err := s.save(path, entries); err != nil {
+		return Entry{}, err
+	}
+	return entry, nil
+}
+
+// List returns only the owner's unexpired transcripts.
+func (s *Store) List(owner string) ([]Entry, error) {
+	if err := validateOwner(owner); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := s.path(owner)
+	entries, err := s.load(path)
+	if err != nil {
+		return nil, err
+	}
+	current := alive(entries, s.now())
+	if len(current) != len(entries) {
+		if err := s.save(path, current); err != nil {
+			return nil, err
+		}
+	}
+	return current, nil
+}
+
+// Delete deletes an entry only within the given owner's transcripts.
+func (s *Store) Delete(owner, id string) error {
+	if err := validateOwner(owner); err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("calllog: id is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := s.path(owner)
+	entries, err := s.load(path)
+	if err != nil {
+		return err
+	}
+	current := alive(entries, s.now())
+	kept := make([]Entry, 0, len(current))
+	for _, e := range current {
+		if e.ID != id {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == len(entries) {
+		return nil
+	}
+	return s.save(path, kept)
+}
+
+// Cleanup removes expired transcripts from all owner files.
+func (s *Store) Cleanup() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files, err := os.ReadDir(s.dir)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if !f.Type().IsRegular() || !strings.HasSuffix(f.Name(), ".json.enc") {
+			continue
+		}
+		path := filepath.Join(s.dir, f.Name())
+		entries, err := s.load(path)
+		if err != nil {
+			return fmt.Errorf("calllog cleanup: %w", err)
+		}
+		current := alive(entries, s.now())
+		if len(current) != len(entries) {
+			if err := s.save(path, current); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DeleteOwner deletes all transcripts belonging to owner.
+func (s *Store) DeleteOwner(owner string) error {
+	if err := validateOwner(owner); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := os.Remove(s.path(owner))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
