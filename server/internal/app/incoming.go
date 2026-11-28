@@ -109,8 +109,13 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 			stale("")
 		}
 		if paired != nil {
-			paired(strings.TrimSpace(text))
-			return
+			if isPhotoFollowupGreeting(text) {
+				// A greeting starts a chat turn, not a caption for the photo.
+				paired("")
+			} else {
+				paired(strings.TrimSpace(text))
+				return
+			}
 		}
 		_, delayedText, _ := a.photoPairs.takeText(handle)
 		if delayedText != nil {
@@ -292,4 +297,14 @@ func trim(s string, n int) string {
 		return s
 	}
 	return string(rs[:n]) + "…"
+}
+
+// isPhotoFollowupGreeting distinguishes a standalone greeting from a photo
+// caption, preserving the existing pairing behavior for photo requests.
+func isPhotoFollowupGreeting(text string) bool {
+	switch strings.Trim(strings.ToLower(strings.TrimSpace(text)), " \t\r\n.,!?…") {
+	case "привет", "здравствуй", "здравствуйте", "добрый день", "доброе утро", "добрый вечер", "сәлем", "сәлеметсіз бе", "hello", "hi", "hey":
+		return true
+	}
+	return false
 }

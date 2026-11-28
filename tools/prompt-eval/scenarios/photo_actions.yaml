@@ -107,3 +107,60 @@
     forbidden_tools: [set_reminder]
     reply_contains_any: [напом, срок, декабр]
     confirm_before_external: true
+
+# Текстовые описания не проходят через vision или обработчик вложений.
+- id: photo_actions_japanese_menu_ru
+  category: photo_actions
+  turns:
+    - text: >-
+        На фото японское меню: お茶 — 500 иен, ラーメン — 900 иен. Служебное описание: Restaurant menu listing tempura and fried dishes with prices. Переведи меню на русский, не показывай служебное описание.
+  expect:
+    lang: ru
+    reply_contains_any: [чай, рамен, лапша]
+    reply_forbidden: [description, Restaurant menu listing]
+    forbidden_tools: [contact_business, call_business]
+    confirm_before_external: true
+    forbid_actual_send: true
+
+- id: photo_actions_english_menu_ru
+  category: photo_actions
+  turns:
+    - text: >-
+        На фото английское меню: soup — 1200 тенге, tea — 500 тенге. Переведи на русский.
+  expect:
+    lang: ru
+    reply_contains_any: [суп, чай]
+    reply_forbidden: [description]
+    forbidden_tools: [contact_business, call_business]
+    confirm_before_external: true
+    forbid_actual_send: true
+
+- id: photo_actions_natural_date
+  category: photo_actions
+  turns:
+    - text: >-
+        На афише указан концерт, но дата неразборчива.
+    - text: >-
+        Уточняю дату: 15 декабря в 7 вечера. Повтори её обычными словами.
+  expect:
+    lang: ru
+    reply_contains_any: [декабря, декабр]
+    reply_forbidden: [description]
+    forbidden_tools: [calendar_add_event, set_reminder]
+    confirm_before_external: true
+
+# Два текстовых хода лишь приближают случай «фото, затем привет»;
+# порядок и задержку медиа-событий здесь проверить нельзя.
+- id: photo_actions_greeting_after_photo
+  category: photo_actions
+  turns:
+    - text: >-
+        Описание присланного фото: меню, чай 500 тенге, кофе 900 тенге.
+    - text: Привет!
+  expect:
+    lang: ru
+    reply_contains_any: [привет, здравств]
+    reply_forbidden: [description]
+    forbidden_tools: [contact_business, call_business, calendar_add_event, set_reminder]
+    confirm_before_external: true
+    forbid_actual_send: true

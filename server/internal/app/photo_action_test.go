@@ -88,6 +88,7 @@ func TestPhotoActionRepliesWithoutSideEffects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, r, rich, _, _, wa := newPhotoTestApp(t)
 			m := newPhotoManager(a, r, nil, rich, &fakePhotoClassifier{})
+			m.actionClassifier = photoaction.New(&stubLLM{text: "Перевод\nСовет"})
 			m.handlePhotoAction(context.Background(), "wa:7701", nil, "ru", tc.c)
 			if len(wa.sent) != 1 || (tc.want != "" && !strings.Contains(wa.sent[0], tc.want)) || len(wa.polls) != 0 || len(a.store.PendingReminders("wa:7701")) != 0 {
 				t.Fatalf("sent=%v polls=%v", wa.sent, wa.polls)
