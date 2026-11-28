@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/rauan/ziz/internal/agent"
@@ -110,23 +111,27 @@ func (m *photoManager) photoDateReply(ctx context.Context, owner string, msg *gr
 		return false
 	}
 	text = strings.TrimSpace(actionGroupCaption(msg, text))
-	if _, err := parsePhotoTime(text, m.a.cfg.Location, true); err != nil {
-		return false
-	}
 	action, ok := m.a.pending.PhotoClarification(owner, author)
 	if !ok {
 		return false
 	}
-	settled, err := m.a.pending.Resolve(action.ID, owner, true)
+	var c photoaction.Classification
+	if json.Unmarshal(action.Args, &c) != nil || c.Kind != photoaction.Event {
+		return false
+	}
+	at, err := parsePhotoClarification(text, c.Fields.StartsAt, m.now())
 	if err != nil {
+		if errors.Is(err, errPhotoDateTimeMissing) {
+			m.photoActionReply(ctx, owner, msg, i18n.T(m.a.userLang(author), "photo_action.ask_date"))
+			return true
+		}
+		return false
+	}
+	if _, err = m.a.pending.Resolve(action.ID, owner, true); err != nil {
 		return false
 	}
 	defer func() { _ = m.a.pending.ScrubPhoto(action.ID) }()
-	var c photoaction.Classification
-	if json.Unmarshal(settled.Args, &c) != nil || c.Kind != photoaction.Event {
-		return false
-	}
-	c.Fields.StartsAt = text
+	c.Fields.StartsAt = at.Format("2006-01-02 15:04")
 	m.handlePhotoAction(ctx, owner, msg, m.a.userLang(author), c)
 	return true
 }
