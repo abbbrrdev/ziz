@@ -56,6 +56,9 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 		{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}},
 		langReminder(),
 	}
+	if meetupAllowed(a, tc) {
+		system = append(system, claude.Block{Type: "text", Text: mustLoadPrompt("meetup.md")})
+	}
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {
 		return nil, err
@@ -214,6 +217,9 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
 		}
 		defs := a.toolsFor(tc.handle)
+		if !meetupAllowed(a, tc) {
+			defs = withoutMeetupTools(defs)
+		}
 		switch {
 		case tc.toolsOverride != nil:
 			defs = tc.toolsOverride
