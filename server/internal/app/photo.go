@@ -12,6 +12,7 @@ import (
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/photo"
+	"github.com/rauan/ziz/internal/photoaction"
 	"github.com/rauan/ziz/internal/photoedit"
 	"github.com/rauan/ziz/internal/usage"
 )
@@ -22,15 +23,16 @@ const photoTTL = 20 * time.Minute
 // random token such as "photo:ab12:receipt_items"; extraction stays in this
 // map and is lost on restart unless the person first selects an action.
 type photoManager struct {
-	a          *app
-	r          router
-	groups     *groupManager
-	rich       *richManager
-	classifier photoClassifier
-	shopper    photoShopper
-	now        func() time.Time
-	mu         sync.Mutex
-	pending    map[string]pendingPhoto
+	a                *app
+	r                router
+	groups           *groupManager
+	rich             *richManager
+	classifier       photoClassifier
+	actionClassifier *photoaction.Classifier
+	shopper          photoShopper
+	now              func() time.Time
+	mu               sync.Mutex
+	pending          map[string]pendingPhoto
 }
 
 type photoClassifier interface {
@@ -62,6 +64,13 @@ func newPhotoManager(a *app, r router, groups *groupManager, rich *richManager, 
 
 func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte, mime, caption string) {
 	lang := m.a.userLang(owner)
+	m.invalidatePhotoProposal(owner)
+	if m.actionPhoto(ctx, owner, nil, image, mime, caption) {
+		return
+	}
+	if !m.a.cfg.Photos && !m.a.cfg.PhotoShop && m.actionClassifier != nil {
+		return
+	}
 	if photoIdentityRequest(caption) {
 		_ = m.r.Send(ctx, owner, i18n.T(lang, "photo.no_person_id"))
 		return
@@ -115,6 +124,13 @@ func (m *photoManager) Incoming(ctx context.Context, owner string, image []byte,
 }
 
 func (m *photoManager) IncomingGroup(ctx context.Context, msg group.Message) {
+	m.invalidatePhotoProposal(msg.GroupID)
+	if m.actionPhoto(ctx, msg.GroupID, &msg, msg.Image, msg.ImageMIME, msg.Text) {
+		return
+	}
+	if !m.a.cfg.Photos && !m.a.cfg.PhotoShop && m.actionClassifier != nil {
+		return
+	}
 	result, ok := m.classify(ctx, msg.GroupID, msg.Image, msg.ImageMIME, msg.Text)
 	if !ok {
 		return
@@ -243,6 +259,9 @@ func photoAction(text string) (id, verb string, ok bool) {
 }
 
 func (m *photoManager) HandlePersonal(ctx context.Context, owner, text string) bool {
+	if m.photoDateReply(ctx, owner, nil, owner, text) {
+		return true
+	}
 	lang := m.a.userLang(owner)
 	if people, ok := parsePeople(text); ok {
 		if id, pending, found := m.awaiting(owner, "people"); found {
@@ -359,6 +378,9 @@ func editActionFor(verb string) photoedit.Action {
 }
 
 func (m *photoManager) HandleGroup(ctx context.Context, msg group.Message) bool {
+	if m.photoDateReply(ctx, msg.GroupID, &msg, msg.Author.ID, msg.Text) {
+		return true
+	}
 	if bill, ok := m.groups.store.ActiveBill(msg.GroupID); ok {
 		if bill.Mode == "equal" {
 			if people, ok := group.ParseBillPeople(msg.Text); ok {

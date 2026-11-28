@@ -8,6 +8,7 @@ import (
 
 	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/pending"
 	"github.com/rauan/ziz/internal/rich"
 )
@@ -43,7 +44,16 @@ func (c *confirmManager) Propose(ctx context.Context, owner string, msg *group.M
 			c.a.log.Warn("pending: cancel superseded card", "batch", batchID, "err", err)
 		}
 	}
-	batch, err := c.rich.showOptions(ctx, owner, msg, rich.Options{Title: summary, Items: []rich.Option{{Title: "Да"}, {Title: "Нет"}}}, "button_confirm")
+	items := []rich.Option{{Title: "Да"}, {Title: "Нет"}}
+	if kind == "photo_action" {
+		user := owner
+		if msg != nil {
+			user = msg.Author.ID
+		}
+		lang := c.a.userLang(user)
+		items = []rich.Option{{Title: i18n.T(lang, "photo_action.yes"), Choice: "да"}, {Title: i18n.T(lang, "photo_action.no"), Choice: "нет"}}
+	}
+	batch, err := c.rich.showOptions(ctx, owner, msg, rich.Options{Title: summary, Ephemeral: kind == "photo_action", Items: items}, "button_confirm")
 	if err != nil {
 		_, _ = c.a.pending.Resolve(act.ID, owner, false)
 		return err
@@ -77,8 +87,20 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	if err != nil {
 		return pendingResolveErrorNote(err)
 	}
+	if settled.Kind == "photo_action" {
+		defer func() { _ = a.pending.ScrubPhoto(settled.ID); _ = a.actions.DeleteBatch(act.BatchID) }()
+	}
+	if !approve && settled.Kind == "photo_action" {
+		return "[photo action cancelled]"
+	}
 	if !approve {
 		return fmt.Sprintf("[Действие «%s» отменено по просьбе человека]", settled.Summary)
+	}
+	if settled.Kind == "photo_action" {
+		if !a.cfg.PhotoActions || !a.skillGate(settled.TaskID, "photo_actions") {
+			return "[photo action disabled]"
+		}
+		return a.runConfirmedPhotoAction(ctx, settled.Owner, settled.Args)
 	}
 	out, err := a.agent.RunConfirmedTool(ctx, settled.Kind, settled.Owner, settled.TaskID, settled.Args)
 	if err != nil {

@@ -22,3 +22,16 @@ func (s *Store) DeleteOwner(owner string) (int, error) {
 	}
 	return n, s.saveLocked()
 }
+
+// DeleteBatch removes a card and its choices without affecting other cards.
+func (s *Store) DeleteBatch(batchID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.disk.Batches, batchID)
+	for id, a := range s.disk.Actions {
+		if a.BatchID == batchID {
+			delete(s.disk.Actions, id)
+		}
+	}
+	return s.saveLocked()
+}

@@ -43,7 +43,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `entrypoints.md` — `cmd/ziz`/`whatsapp/`: бинарник без/с WhatsApp
 - `httpx.md` — `internal/httpx`: мост net/http-маршрутов на `gin.Engine`
 - `app.md` — запуск, каналы, роутер по префиксу хэндла
-- `photo.md` — `internal/photo`: разовая классификация фото, confirm-действия
+- `photo.md` — `internal/photo` и `internal/photoaction`: классификация фото и подтверждаемые действия (`ZIZ_PHOTO_ACTIONS=on`)
 - `photo-shop.md` — поиск вещи по фото через Search MCP
 - `agent.md` — `internal/agent`: мозг — persona.go (характер), tools.go (инструменты)
 - `models.md` — клиенты моделей (claude/openai)

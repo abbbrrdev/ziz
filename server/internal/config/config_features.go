@@ -52,6 +52,14 @@ func loadFeatureToggles(c *Config) error {
 	default:
 		return errors.New("ZIZ_PHOTO_SHOP must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_PHOTO_ACTIONS", "off")) {
+	case "", "off", "false", "0":
+		c.PhotoActions = false
+	case "on", "true", "1":
+		c.PhotoActions = true
+	default:
+		return errors.New("ZIZ_PHOTO_ACTIONS must be on or off")
+	}
 	// Bank-statement PDFs are parsed locally and only on an explicit opt-in.
 	switch strings.ToLower(get("ZIZ_STATEMENTS", "off")) {
 	case "", "off", "false", "0":

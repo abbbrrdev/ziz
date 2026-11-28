@@ -222,9 +222,10 @@ type Config struct {
 	TGBusinessTestTo  string // ZIZ_TG_BUSINESS_TEST_TO=tg:<chat_id>, optional test-only recipient
 	// Photos enables one cloud vision classification for incoming images. It
 	// remains opt-in because a photo is sent to the configured model provider.
-	Photos     bool   // ZIZ_PHOTOS=on
-	PhotoShop  bool   // ZIZ_PHOTO_SHOP=on: identify a purchasable item and search KZ stores
-	PhotoModel string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
+	Photos       bool   // ZIZ_PHOTOS=on
+	PhotoShop    bool   // ZIZ_PHOTO_SHOP=on: identify a purchasable item and search KZ stores
+	PhotoActions bool   // ZIZ_PHOTO_ACTIONS=on: offer actions based on a photo
+	PhotoModel   string // ZIZ_PHOTO_MODEL, default ZIZ_MODEL
 	// Statements enables local parsing of PDF bank statements. The source PDF
 	// is never stored; a subscription summary is saved only after consent.
 	Statements bool // ZIZ_STATEMENTS=on

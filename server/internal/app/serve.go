@@ -107,8 +107,8 @@ func serve(ctx context.Context, plugins []Channel) error {
 			a.agent.SetConfirmGate(a.confirm)
 		}
 	}
-	if (a.cfg.Photos || a.cfg.PhotoShop) && rm != nil {
-		a.photos = newPhotoManager(a, r, groups, rm, agent.NewPhotoClassifier(cloudPhotoLLM(a.cfg, a.usage)), a.photoShop)
+	if (a.cfg.Photos || a.cfg.PhotoShop || a.cfg.PhotoActions) && rm != nil {
+		a.photos = a.newPhotoReceiver(r, groups, rm)
 	}
 	if err := a.wirePhotoEdit(r); err != nil {
 		return err

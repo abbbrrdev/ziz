@@ -189,7 +189,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "network initialization:", err)
 		os.Exit(1)
 	}
-	st, err := store.Open(mustTempDir("eval-store"))
+	st, err := store.Open(mustTempDir("eval-store"), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "store:", err)
 		os.Exit(1)
@@ -228,7 +228,7 @@ func main() {
 		os.Exit(1)
 	}
 	ag.SetPeople(peopleStore)
-	elderStore, err := elder.Open(mustTempDir("eval-elder"))
+	elderStore, err := elder.Open(mustTempDir("eval-elder"), []byte("01234567890123456789012345678901"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

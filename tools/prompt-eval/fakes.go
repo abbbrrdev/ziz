@@ -94,5 +94,5 @@ func noopCaller(calls *[]string) agent.Caller {
 // dir and the no-op sender above — contact_business/business_reply run
 // their real logic (threads, state) but never touch the network.
 func openTestOutreach(dir string, sender outreach.Sender) (*outreach.Service, error) {
-	return outreach.Open(dir, sender, "test", "", 15*time.Minute)
+	return outreach.Open(dir, sender, "test", "", 15*time.Minute, []byte("01234567890123456789012345678901"))
 }
