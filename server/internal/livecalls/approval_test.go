@@ -105,3 +105,28 @@ func TestApprovalNeverPersistsCardNumber(t *testing.T) {
 		t.Fatal("card number accepted")
 	}
 }
+
+func TestDecisionBeforeWaitIsNotLost(t *testing.T) {
+	store, err := pending.Open(t.TempDir(), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewApprovals(store)
+	if err = a.Open("call", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	p, _, ch, err := a.Offer("call", "owner", json.RawMessage(`{"time":"20:30"}`), "Время 20:30?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.Resolve("call", "owner", p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = a.Offer("call", "owner", json.RawMessage(`{}`), "Следующее?"); err == nil {
+		t.Fatal("replaced undelivered decision")
+	}
+	d, ok := a.Wait(context.Background(), "call", "owner", ch)
+	if !ok || !d.Approved {
+		t.Fatalf("lost decision: %+v %v", d, ok)
+	}
+}

@@ -22,7 +22,7 @@ func Process(ctx context.Context, model TextModel, booking Booking, heard, lang 
 	if ctx.Err() != nil || model == nil || strings.TrimSpace(heard) == "" || len(heard) > 4096 || !validBooking(booking) {
 		return fallback("invalid")
 	}
-	if risky.MatchString(heard) || hasSpokenNumber(heard) || !allowedNumbers(heard, booking) {
+	if risky.MatchString(heard) || hasSpokenNumber(heard) || timeCue.MatchString(heard) || !allowedNumbers(heard, booking) {
 		return fallback("unsafe_incoming")
 	}
 	approved := booking

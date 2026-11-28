@@ -64,7 +64,7 @@ func (a *Approvals) Offer(callID, owner string, args json.RawMessage, summary st
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.sessions[callID]
-	if s == nil || !s.active || s.owner != owner || s.pendingID != "" {
+	if s == nil || !s.active || s.owner != owner || s.pendingID != "" || s.ch != nil {
 		return pending.Action{}, nil, nil, ErrInactiveCall
 	}
 	p, old, err := a.store.CreateShort(owner, "live_call_offer", callID, args, summary, DecisionWait)
@@ -96,7 +96,6 @@ func (a *Approvals) Resolve(callID, owner, id string, approve bool) error {
 	s.pendingID = ""
 	s.ch <- OwnerDecision{Approved: approve, Args: append(json.RawMessage(nil), settled.Args...)}
 	close(s.ch)
-	s.ch = nil
 	return nil
 }
 
@@ -155,7 +154,10 @@ func (a *Approvals) Wait(ctx context.Context, callID, owner string, ch <-chan Ow
 		}
 		a.mu.Lock()
 		current := a.sessions[callID]
-		active := current != nil && current.active && current.owner == owner
+		active := current != nil && current.active && current.owner == owner && current.ch == ch
+		if active {
+			current.ch = nil
+		}
 		a.mu.Unlock()
 		if !active {
 			return OwnerDecision{}, false
