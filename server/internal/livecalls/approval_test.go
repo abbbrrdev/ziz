@@ -130,3 +130,25 @@ func TestDecisionBeforeWaitIsNotLost(t *testing.T) {
 		t.Fatalf("lost decision: %+v %v", d, ok)
 	}
 }
+
+func TestWaitTimesOutAndBurnsPendingAction(t *testing.T) {
+	store, err := pending.Open(t.TempDir(), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewApprovals(store)
+	if err = a.Open("call", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	p, _, ch, err := a.Offer("call", "owner", json.RawMessage(`{"time":"20:30"}`), "Изменить время?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.now = func() time.Time { return p.ExpiresAt.Add(-time.Millisecond) }
+	if _, ok := a.Wait(context.Background(), "call", "owner", ch); ok {
+		t.Fatal("timeout granted")
+	}
+	if _, err = store.Resolve(p.ID, "owner", true); err == nil {
+		t.Fatal("timed-out action still approved")
+	}
+}

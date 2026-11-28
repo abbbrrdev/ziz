@@ -103,7 +103,19 @@ func validName(s string) bool {
 
 var risky = regexp.MustCompile(`(?i)(депозит|предоплат|оплат|плат[её]|платить|сумм|тенге|₸|карт|иин|иiн|паспорт|удостовер|адрес|парол|код|номер сч[её]та|взнос|комисси|ақша|төлем|төле|карта|алдын ала|жсн|мекенжай|құпия|номер телефона|телефон нөмір|₽|рубл|доллар|тенге|usd|kzt|сумма|залог|аванс|тысяч|миллион|ақша|төлем|төле|карта|алдын|жарна|кепіл|мың|миллион)`)
 var number = regexp.MustCompile(`[0-9]+`)
-var timeCue = regexp.MustCompile(`(?i)(время|час|сколько|завтра|сегодня|дат[ауеы]?|сағат|уақыт|мерзім|ертең|бүгін|күн[і]?|неше)`)
+
+func hasTimeCue(s string) bool {
+	for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		switch word {
+		case "время", "времени", "сколько", "завтра", "сегодня", "дата", "дату", "дате", "даты", "сағат", "уақыт", "мерзім", "ертең", "бүгін", "күн", "күні", "неше":
+			return true
+		}
+		if strings.HasPrefix(word, "час") || strings.HasPrefix(word, "сағат") || strings.HasPrefix(word, "уақыт") {
+			return true
+		}
+	}
+	return false
+}
 
 // Spoken numbers are not interpreted as approved numeric values. A human
 // resolves them instead of relying on a language model's extraction.
@@ -156,7 +168,7 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 	if !validBooking(b) || len(raw) > 8192 || len(heard) > 4096 || !uniqueKeys(raw) {
 		return hold("invalid")
 	}
-	if risky.MatchString(heard) || hasSpokenNumber(heard) || timeCue.MatchString(heard) || !allowedNumbers(heard, b) {
+	if risky.MatchString(heard) || hasSpokenNumber(heard) || hasTimeCue(heard) || !allowedNumbers(heard, b) {
 		return hold("unsafe_incoming")
 	}
 	var envelope map[string]json.RawMessage
