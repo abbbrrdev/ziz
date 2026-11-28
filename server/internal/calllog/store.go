@@ -1,4 +1,4 @@
-// Package calllog stores encrypted call transcripts with a seven-day retention period.
+// Package calllog stores encrypted call transcripts and optional audio for seven days.
 package calllog
 
 import (
@@ -17,12 +17,14 @@ import (
 )
 
 const Retention = 7 * 24 * time.Hour
+const MaxAudioBytes = 8 << 20
 const cipherContext = "calllog"
 
-// Entry contains transcript text only; audio is never stored by this package.
+// Entry holds a transcript and optional WAV recording.
 type Entry struct {
 	ID        string    `json:"id"`
 	Text      string    `json:"text"`
+	AudioWAV  []byte    `json:"audio_wav,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -93,6 +95,9 @@ func (s *Store) Add(owner string, entry Entry) (Entry, error) {
 	}
 	if strings.TrimSpace(entry.Text) == "" {
 		return Entry{}, errors.New("calllog: transcript is empty")
+	}
+	if len(entry.AudioWAV) > MaxAudioBytes {
+		return Entry{}, errors.New("calllog: audio exceeds 8 MiB")
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {

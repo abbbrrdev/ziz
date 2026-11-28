@@ -3,6 +3,7 @@ package calllog
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -30,7 +31,7 @@ func TestEncryptedPersistenceAndOwnerDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, err := s.List("owner")
-	if err != nil || len(entries) != 1 || entries[0] != entry {
+	if err != nil || len(entries) != 1 || !reflect.DeepEqual(entries[0], entry) {
 		t.Fatalf("reopen: %#v, %v", entries, err)
 	}
 	if err := s.Delete("other", entry.ID); err != nil {
@@ -122,5 +123,61 @@ func TestDeleteOwner(t *testing.T) {
 	}
 	if err := s.DeleteOwner(""); err == nil {
 		t.Fatal("empty owner accepted")
+	}
+}
+
+func TestAudioEncryptedRetainedAndDeleted(t *testing.T) {
+	dir := t.TempDir()
+	key := bytes.Repeat([]byte{4}, 32)
+	s, err := Open(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wav := []byte("RIFF-private-recording-WAVE")
+	if _, err := s.Add("owner", Entry{Text: "transcript", AudioWAV: wav}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(s.path("owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, wav) || bytes.Contains(raw, []byte("UklGRi1wcml2YXRlLXJlY29yZGluZy1XQVZF")) {
+		t.Fatal("audio exposed on disk")
+	}
+	s, err = Open(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.List("owner")
+	if err != nil || len(entries) != 1 || !bytes.Equal(entries[0].AudioWAV, wav) {
+		t.Fatalf("audio did not survive restart: %v", err)
+	}
+	if err := s.DeleteOwner("owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path("owner")); !os.IsNotExist(err) {
+		t.Fatalf("audio file remains: %v", err)
+	}
+}
+
+func TestAudioLimitAndExpiration(t *testing.T) {
+	s, err := Open(t.TempDir(), bytes.Repeat([]byte{5}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if _, err := s.Add("owner", Entry{Text: "large", AudioWAV: make([]byte, MaxAudioBytes+1)}); err == nil {
+		t.Fatal("oversize audio accepted")
+	}
+	if _, err := s.Add("owner", Entry{Text: "recording", AudioWAV: []byte("RIFF audio")}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(Retention)
+	if err := s.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path("owner")); !os.IsNotExist(err) {
+		t.Fatalf("expired audio remains: %v", err)
 	}
 }
