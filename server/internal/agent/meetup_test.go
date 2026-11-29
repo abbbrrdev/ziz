@@ -35,7 +35,9 @@ func (*fakeMeetupActions) FindPlaces(context.Context, group.Message, string) ([]
 func (*fakeMeetupActions) ChoosePlace(context.Context, group.Message, string, string) (MeetupResult, error) {
 	return MeetupResult{}, nil
 }
-func (*fakeMeetupActions) ProposeBooking(context.Context, group.Message, string) error { return nil }
+func (*fakeMeetupActions) ProposeBooking(context.Context, group.Message, string, MeetupBookingRequest) error {
+	return nil
+}
 
 func TestMeetupCreateValidatesAndUsesGroupAuthor(t *testing.T) {
 	a, _ := newTestAgent(t, &scriptedLLM{})

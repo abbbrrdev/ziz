@@ -52,6 +52,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				groups.Joined(group.Message{Channel: "telegram", GroupID: fmt.Sprintf("tgg:%d", m.ChatID)})
 				continue
 			}
+			if strings.HasPrefix(m.CallbackData, "lch:") && a.liveCallHold != nil {
+				a.liveCallHold.callback(ctx, m)
+				continue
+			}
 			if id, ok := strings.CutPrefix(m.CallbackData, "opt:"); ok {
 				a.handleTelegramOption(ctx, d, r, m, id)
 				continue

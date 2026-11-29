@@ -56,7 +56,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `widget.md` — 4 HTML-шаблона Telegram-виджета
 - `task.md` — долгие дела (Task, Advance, NextCheck/Deadline)
 - `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
-- `meetup.md` — групповые встречи (`ZIZ_MEETUP=on`, частично; живой звонок ещё не подключён)
+- `meetup.md` — групповые встречи (`ZIZ_MEETUP=on`, звонок для бронирования при `ZIZ_LIVE_CALLS=on`)
 - `group.md` — `internal/group`+`grouphistory`: группы, опросы, сводки (`ZIZ_GROUP_CATCHUP=on`)
 - `weather.md` — Open-Meteo, прогноз и качество воздуха
 - `rates.md` — курсы НБ РК (nationalbank.kz RSS)
@@ -66,7 +66,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `mcp.md` — минимальный клиент MCP
 - `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`)
 - `osm.md` — заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
-- `voice.md` — звонки на stdlib, SIP/UDP; `ZIZ_LIVE_CALLS=on` включает экспериментальный фильтрованный SIP; hold и повтор ещё не подключены (задача 56)
+- `voice.md` — звонки на stdlib, SIP/UDP; `ZIZ_LIVE_CALLS=on` включает экспериментальный фильтрованный SIP с согласованием условий и одним повтором (задачи 56–57)
 - `desktop.md` — `internal/desktop`: управление компьютером только через agent-desktop
 - `document-templates.md` — документ по образцу с компьютера (`ZIZ_DOC_TEMPLATES=on`)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP

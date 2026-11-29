@@ -23,19 +23,23 @@ const (
 )
 
 type Booking struct {
-	Date         string `json:"date"`
-	Time         string `json:"time"`
-	People       int    `json:"people"`
-	Name         string `json:"name"`
-	Phone        string `json:"phone,omitempty"`
-	PhoneConsent bool   `json:"phone_consent,omitempty"`
+	Kind            string `json:"kind,omitempty"` // empty means restaurant table
+	DurationMinutes int    `json:"duration_minutes,omitempty"`
+	Date            string `json:"date"`
+	Time            string `json:"time"`
+	People          int    `json:"people"`
+	Name            string `json:"name"`
+	Phone           string `json:"phone,omitempty"`
+	PhoneConsent    bool   `json:"phone_consent,omitempty"`
 }
 type Details struct {
-	Date   string `json:"date"`
-	Time   string `json:"time"`
-	People int    `json:"people"`
-	Name   string `json:"name"`
-	Phone  string `json:"phone,omitempty"`
+	Kind            string `json:"kind,omitempty"`
+	DurationMinutes int    `json:"duration_minutes,omitempty"`
+	Date            string `json:"date"`
+	Time            string `json:"time"`
+	People          int    `json:"people"`
+	Name            string `json:"name"`
+	Phone           string `json:"phone,omitempty"`
 }
 type Proposal struct {
 	Say     string  `json:"say"`
@@ -81,6 +85,12 @@ func Greeting(lang, name string) string {
 func BookingRequest(lang string, b Booking) string {
 	if !validBooking(b) {
 		return ""
+	}
+	if b.Kind != "" {
+		if lang == "kk" {
+			return fmt.Sprintf("%s күні сағат %s-ға %s атына %d адамға %d минутқа %s брондағым келеді.", b.Date, b.Time, b.Name, b.People, b.DurationMinutes, map[string]string{"court": "алаңды", "field": "спорт алаңын", "hall": "залды"}[b.Kind])
+		}
+		return fmt.Sprintf("Пожалуйста, забронируйте %s на %d человек на %s в %s на %d минут на имя %s.", map[string]string{"court": "площадку", "field": "поле", "hall": "зал"}[b.Kind], b.People, b.Date, b.Time, b.DurationMinutes, b.Name)
 	}
 	if lang == "kk" {
 		return fmt.Sprintf("%s күні сағат %s-ға %s атына %d адамға үстел брондағым келеді.", b.Date, b.Time, b.Name, b.People)
@@ -140,11 +150,18 @@ func validBooking(b Booking) bool {
 	if _, err := time.Parse("15:04", b.Time); err != nil {
 		return false
 	}
+	if b.Kind == "" {
+		if b.DurationMinutes != 0 {
+			return false
+		}
+	} else if (b.Kind != "court" && b.Kind != "field" && b.Kind != "hall") || b.DurationMinutes < 30 || b.DurationMinutes > 480 {
+		return false
+	}
 	return b.People > 0 && b.People <= 100 && validName(b.Name) && (!b.PhoneConsent || b.Phone != "")
 }
 func allowedNumbers(s string, b Booking) bool {
 	allowed := map[string]bool{}
-	for _, n := range number.FindAllString(b.Date+" "+b.Time+" "+itoa(b.People), -1) {
+	for _, n := range number.FindAllString(b.Date+" "+b.Time+" "+itoa(b.People)+" "+itoa(b.DurationMinutes), -1) {
 		allowed[n] = true
 	}
 	if b.PhoneConsent {
@@ -207,8 +224,12 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 	case ConfirmBooking:
 		// A positive operator response must itself be unambiguous; never let a
 		// model turn an arbitrary or negated transcript into a confirmation.
-		switch strings.TrimSpace(strings.ToLower(heard)) {
-		case "столик доступен", "да, столик доступен", "да, свободно", "всё верно", "все верно", "үстел бос", "бәрі дұрыс":
+		heardLower := strings.TrimSpace(strings.ToLower(heard))
+		if (b.Kind == "" && (heardLower == "площадка свободна" || heardLower == "поле свободно" || heardLower == "зал свободен")) || (b.Kind != "" && (heardLower == "столик доступен" || heardLower == "да, столик доступен" || heardLower == "үстел бос")) || (heardLower == "площадка свободна" && b.Kind != "court") || (heardLower == "поле свободно" && b.Kind != "field") || (heardLower == "зал свободен" && b.Kind != "hall") {
+			return hold("unrecognized_confirmation")
+		}
+		switch heardLower {
+		case "столик доступен", "да, столик доступен", "да, свободно", "всё верно", "все верно", "үстел бос", "бәрі дұрыс", "площадка свободна", "поле свободно", "зал свободен":
 		default:
 			return hold("unrecognized_confirmation")
 		}
@@ -218,7 +239,7 @@ func Guard(b Booking, heard, raw, lang string) Decision {
 			return hold("unrecognized_speech")
 		}
 		d := p.Details
-		if d.Date != b.Date || d.Time != b.Time || d.People != b.People || d.Name != b.Name || (d.Phone != "" && (!b.PhoneConsent || d.Phone != b.Phone)) {
+		if d.Kind != b.Kind || d.DurationMinutes != b.DurationMinutes || d.Date != b.Date || d.Time != b.Time || d.People != b.People || d.Name != b.Name || (d.Phone != "" && (!b.PhoneConsent || d.Phone != b.Phone)) {
 			return hold("changed_terms")
 		}
 		// Deliberately use fixed speech rather than the model's say field.

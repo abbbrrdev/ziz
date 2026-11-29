@@ -117,6 +117,7 @@ func (m *meetupManager) selectAction(ctx context.Context, act action.Action) (st
 	if err != nil {
 		return "[meetup selection no longer valid]", true
 	}
+	m.cancelCall(parts[1])
 	if err := m.startAttendancePoll(ctx, act.Group, parts[1], act.Author); err != nil {
 		return "[internal note — place selected but attendance poll could not be created; tell the organizer]", true
 	}

@@ -28,6 +28,7 @@ func (m *meetupManager) forgetGroup(group string) error {
 		if meeting.GroupID != group {
 			continue
 		}
+		m.cancelCall(meeting.ID)
 		if err := m.removeAllCalendars(ctx, meeting); err != nil {
 			if m.a != nil && m.a.log != nil {
 				m.a.log.Warn("meetup: group calendar cleanup failed")

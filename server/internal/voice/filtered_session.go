@@ -54,8 +54,13 @@ func runFilteredSession(ctx context.Context, req FilteredRequest, media *rtpSess
 	synth(livecalls.Greeting(req.Language, req.Booking.Name)+" "+livecalls.BookingRequest(req.Language, req.Booking), livecalls.Continue)
 	busy := true
 	confirmedRequest := false
+	changedTerms := false
+	var condition, acceptedCondition string
 	ending := false
 	farewellPending := false
+	var hold *filteredOwnerHold
+	var ownerReply <-chan OwnerDecision
+	var pendingDecision *OwnerDecision
 	result := Result{Status: "needs_decision", Summary: "итог звонка не подтверждён"}
 	var buffer []byte
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -85,16 +90,53 @@ func runFilteredSession(ctx context.Context, req FilteredRequest, media *rtpSess
 			switch reply.intent {
 			case livecalls.NeedOwner:
 				result = Result{Status: "needs_decision", Summary: "условия требуют решения клиента"}
-				farewellPending = true
+				condition = strings.TrimSpace(reply.heard)
+				hold = newFilteredOwnerHold(time.Now())
+				if req.OwnerDecision != nil && strings.TrimSpace(reply.heard) != "" {
+					ownerReply = req.OwnerDecision(ctx, reply.heard)
+				}
 			case livecalls.End:
 				if reply.confirmed {
-					result = Result{Status: "confirmed", Summary: "заведение подтвердило бронирование", StartsAt: req.Booking.Date + " " + req.Booking.Time, People: req.Booking.People}
+					if changedTerms {
+						result = Result{Status: "confirmed_with_condition", Summary: acceptedCondition}
+					} else {
+						result = Result{Status: "confirmed", Summary: "заведение подтвердило бронирование", StartsAt: req.Booking.Date + " " + req.Booking.Time, People: req.Booking.People}
+					}
 				}
 				ending = true
 			case livecalls.ConfirmBooking:
 				confirmedRequest = true
 			}
+		case decision, ok := <-ownerReply:
+			ownerReply = nil
+			if hold != nil && ok && hold.resolve(time.Now()) {
+				pendingDecision = &decision
+			}
 		case <-tick.C:
+			if hold != nil && pendingDecision == nil && hold.expired(time.Now()) {
+				hold = nil
+				ownerReply = nil
+				farewellPending = true
+			}
+			if hold != nil && pendingDecision != nil && !busy && media.Pending() == 0 {
+				decision := *pendingDecision
+				pendingDecision = nil
+				hold = nil
+				busy = true
+				switch decision {
+				case OwnerAccept:
+					changedTerms = true
+					acceptedCondition = condition
+					confirmedRequest = true
+					synth(ownerAccepted(req.Language), livecalls.Continue)
+				case OwnerOtherTime:
+					confirmedRequest = false
+					synth(ownerAskOtherTime(req.Language), livecalls.Continue)
+				default:
+					result.Summary = "клиент не принял условие"
+					synth(ownerDeclined(req.Language), livecalls.End)
+				}
+			}
 			if farewellPending && !busy && media.Pending() == 0 {
 				farewellPending = false
 				busy = true
@@ -104,6 +146,15 @@ func runFilteredSession(ctx context.Context, req FilteredRequest, media *rtpSess
 				return result
 			}
 		case payload := <-frames:
+			if hold != nil {
+				buffer = nil
+				vad.reset()
+				if pendingDecision == nil && !busy && media.Pending() == 0 && frameRMS(payload, media.pt) > filteredSpeechRMS && hold.repeat(time.Now()) {
+					busy = true
+					synth(livecalls.Hold(req.Language), livecalls.Continue)
+				}
+				continue
+			}
 			if ending || farewellPending || busy || media.Pending() > 0 {
 				buffer = nil
 				vad.reset()
