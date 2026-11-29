@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"github.com/rauan/ziz/internal/businessmode"
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/telegram"
 	"strings"
 )
@@ -12,14 +13,14 @@ func (m *businessManager) companyOwnerText(ctx context.Context, chat, owner int6
 	name, start := businessmode.CompanyName(text)
 	if !ok {
 		if start {
-			_ = m.tg.Send(ctx, chat, "Сначала подключите бота в настройках Telegram Business.")
+			_ = m.tg.Send(ctx, chat, i18n.T(m.companyOwnerLang(owner), "business_mode.connect_first"))
 			return true
 		}
 		return false
 	}
 	if reply, handled, err := m.setup.Command(owner, conn.ID, text); handled {
 		if err != nil {
-			reply = "Не удалось изменить профиль."
+			reply = i18n.T(m.companyOwnerLang(owner), "business_mode.profile_update_failed")
 		}
 		_ = m.tg.Send(ctx, chat, reply)
 		return true
@@ -27,7 +28,7 @@ func (m *businessManager) companyOwnerText(ctx context.Context, chat, owner int6
 	if start {
 		reply, err := m.setup.Begin(owner, conn.ID, name)
 		if err != nil {
-			reply = "Профиль уже существует или настройку не удалось начать."
+			reply = i18n.T(m.companyOwnerLang(owner), "business_mode.profile_start_failed")
 		}
 		_ = m.tg.Send(ctx, chat, reply)
 		return true
@@ -37,7 +38,7 @@ func (m *businessManager) companyOwnerText(ctx context.Context, chat, owner int6
 		return false
 	}
 	if err != nil {
-		_ = m.tg.Send(ctx, chat, "Не удалось сохранить ответ. Попробуйте ещё раз.")
+		_ = m.tg.Send(ctx, chat, i18n.T(m.companyOwnerLang(owner), "business_mode.setup_save_failed"))
 		return true
 	}
 	m.sendSetupReply(ctx, chat, owner, conn.ID, reply, ready)
@@ -52,7 +53,7 @@ func (m *businessManager) sendSetupReply(ctx context.Context, chat, owner int64,
 	if !ok {
 		return
 	}
-	_ = m.tg.SendCard(ctx, chat, reply+"\nПодтвердите профиль.", [][]telegram.InlineButton{{{Text: "Подтвердить", Data: "bs:" + token}}})
+	_ = m.tg.SendCard(ctx, chat, i18n.T(m.companyOwnerLang(owner), "business_mode.confirm_profile_prompt", reply), [][]telegram.InlineButton{{{Text: i18n.T(m.companyOwnerLang(owner), "business_mode.confirm"), Data: "bs:" + token}}})
 }
 func (m *businessManager) companySetupCallback(ctx context.Context, msg telegram.Message) {
 	if m.setup == nil || msg.ChatID != msg.UserID || msg.UserID == 0 {
@@ -64,9 +65,9 @@ func (m *businessManager) companySetupCallback(ctx context.Context, msg telegram
 	}
 	token := strings.TrimPrefix(msg.CallbackData, "bs:")
 	if err := m.setup.Confirm(msg.UserID, conn.ID, token); err != nil {
-		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Карточка устарела.")
+		_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(m.companyOwnerLang(msg.UserID), "business_mode.card_expired"))
 		return
 	}
-	_ = m.tg.AnswerCallback(ctx, msg.CallbackID, "Профиль сохранён.")
-	_ = m.tg.Send(ctx, msg.ChatID, "Профиль сохранён. Ziz готов отвечать клиентам.")
+	_ = m.tg.AnswerCallback(ctx, msg.CallbackID, i18n.T(m.companyOwnerLang(msg.UserID), "business_mode.profile_saved"))
+	_ = m.tg.Send(ctx, msg.ChatID, i18n.T(m.companyOwnerLang(msg.UserID), "business_mode.profile_ready"))
 }

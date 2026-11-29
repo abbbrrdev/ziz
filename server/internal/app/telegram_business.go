@@ -32,6 +32,10 @@ type businessManager struct {
 	store    *business.Store
 	profiles *businessmode.Store
 	setup    *businessmode.Setup
+	handoff  *companyHandoff
+	booking  *businessmode.BookingFlow
+	reports  *businessmode.Reports
+	deletion *companyDeletion
 	mu       sync.Mutex
 	timer    map[int64]*time.Timer
 }
@@ -64,6 +68,26 @@ func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) e
 		}
 	}
 	a.business = &businessManager{a: a, tg: r.tg, store: store, profiles: profiles, setup: setup, timer: map[int64]*time.Timer{}}
+	if profiles != nil {
+		a.business.booking, err = businessmode.OpenBookingFlow(a.cfg.DataDir, a.cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("business booking: %w", err)
+		}
+		a.business.reports, err = businessmode.OpenReports(a.cfg.DataDir, a.cfg.SecretKey, profiles)
+		if err != nil {
+			return fmt.Errorf("business reports: %w", err)
+		}
+		a.business.handoff, err = newCompanyHandoff(a.business, profiles)
+		if err != nil {
+			return fmt.Errorf("business handoff: %w", err)
+		}
+	}
+	if profiles != nil {
+		a.business.deletion = newCompanyDeletion(a.business)
+	}
+	if a.business.reports != nil {
+		a.business.deletion.withActive(func() { a.business.companyReports(ctx, a.business.reports, time.Now()) })
+	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -74,6 +98,9 @@ func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) e
 			case <-ctx.Done():
 				return
 			case <-tick.C:
+				if a.business.reports != nil {
+					a.business.deletion.withActive(func() { a.business.companyReports(ctx, a.business.reports, time.Now()) })
+				}
 				if err := store.Cleanup(); err != nil {
 					a.log.Warn("telegram business: TTL cleanup", "err", err)
 				}
@@ -114,12 +141,27 @@ func (m *businessManager) incoming(ctx context.Context, msg telegram.Message) {
 		return
 	}
 	outgoing := msg.UserID == conn.UserID
+	if m.a.cfg.BusinessMode && m.profiles != nil {
+		profile, exists := m.profiles.Get(conn.UserID, conn.ID)
+		if !exists {
+			if !outgoing {
+				m.companyIncoming(ctx, conn, msg)
+			}
+			return
+		}
+		if profile.Disabled {
+			return
+		}
+	}
 	name := strings.TrimSpace(firstNonEmpty(msg.FirstName, msg.Username))
 	if err := m.store.PutMessage(business.Message{ID: msg.MessageID, ConnectionID: conn.ID, ChatID: msg.ChatID, SenderID: msg.UserID, SenderName: name, Text: msg.Text, Outgoing: outgoing, At: msg.Date}); err != nil {
 		m.a.log.Warn("telegram business: save message", "connection", conn.ID, "chat", msg.ChatID, "message", msg.MessageID, "err", err)
 		return
 	}
 	if outgoing {
+		if m.handoff != nil {
+			m.handoff.ownerText(conn, msg)
+		}
 		return
 	}
 	if m.a.cfg.BusinessMode {
@@ -255,8 +297,15 @@ func (m *businessManager) callback(ctx context.Context, msg telegram.Message) bo
 // ownerText consumes only explicit Business commands, leaving every other
 // message on the usual Ziz path.
 func (m *businessManager) ownerText(ctx context.Context, chatID, ownerID int64, text string) bool {
-	if m.setup != nil && chatID == ownerID && m.companyOwnerText(ctx, chatID, ownerID, text) {
+	if m.deletion != nil && m.deletion.ownerText(ctx, chatID, ownerID, text) {
 		return true
+	}
+	if m.setup != nil && chatID == ownerID {
+		handled := false
+		m.deletion.withActive(func() { handled = m.companyOwnerText(ctx, chatID, ownerID, text) })
+		if handled {
+			return true
+		}
 	}
 	if draft, ok := m.store.EditingDraft(ownerID); ok {
 		updated, err := m.store.EditDraft(draft.ID, ownerID, text)
@@ -320,7 +369,7 @@ func (m *businessManager) sendDraft(ctx context.Context, ownerID int64, id strin
 				_ = m.store.SetDraftStatus(d.ID, business.StatusPending)
 				return errors.New("не найден чат владельца для Telegram Business test-режима")
 			}
-			if err := m.tg.Send(ctx, ownerChat, "[тест] ушло бы: "+d.Text); err != nil {
+			if err := m.tg.Send(ctx, ownerChat, i18n.T(m.companyOwnerLang(ownerID), "business_mode.test_message", d.Text)); err != nil {
 				_ = m.store.SetDraftStatus(d.ID, business.StatusPending)
 				return err
 			}

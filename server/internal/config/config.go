@@ -216,9 +216,7 @@ type Config struct {
 	// pushes one person can receive per hour.
 	Push        bool // ZIZ_PUSH=on, requires Mobile
 	PushPerHour int  // ZIZ_PUSH_PER_HOUR, default 20
-	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
-	// default: another person's direct messages are sensitive even though the
-	// Bot API grants the bot access to them.
+	// Telegram Business messages stay isolated from personal memory.
 	BusinessMode      bool   // ZIZ_BUSINESS_MODE=on
 	TGBusiness        bool   // ZIZ_TG_BUSINESS=on
 	TGBusinessTTLDays int    // ZIZ_TG_BUSINESS_TTL_DAYS, default 7

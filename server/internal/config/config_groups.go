@@ -78,8 +78,8 @@ func loadGroupsAndMessaging(c *Config) error {
 	if c.TGBusinessTTLDays, err = strconv.Atoi(get("ZIZ_TG_BUSINESS_TTL_DAYS", "7")); err != nil || c.TGBusinessTTLDays < 1 {
 		return errors.New("ZIZ_TG_BUSINESS_TTL_DAYS must be a positive integer")
 	}
-	if c.TGBusiness && !c.Has(ChannelTelegram) {
-		return errors.New("ZIZ_TG_BUSINESS включён, но ZIZ_CHANNEL не содержит telegram")
+	if (c.TGBusiness || c.BusinessMode) && !c.Has(ChannelTelegram) {
+		return errors.New("Telegram Business включён, но ZIZ_CHANNEL не содержит telegram")
 	}
 	c.TGBusinessTestTo = strings.TrimSpace(get("ZIZ_TG_BUSINESS_TEST_TO", ""))
 	if c.TGBusinessTestTo != "" {
