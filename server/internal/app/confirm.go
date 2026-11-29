@@ -45,7 +45,7 @@ func (c *confirmManager) Propose(ctx context.Context, owner string, msg *group.M
 		}
 	}
 	items := []rich.Option{{Title: "Да"}, {Title: "Нет"}}
-	if kind == "photo_action" {
+	if kind == "photo_action" || kind == "meetup_booking" {
 		user := owner
 		if msg != nil {
 			user = msg.Author.ID
@@ -75,6 +75,11 @@ func (c *confirmManager) Propose(ctx context.Context, owner string, msg *group.M
 // show_options/ask_choice pick) falls back to resolvedMessage exactly as
 // before.
 func (a *app) resolveAction(ctx context.Context, act action.Action) string {
+	if a.meetup != nil {
+		if text, handled := a.meetup.selectAction(ctx, act); handled {
+			return text
+		}
+	}
 	if a.pending == nil {
 		return a.resolvedMessage(act)
 	}
@@ -87,6 +92,9 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	if err != nil {
 		return pendingResolveErrorNote(err)
 	}
+	if settled.Kind == "meetup_booking" {
+		defer func() { _ = a.pending.ScrubMeetup(settled.ID); _ = a.actions.DeleteBatch(act.BatchID) }()
+	}
 	if settled.Kind == "photo_action" {
 		defer func() { _ = a.pending.ScrubPhoto(settled.ID); _ = a.actions.DeleteBatch(act.BatchID) }()
 	}
@@ -95,6 +103,12 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	}
 	if !approve {
 		return fmt.Sprintf("[Действие «%s» отменено по просьбе человека]", settled.Summary)
+	}
+	if settled.Kind == "meetup_booking" {
+		if a.meetup == nil || !a.cfg.Meetup || !a.skillGate(settled.Owner, "meetup") {
+			return "[meetup disabled]"
+		}
+		return a.meetup.confirmedBooking(ctx, settled.Owner, settled.Args)
 	}
 	if settled.Kind == "photo_action" {
 		if !a.cfg.PhotoActions || !a.skillGate(settled.TaskID, "photo_actions") {

@@ -117,6 +117,9 @@ func serve(ctx context.Context, plugins []Channel) error {
 		a.rfqManager = newRFQManager(a, d, r, rm, groups)
 		a.agent.SetRFQActions(a.rfqManager)
 	}
+	if err := a.startMeetups(ctx, groups, &wg); err != nil {
+		return fmt.Errorf("meetup: %w", err)
+	}
 	if a.boardgamesStore != nil {
 		a.agent.SetBoardgameActions(newBoardgameManager(a, a.boardgamesStore, groups))
 	}

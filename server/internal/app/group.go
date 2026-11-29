@@ -144,14 +144,22 @@ func (m *groupManager) Incoming(msg group.Message) {
 	if m.captureHistory(ch, msg) {
 		return
 	}
-	if !ch.Capabilities().NativePolls {
-		if poll, ok := m.store.Active(msg.GroupID); ok {
-			if option, ok := group.ParseTextVote(msg.Text, len(poll.Options)); ok {
-				if _, err := m.store.Vote(poll.ID, msg.Author.ID, []int{option}); err != nil {
-					m.a.log.Warn("group: record text vote", "err", err)
-				}
+	if poll, ok := m.store.Active(msg.GroupID); ok && poll.NativeID == "" {
+
+		if option, ok := group.ParseTextVote(msg.Text, len(poll.Options)); ok {
+			if m.a.meetup != nil && !m.a.meetup.acceptPollVote(poll, m.a.now()) {
 				return
 			}
+			if _, err := m.store.Vote(poll.ID, msg.Author.ID, []int{option}); err != nil {
+				m.a.log.Warn("group: record text vote", "err", err)
+			} else if m.a.meetup != nil {
+				if err := m.a.meetup.recordPollVote(poll, msg.Author.ID, []int{option}, m.a.now()); err != nil {
+					m.a.log.Warn("meetup: record vote", "err", err)
+				} else {
+					m.a.meetup.recordPollName(poll, msg.Author.ID, msg.Author.Name)
+				}
+			}
+			return
 		}
 	}
 	// A clean "1"–"8" reply, or a да/нет reply to a confirm card, this
@@ -272,12 +280,33 @@ func (m *groupManager) ClosePoll(ctx context.Context, msg group.Message, id stri
 }
 
 func (m *groupManager) NativeVote(channel, nativeID, author string, selections []int) {
+	m.NativeVoteWithName(channel, nativeID, author, "", selections)
+}
+
+func (m *groupManager) NativeVoteWithName(channel, nativeID, author, name string, selections []int) {
 	poll, ok := m.store.FindNative(channel, nativeID)
 	if !ok {
 		return
 	}
-	if _, err := m.store.Vote(poll.ID, author, selections); err != nil {
+	if m.a.meetup != nil && !m.a.meetup.acceptPollVote(poll, m.a.now()) {
+		return
+	}
+	var err error
+	if len(selections) == 0 {
+		_, err = m.store.WithdrawVote(poll.ID, author)
+	} else {
+		_, err = m.store.Vote(poll.ID, author, selections)
+	}
+	if err != nil {
 		m.a.log.Warn("group: record native vote", "err", err)
+		return
+	}
+	if m.a.meetup != nil {
+		if err := m.a.meetup.recordPollVote(poll, author, selections, m.a.now()); err != nil {
+			m.a.log.Warn("meetup: record vote", "err", err)
+		} else if len(selections) > 0 {
+			m.a.meetup.recordPollName(poll, author, name)
+		}
 	}
 }
 
@@ -286,6 +315,9 @@ func (m *groupManager) NativeVote(channel, nativeID, author string, selections [
 func (m *groupManager) NativeVoteHashes(channel, nativeID, author string, optionHashes [][]byte) {
 	poll, ok := m.store.FindNative(channel, nativeID)
 	if !ok {
+		return
+	}
+	if m.a.meetup != nil && !m.a.meetup.acceptPollVote(poll, m.a.now()) {
 		return
 	}
 	var selections []int
@@ -303,6 +335,10 @@ func (m *groupManager) NativeVoteHashes(channel, nativeID, author string, option
 	}
 	if _, err := m.store.Vote(poll.ID, author, selections); err != nil {
 		m.a.log.Warn("group: record native hash vote", "err", err)
+	} else if m.a.meetup != nil {
+		if err := m.a.meetup.recordPollVote(poll, author, selections, m.a.now()); err != nil {
+			m.a.log.Warn("meetup: record vote", "err", err)
+		}
 	}
 }
 

@@ -188,6 +188,7 @@ type app struct {
 	helperMeal         *helpers.MealClassifier
 	sites              *sites.Service     // nil unless ZIZ_SITES=on
 	sitesRecovered     bool               // corrupt sites.json was isolated at startup
+	meetup             *meetupManager     // group meetup coordinator, nil when disabled
 	boardgamesStore    *boardgames.Store  // nil unless ZIZ_BOARDGAMES=on (задача 50)
 	communitiesStore   *communities.Store // nil unless ZIZ_COMMUNITIES=on (задача 53)
 	photos             photoReceiver      // nil unless ZIZ_PHOTOS=on or ZIZ_PHOTO_SHOP=on
