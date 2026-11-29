@@ -25,6 +25,9 @@ func bookingIntent(text string) string {
 }
 func (m *businessManager) companyBooking(ctx context.Context, conn business.Connection, p businessmode.Profile, msg telegram.Message) bool {
 	intent := bookingIntent(msg.Text)
+	if m.altegio != nil && m.altegio.start(ctx, conn, p, msg, intent) {
+		return true
+	}
 	if intent == "" {
 		return false
 	}
@@ -78,6 +81,12 @@ func (m *businessManager) companyBookingCallback(ctx context.Context, msg telegr
 	m.sendCompanyBookingCard(ctx, conn, msg.ChatID, card)
 }
 func (m *businessManager) sendCompanyBookingCard(ctx context.Context, conn business.Connection, chat int64, card businessmode.BookingCard) {
+	if p, ok := m.profiles.Get(conn.UserID, conn.ID); !ok || !businessmode.PriceReplyAllowed(p, card.Text) {
+		if m.handoff != nil {
+			m.handoff.priceHandoff(ctx, conn, telegram.Message{ChatID: chat, UserID: chat, Text: card.Text})
+		}
+		return
+	}
 	send := func() error {
 		if m.a.cfg.Outreach == "test" {
 			if m.a.cfg.TGBusinessTestTo == "" {

@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -60,6 +61,9 @@ func loadGroupsAndMessaging(c *Config) error {
 		c.Buttons = true
 	default:
 		return errors.New("ZIZ_BUTTONS must be on or off")
+	}
+	if c.AltegioPartnerToken, err = resolveSecret(os.Getenv("ZIZ_ALTEGIO_PARTNER_TOKEN")); err != nil {
+		return errors.New("ZIZ_ALTEGIO_PARTNER_TOKEN: invalid secret reference")
 	}
 	switch strings.ToLower(get("ZIZ_BUSINESS_MODE", "off")) {
 	case "", "off", "false", "0":

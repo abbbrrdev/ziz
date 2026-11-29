@@ -28,6 +28,16 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.business.connection(m.BusinessConnection)
 				continue
 			}
+			if a.business != nil && a.business.altegio != nil && (strings.HasPrefix(m.CallbackData, "as:") || strings.HasPrefix(m.CallbackData, "ba:")) {
+				a.business.deletion.withActive(func() {
+					if strings.HasPrefix(m.CallbackData, "as:") {
+						a.business.altegio.ownerCallback(ctx, m)
+					} else {
+						a.business.altegio.callback(ctx, m)
+					}
+				})
+				continue
+			}
 			if a.business != nil && a.business.deletion != nil && strings.HasPrefix(m.CallbackData, "bd:") {
 				a.business.deletion.callback(ctx, m)
 				continue
@@ -85,6 +95,13 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			if m.WidgetQueryID != "" {
 				a.handleTelegramWidgetQuery(ctx, d, r, m)
 				continue
+			}
+			if a.business != nil && a.business.altegio != nil && m.ChatID == m.UserID && m.UserID != 0 && m.CallbackData == "" && m.Text != "" {
+				handled := false
+				a.business.deletion.withActive(func() { handled = a.business.altegio.ownerText(ctx, m.ChatID, m.UserID, m.Text) })
+				if handled {
+					continue
+				}
 			}
 			if a.handleUsageCommand(ctx, r, fmt.Sprintf("tg:%d", m.UserID), m.Text) {
 				continue
@@ -224,6 +241,9 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.incomingStatement(ctx, d, r, handle, pdf, ids...)
 				continue
 			}
+			if a.business != nil && a.business.ownerText(ctx, m.ChatID, m.UserID, m.Text) {
+				continue
+			}
 			if m.Forwarded && strings.TrimSpace(m.Text) != "" {
 				a.incomingForwarded(d, r, handle, m.Text, ids...)
 				continue
@@ -233,9 +253,6 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 			// person's own words, genuine input for language detection.
 			a.detectLang(handle, m.Text)
 			text := m.Text
-			if a.business != nil && a.business.ownerText(ctx, m.ChatID, m.UserID, text) {
-				continue
-			}
 			if a.statements != nil && a.statements.HandleText(ctx, r, handle, text) {
 				continue
 			}

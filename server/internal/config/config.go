@@ -217,10 +217,11 @@ type Config struct {
 	Push        bool // ZIZ_PUSH=on, requires Mobile
 	PushPerHour int  // ZIZ_PUSH_PER_HOUR, default 20
 	// Telegram Business messages stay isolated from personal memory.
-	BusinessMode      bool   // ZIZ_BUSINESS_MODE=on
-	TGBusiness        bool   // ZIZ_TG_BUSINESS=on
-	TGBusinessTTLDays int    // ZIZ_TG_BUSINESS_TTL_DAYS, default 7
-	TGBusinessTestTo  string // ZIZ_TG_BUSINESS_TEST_TO=tg:<chat_id>, optional test-only recipient
+	BusinessMode        bool   // ZIZ_BUSINESS_MODE=on
+	AltegioPartnerToken string // ZIZ_ALTEGIO_PARTNER_TOKEN
+	TGBusiness          bool   // ZIZ_TG_BUSINESS=on
+	TGBusinessTTLDays   int    // ZIZ_TG_BUSINESS_TTL_DAYS, default 7
+	TGBusinessTestTo    string // ZIZ_TG_BUSINESS_TEST_TO=tg:<chat_id>, optional test-only recipient
 	// Photos enables one cloud vision classification for incoming images. It
 	// remains opt-in because a photo is sent to the configured model provider.
 	Photos       bool   // ZIZ_PHOTOS=on
