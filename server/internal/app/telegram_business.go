@@ -31,6 +31,7 @@ type businessManager struct {
 	tg       *telegram.Client
 	store    *business.Store
 	profiles *businessmode.Store
+	setup    *businessmode.Setup
 	mu       sync.Mutex
 	timer    map[int64]*time.Timer
 }
@@ -55,7 +56,14 @@ func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) e
 			return fmt.Errorf("business mode: %w", err)
 		}
 	}
-	a.business = &businessManager{a: a, tg: r.tg, store: store, profiles: profiles, timer: map[int64]*time.Timer{}}
+	var setup *businessmode.Setup
+	if profiles != nil {
+		setup, err = businessmode.OpenSetup(a.cfg.DataDir, a.cfg.SecretKey, profiles)
+		if err != nil {
+			return fmt.Errorf("business setup: %w", err)
+		}
+	}
+	a.business = &businessManager{a: a, tg: r.tg, store: store, profiles: profiles, setup: setup, timer: map[int64]*time.Timer{}}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -247,6 +255,9 @@ func (m *businessManager) callback(ctx context.Context, msg telegram.Message) bo
 // ownerText consumes only explicit Business commands, leaving every other
 // message on the usual Ziz path.
 func (m *businessManager) ownerText(ctx context.Context, chatID, ownerID int64, text string) bool {
+	if m.setup != nil && chatID == ownerID && m.companyOwnerText(ctx, chatID, ownerID, text) {
+		return true
+	}
 	if draft, ok := m.store.EditingDraft(ownerID); ok {
 		updated, err := m.store.EditDraft(draft.ID, ownerID, text)
 		if err == nil {

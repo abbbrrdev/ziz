@@ -45,3 +45,37 @@ func TestCompanyIncomingRequiresProfileAndScopesConnection(t *testing.T) {
 		t.Fatal("disabled company replied")
 	}
 }
+
+func TestCompanySetupRequiresOwnerConfirmation(t *testing.T) {
+	m, _, cleanup := newTelegramBusinessTest(t, "live", "", true)
+	defer cleanup()
+	var err error
+	m.profiles, err = businessmode.Open(m.a.cfg.DataDir, m.a.cfg.SecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.setup, err = businessmode.OpenSetup(m.a.cfg.DataDir, m.a.cfg.SecretKey, m.profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"я барбершоп Тест", "Астана", "10-20", "Стрижка — 6000 — 60", "Алия", "вежливо", "@admin", "запись"} {
+		if !m.companyOwnerText(context.Background(), 42, 42, text) {
+			t.Fatalf("not handled: %s", text)
+		}
+	}
+	if _, ok := m.profiles.Get(42, "connection-1"); ok {
+		t.Fatal("saved before confirmation")
+	}
+	token, ok := m.setup.Token(42, "connection-1")
+	if !ok {
+		t.Fatal("missing confirmation")
+	}
+	m.companySetupCallback(context.Background(), telegram.Message{UserID: 77, ChatID: 42, CallbackData: "bs:" + token})
+	if _, ok := m.profiles.Get(42, "connection-1"); ok {
+		t.Fatal("foreign confirmation succeeded")
+	}
+	m.companySetupCallback(context.Background(), telegram.Message{UserID: 42, ChatID: 42, CallbackData: "bs:" + token})
+	if _, ok := m.profiles.Get(42, "connection-1"); !ok {
+		t.Fatal("owner confirmation failed")
+	}
+}

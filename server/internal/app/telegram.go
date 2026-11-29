@@ -28,6 +28,10 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.business.connection(m.BusinessConnection)
 				continue
 			}
+			if a.business != nil && strings.HasPrefix(m.CallbackData, "bs:") {
+				a.business.companySetupCallback(ctx, m)
+				continue
+			}
 			if a.business != nil && (m.BusinessConnectionID != "" || len(m.BusinessDeletedIDs) > 0) {
 				a.business.incoming(ctx, m)
 				continue
@@ -168,6 +172,9 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				if err != nil {
 					a.log.Error("telegram: download photo", "err", err)
 					a.incoming(d, r, handle, "[Я отправил фото, но скачать его не получилось. Вежливо попроси прислать ещё раз.]", ids...)
+					continue
+				}
+				if a.business != nil && a.business.companyPricePhoto(ctx, m.ChatID, m.UserID, image, m.Photo.MIME, m.Photo.Caption) {
 					continue
 				}
 				a.detectLang(handle, m.Photo.Caption)
