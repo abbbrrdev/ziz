@@ -89,6 +89,7 @@ func (s *Store) RemoveVote(group, id, person string, now time.Time) error {
 		return ErrClosed
 	}
 	delete(m.Votes, person)
+	delete(m.VoterNames, person)
 	return s.mutate(func() error { s.data.Meetings[id] = m; return nil })
 }
 
@@ -237,12 +238,22 @@ func (s *Store) Reschedule(group, id, actor string, slots []Slot, now time.Time)
 		return ErrClosed
 	}
 	m.Slots = append([]Slot(nil), slots...)
+	m.CreatedAt = now.UTC()
 	m.Deadline = deadline
 	m.Votes = map[string]string{}
+	m.VoterNames = nil
+	m.RSVPPollID = ""
+	m.Attendance = nil
+	m.CalendarAttempted = nil
+	m.CalendarEvents = nil
 	m.Closed = false
 	m.ChosenSlot = ""
+	m.Venues = nil
+	m.SelectedVenue = ""
 	m.PollID = ""
 	m.ReminderSent = false
+	m.EventThreeSent = false
+	m.EventHalfSent = false
 	return s.mutate(func() error { s.data.Meetings[id] = m; return nil })
 }
 
@@ -262,6 +273,7 @@ func (s *Store) DeleteGroup(group string) (int, error) {
 			}
 		}
 		delete(s.data.LastGroupReminder, group)
+		delete(s.data.DeletedGroups, group)
 		return nil
 	})
 	return count, err
@@ -283,6 +295,22 @@ func (s *Store) DeleteOwner(owner string) (int, error) {
 				continue
 			}
 			changed := false
+			if _, ok := m.CalendarEvents[owner]; ok {
+				delete(m.CalendarEvents, owner)
+				changed = true
+			}
+			if _, ok := m.Attendance[owner]; ok {
+				delete(m.Attendance, owner)
+				changed = true
+			}
+			if _, ok := m.CalendarAttempted[owner]; ok {
+				delete(m.CalendarAttempted, owner)
+				changed = true
+			}
+			if _, ok := m.VoterNames[owner]; ok {
+				delete(m.VoterNames, owner)
+				changed = true
+			}
 			if _, ok := m.Votes[owner]; ok {
 				delete(m.Votes, owner)
 				changed = true

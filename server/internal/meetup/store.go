@@ -46,18 +46,28 @@ type Input struct {
 type Meeting struct {
 	ID string `json:"id"`
 	Input
-	CreatedAt    time.Time         `json:"created_at"`
-	Deadline     time.Time         `json:"deadline"`
-	Votes        map[string]string `json:"votes"`
-	Closed       bool              `json:"closed"`
-	Cancelled    bool              `json:"cancelled"`
-	ReminderSent bool              `json:"reminder_sent"`
-	ChosenSlot   string            `json:"chosen_slot,omitempty"`
-	PollID       string            `json:"poll_id,omitempty"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	Deadline          time.Time                 `json:"deadline"`
+	Votes             map[string]string         `json:"votes"`
+	VoterNames        map[string]string         `json:"voter_names,omitempty"`
+	RSVPPollID        string                    `json:"rsvp_poll_id,omitempty"`
+	Attendance        map[string]bool           `json:"attendance,omitempty"`
+	CalendarAttempted map[string]bool           `json:"calendar_attempted,omitempty"`
+	CalendarEvents    map[string]CalendarRecord `json:"calendar_events,omitempty"`
+	Closed            bool                      `json:"closed"`
+	Cancelled         bool                      `json:"cancelled"`
+	ReminderSent      bool                      `json:"reminder_sent"`
+	EventThreeSent    bool                      `json:"event_three_sent,omitempty"`
+	EventHalfSent     bool                      `json:"event_half_sent,omitempty"`
+	ChosenSlot        string                    `json:"chosen_slot,omitempty"`
+	PollID            string                    `json:"poll_id,omitempty"`
+	Venues            []Venue                   `json:"venues,omitempty"`
+	SelectedVenue     string                    `json:"selected_venue,omitempty"`
 }
 type disk struct {
 	Meetings          map[string]Meeting   `json:"meetings"`
 	LastGroupReminder map[string]time.Time `json:"last_group_reminder"`
+	DeletedGroups     map[string]bool      `json:"deleted_groups,omitempty"`
 }
 type Store struct {
 	mu   sync.Mutex
@@ -74,7 +84,7 @@ func Open(dir string, key []byte) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "meetup.json"), key: append([]byte(nil), key...), data: disk{Meetings: map[string]Meeting{}, LastGroupReminder: map[string]time.Time{}}}
+	s := &Store{path: filepath.Join(dir, "meetup.json"), key: append([]byte(nil), key...), data: disk{Meetings: map[string]Meeting{}, LastGroupReminder: map[string]time.Time{}, DeletedGroups: map[string]bool{}}}
 	if err := crypt.LoadJSON(s.path, s.key, "meetup", &s.data); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("meetup: %w", err)
 	}
@@ -83,6 +93,9 @@ func Open(dir string, key []byte) (*Store, error) {
 	}
 	if s.data.LastGroupReminder == nil {
 		s.data.LastGroupReminder = map[string]time.Time{}
+	}
+	if s.data.DeletedGroups == nil {
+		s.data.DeletedGroups = map[string]bool{}
 	}
 	return s, nil
 }
@@ -118,12 +131,25 @@ func validInput(in Input) bool {
 }
 func clone(m Meeting) Meeting {
 	m.Slots = append([]Slot(nil), m.Slots...)
+	m.Venues = append([]Venue(nil), m.Venues...)
 	m.Participants = append([]string(nil), m.Participants...)
 	v := map[string]string{}
 	for k, val := range m.Votes {
 		v[k] = val
 	}
 	m.Votes = v
+	n := make(map[string]string, len(m.VoterNames))
+	for k, val := range m.VoterNames {
+		n[k] = val
+	}
+	m.VoterNames = n
+	m.Attendance = cloneBools(m.Attendance)
+	m.CalendarAttempted = cloneBools(m.CalendarAttempted)
+	records := make(map[string]CalendarRecord, len(m.CalendarEvents))
+	for k, val := range m.CalendarEvents {
+		records[k] = val
+	}
+	m.CalendarEvents = records
 	return m
 }
 func (s *Store) save() error { return crypt.SaveJSON(s.path, s.key, "meetup", s.data) }
@@ -169,6 +195,9 @@ func (s *Store) Create(in Input, now time.Time) (Meeting, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.data.DeletedGroups[in.GroupID] {
+		return Meeting{}, ErrClosed
+	}
 	m := Meeting{ID: id, Input: in, CreatedAt: now.UTC(), Deadline: deadline, Votes: map[string]string{}}
 	m = clone(m)
 	err = s.mutate(func() error { s.data.Meetings[id] = m; return nil })
