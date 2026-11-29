@@ -83,7 +83,7 @@ func (st *Store) Get(handle, id string) (Event, error) {
 			return e, nil
 		}
 	}
-	return Event{}, fmt.Errorf("событие %s не найдено", id)
+	return Event{}, fmt.Errorf("%w: %s", ErrEventNotFound, id)
 }
 
 // Create adds an event, assigning it an ID.
@@ -109,7 +109,7 @@ func (st *Store) Update(handle string, e Event) (Event, error) {
 	h := st.handleLocked(handle)
 	i := slices.IndexFunc(h.Events, func(x Event) bool { return x.ID == e.ID })
 	if i < 0 {
-		return Event{}, fmt.Errorf("событие %s не найдено", e.ID)
+		return Event{}, fmt.Errorf("%w: %s", ErrEventNotFound, e.ID)
 	}
 	h.Events[i] = e
 	return e, st.save()
@@ -122,10 +122,15 @@ func (st *Store) Delete(handle, id string) error {
 	h := st.handleLocked(handle)
 	i := slices.IndexFunc(h.Events, func(x Event) bool { return x.ID == id })
 	if i < 0 {
-		return fmt.Errorf("событие %s не найдено", id)
+		return fmt.Errorf("%w: %s", ErrEventNotFound, id)
 	}
+	before := slices.Clone(h.Events)
 	h.Events = slices.Delete(h.Events, i, i+1)
-	return st.save()
+	if err := st.save(); err != nil {
+		h.Events = before
+		return err
+	}
+	return nil
 }
 
 // Token returns handle's ICS subscription token, generating one the first time.

@@ -152,8 +152,8 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				if c.yieldBusinessUpdate(u, since, yield) {
 					continue
 				}
-				if joined := u.MyChatMember; joined != nil {
-					if c.IncludeGroups && (joined.Chat.Type == "group" || joined.Chat.Type == "supergroup") && (joined.NewChatMember.Status == "member" || joined.NewChatMember.Status == "administrator") && !yield(Message{ChatID: joined.Chat.ID, ChatType: joined.Chat.Type, Joined: true, Date: time.Now()}) {
+				if u.MyChatMember != nil {
+					if event, ok := groupMemberEvent(u, c.IncludeGroups); ok && !yield(event) {
 						return
 					}
 					continue
@@ -254,4 +254,22 @@ func messageFromUpdate(m *tgIncomingMessage, since time.Time) (Message, bool) {
 		msg.Document = &Document{FileID: m.Document.FileID, MIME: m.Document.MIME, FileName: m.Document.FileName, Caption: m.Caption}
 	}
 	return msg, true
+}
+
+// groupMemberEvent never treats a role change as a departure.
+func groupMemberEvent(u tgUpdate, includeGroups bool) (Message, bool) {
+	c := u.MyChatMember
+	if c == nil || !includeGroups || (c.Chat.Type != "group" && c.Chat.Type != "supergroup") {
+		return Message{}, false
+	}
+	event := Message{ChatID: c.Chat.ID, ChatType: c.Chat.Type, Date: time.Now()}
+	switch c.NewChatMember.Status {
+	case "left", "kicked":
+		event.GroupLeft = true
+	case "member", "administrator":
+		event.Joined = true
+	default:
+		return Message{}, false
+	}
+	return event, true
 }

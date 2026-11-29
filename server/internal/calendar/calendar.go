@@ -11,9 +11,12 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 )
+
+var ErrEventNotFound = errors.New("calendar event not found")
 
 // Event is a calendar entry, independent of where it's stored.
 type Event struct {

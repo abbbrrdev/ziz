@@ -37,7 +37,15 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				continue
 			}
 			if groups != nil && m.PollAnswer != nil {
-				groups.NativeVote("telegram", m.PollAnswer.PollID, fmt.Sprintf("tg:%d", m.UserID), m.PollAnswer.OptionIDs)
+				groups.NativeVoteWithName("telegram", m.PollAnswer.PollID, fmt.Sprintf("tg:%d", m.UserID), firstNonEmpty(m.FirstName, m.Username), m.PollAnswer.OptionIDs)
+				continue
+			}
+			if m.GroupLeft {
+				if a.meetup != nil {
+					if err := a.meetup.forgetGroup(fmt.Sprintf("tgg:%d", m.ChatID)); err != nil {
+						a.log.Warn("meetup group cleanup failed")
+					}
+				}
 				continue
 			}
 			if groups != nil && m.Joined {

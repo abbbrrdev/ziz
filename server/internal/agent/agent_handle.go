@@ -56,6 +56,9 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 		{Type: "text", Text: groupSystemPrompt(message, now, known.Name, def.Name), CacheControl: &claude.CacheControl{Type: "ephemeral"}},
 		langReminder(),
 	}
+	if meetupAllowed(a, tc) {
+		system = append(system, claude.Block{Type: "text", Text: mustLoadPrompt("meetup.md")})
+	}
 	reply, err := a.runConversation(ctx, tc, system, msgs)
 	if err != nil {
 		return nil, err
@@ -214,6 +217,9 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
 		}
 		defs := a.toolsFor(tc.handle)
+		if !meetupAllowed(a, tc) {
+			defs = withoutMeetupTools(defs)
+		}
 		switch {
 		case tc.toolsOverride != nil:
 			defs = tc.toolsOverride
@@ -298,7 +304,9 @@ func (a *Agent) runTool(ctx context.Context, tc toolCtx, call claude.Block) clau
 	}
 	start := time.Now()
 	out, err := a.invoke(ctx, tc, call.Name, t, call.Input)
-	if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" || call.Name == "live_call_business" {
+	if strings.HasPrefix(call.Name, "meetup_") {
+		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "failed", err != nil)
+	} else if call.Name == "remember" || call.Name == "forget" || call.Name == "memory_search" || call.Name == "live_call_business" {
 		// Memory content is personal: never put a fact or search query in logs.
 		a.log.Info("tool", "name", call.Name, "took", time.Since(start).Round(time.Millisecond), "err", err)
 	} else {

@@ -335,6 +335,9 @@ func (m *myDataManager) deleteOwnedStores(ctx context.Context, owner string, rem
 	if m.a.outreach != nil {
 		remove("outreach logs", func() (int, error) { return m.a.outreach.DeleteAll(owner) })
 	}
+	if m.a.meetup != nil {
+		remove("meetups", func() (int, error) { return m.a.meetup.forgetOwner(owner) })
+	}
 	if m.a.boardgamesStore != nil {
 		remove("board game meetups", func() (int, error) { return m.a.boardgamesStore.DeleteAll(owner) })
 	}

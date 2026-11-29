@@ -128,6 +128,7 @@ type Agent struct {
 	govToolsRegistered    bool
 	sites                 SitesActions
 	boardgames            BoardgameActions
+	meetup                MeetupActions
 	communities           CommunityActions
 	watches               WatchActions
 	watchToolsRegistered  bool

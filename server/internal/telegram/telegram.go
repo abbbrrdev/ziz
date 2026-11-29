@@ -79,6 +79,8 @@ type Message struct {
 	// Joined is delivered for my_chat_member updates when this bot is added to
 	// a group. It has no ordinary text message.
 	Joined bool
+	// GroupLeft is a platform-confirmed removal or departure from a group.
+	GroupLeft bool
 	// PollAnswer is delivered for a non-anonymous poll created by Ziz.
 	PollAnswer *PollAnswer
 	// BusinessConnection is set for a business_connection update. Business

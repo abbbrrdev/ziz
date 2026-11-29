@@ -261,7 +261,7 @@ type Config struct {
 	// Boardgames enables задача 50 ("собрать друзей на настолки"): a group
 	// poll and/or (needs ZIZ_SITES=on) a short link page to gather evening
 	// availability, plus a venue search/RFQ follow-up (ZIZ_RFQ).
-	Boardgames bool // ZIZ_BOARDGAMES=on
+	Boardgames, Meetup bool // ZIZ_BOARDGAMES=on, ZIZ_MEETUP=on
 	// Communities enables задача 53 ("сообщества по интересам"): registering
 	// an existing Telegram group as a public/private catalog entry by topic
 	// and city, with a complaint-driven hide-from-catalog threshold.
