@@ -93,7 +93,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `elder.md` — режим для старших (`ZIZ_ELDER=on`)
 - `helpers.md` — `internal/helpers`: мини-помощники, `/h/<slug>` (`ZIZ_HELPERS=on`)
 - `documents.md` — `internal/docgen`+`docstore`+`docgenai`: Excel/Word/PowerPoint (`ZIZ_DOCS=on`)
-- `business.md` — `internal/business`: Telegram Business, приватные черновики ответов (`ZIZ_TG_BUSINESS=on`)
+- `business.md` — `internal/business`: Telegram Business, приватные черновики ответов (`ZIZ_TG_BUSINESS=on`); `internal/businessmode`: профили компаний (в разработке)
 - `research.md` — `internal/research`: план, веб-поиски, отчёт в Word (`ZIZ_RESEARCH=on`)
 - `stickers.md` — `internal/imagegen`+`sticker`: пак стикеров (`ZIZ_STICKERS=on`)
 - `photo-edit.md` — `internal/photoedit`: редактура товарных фото (`ZIZ_PHOTO_EDIT=on`)
