@@ -21,6 +21,7 @@ type Altegio struct {
 	base, location, partner, user string
 	http                          *http.Client
 	timezone                      *time.Location
+	registry                      *AltegioRegistry
 }
 
 func NewAltegio(base, location, partner, user string, client *http.Client, tz *time.Location) (*Altegio, error) {
@@ -138,21 +139,6 @@ func (a *Altegio) Slots(ctx context.Context, service, staff string, from, to tim
 		day = day.AddDate(0, 0, 1)
 	}
 	return out, nil
-}
-
-// TODO: Integrate the provider's phone-verification/identity flow and its
-// per-location booking form settings before enabling mutations or lookups.
-// Arbitrary phone text and Telegram IDs cannot establish ownership in Altegio;
-// the public booking API may additionally demand an SMS code and full name.
-func (a *Altegio) Book(context.Context, Slot, Client) (Appointment, error) {
-	return Appointment{}, ErrUnsupported
-}
-func (a *Altegio) Reschedule(context.Context, string, Client, Slot) (Appointment, error) {
-	return Appointment{}, ErrUnsupported
-}
-func (a *Altegio) Cancel(context.Context, string, Client) error { return ErrUnsupported }
-func (a *Altegio) FindClientBookings(context.Context, Client) ([]Appointment, error) {
-	return nil, ErrUnsupported
 }
 
 var _ BookingProvider = (*Altegio)(nil)

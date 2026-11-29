@@ -26,9 +26,11 @@ type Slot struct {
 	Start              time.Time
 }
 
-// Client identifiers must come from trusted channel identity or a verified phone,
-// never from unverified model output or a client's arbitrary text.
+// TelegramID must come from the authenticated channel. A phone is an identity
+// only when verified, or when a provider has bound it to an authenticated
+// Telegram user and a booking created by that same user through Ziz.
 type Client struct {
+	Name          string
 	TelegramID    int64
 	Phone         string
 	PhoneVerified bool
