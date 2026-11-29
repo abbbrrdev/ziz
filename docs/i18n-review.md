@@ -35,3 +35,40 @@
 Показать таблицы носителю казахского (желательно — с опытом UI/UX-локализации), прежде
 чем считать перевод финальным. Строки без пометки «нужно исправить» — рабочий вариант,
 можно оставить, если носитель не предложит лучше.
+
+## Business mode — требуется проверка носителем
+
+- `business_flow.setup_address`: Компанияның мекенжайы қандай?
+- `business_flow.setup_hours`: Жұмыс кестесі қандай? Сынақ жазылуы үшін, мысалы: ежедневно 10:00-18:00 деп көрсетіңіз.
+- `business_flow.setup_services`: Қызметтерді әр жолға «Шаш қию — 6000 — 60» пішімінде жіберіңіз.
+- `business_flow.setup_staff`: Шеберлердің есімдерін үтірмен бөліп жазыңыз.
+- `business_flow.setup_tone`: Жауаптардың мәнері қандай болуы керек?
+- `business_flow.setup_admin`: Әкімшімен қалай байланысуға болады?
+- `business_flow.setup_rights`: Ziz-ке қандай құқық бересіз: none, book, book+reschedule немесе book+reschedule+cancel?
+- `business_flow.setup_short`: Жауапты қысқа әрі бос қалдырмай жазыңыз.
+- `business_flow.setup_invalid_prices`: Прайсты оқу мүмкін болмады. Әр қызметті «Шаш қию — 6000 — 60» деп жазыңыз.
+- `business_flow.setup_invalid_staff`: Шеберлердің есімдерін үтірмен бөліп жазыңыз.
+- `business_flow.profile_head`: Профиль: %s / Мекенжай: %s / Кесте: %s / Қызметтер: / 
+- `business_flow.profile_service`: • %s — %s, %d мин / 
+- `business_flow.profile_tail`: Шеберлер: %s / Мәнері: %s / Әкімші: %s / Құқықтар: %s
+- `business_flow.profile_missing`: Компания профилі әлі бапталмаған.
+- `business_flow.price_numeric`: Бағаны санмен көрсетіңіз.
+- `business_flow.price_ambiguous`: Бірнеше қызмет табылды. Нақты атауын көрсетіңіз.
+- `business_flow.price_missing`: Профильден мұндай қызмет табылмады.
+- `business_flow.profile_disabled`: Клиенттерге жауап беру өшірілді.
+- `business_flow.profile_enabled`: Клиенттерге жауап беру қосылды.
+- `business_flow.price_updated`: Баға жаңартылды.
+- `business_flow.booking_service`: Қызметті таңдаңыз:
+- `business_flow.booking_mine`: Жазбаңызды таңдаңыз:
+- `business_flow.booking_none`: Әзірге жазбаңыз жоқ.
+- `business_flow.booking_cancel_confirm`: %s уақытына жазылудан бас тартасыз ба?
+- `business_flow.booking_cancel_button`: Бас тартуды растау
+- `business_flow.booking_slots`: Бос уақытты таңдаңыз:
+- `business_flow.booking_no_slots`: Әзірге бос уақыт жоқ.
+- `business_flow.booking_confirm`: Растайсыз ба: %s · %s?
+- `business_flow.booking_confirm_button`: Растау
+- `business_flow.booking_done`: Сіз %s уақытына жазылдыңыз.
+- `business_flow.booking_cancelled`: Жазылудан бас тартылды.
+- `business_flow.booking_rescheduled`: Жазба %s уақытына ауыстырылды.
+- `business_flow.report`: %s күнгі есеп / Диалогтар: %d / Жазылулар: %d / Ауыстырулар: %d / Бас тартулар: %d / Әкімшіге берілді: %d
+- `business_flow.report_unanswered`:  / Жауап берілмеген жиі сұрақтар:

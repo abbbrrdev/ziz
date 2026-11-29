@@ -97,7 +97,7 @@ func (h *companyHandoff) notifyLocked(ctx context.Context, conn business.Connect
 		_ = m.reports.Record(conn.UserID, conn.ID, msg.ChatID, "handoff", "", time.Now())
 	}
 	// Test mode never sends client-facing text to the actual customer.
-	reply := i18n.T(msg.LanguageCode, "business_mode.handoff_client")
+	reply := i18n.T(companyClientLang(msg), "business_mode.handoff_client")
 	if m.a.cfg.Outreach == "test" {
 		if m.a.cfg.TGBusinessTestTo == "" {
 			_ = m.tg.Send(ctx, conn.UserChatID, i18n.T(m.companyOwnerLang(conn.UserID), "business_mode.test_message", reply))

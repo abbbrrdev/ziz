@@ -13,16 +13,19 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/business/booking"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 var ErrBookingExpired = errors.New("booking choice expired")
 
 type BookingButton struct{ Text, Data string }
 type BookingCard struct {
+	Kind    string
 	Text    string
 	Buttons []BookingButton
 }
 type bookingChoice struct {
+	Lang           string
 	Owner          int64
 	Connection     string
 	Chat, User     int64
@@ -99,7 +102,7 @@ func bookingPrices(p Profile) string {
 	return b.String()
 }
 
-var dailyHours = regexp.MustCompile(`(?i)^\s*(?:ежедневно|каждый день|daily)\s+(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\s*$`)
+var dailyHours = regexp.MustCompile(`(?i)^\s*(?:ежедневно|каждый день|күн сайын|daily)\s+(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\s*$`)
 
 func parseDaily(s string) (int, int, bool) {
 	m := dailyHours.FindStringSubmatch(s)
@@ -231,7 +234,7 @@ func identity(p Profile, chat, user int64) error {
 	}
 	return nil
 }
-func (f *BookingFlow) Start(ctx context.Context, p Profile, chat, user int64) (BookingCard, error) {
+func (f *BookingFlow) Start(ctx context.Context, p Profile, chat, user int64, langs ...string) (BookingCard, error) {
 	if err := identity(p, chat, user); err != nil {
 		return BookingCard{}, err
 	}
@@ -248,9 +251,9 @@ func (f *BookingFlow) Start(ctx context.Context, p Profile, chat, user int64) (B
 	if err != nil {
 		return BookingCard{}, err
 	}
-	card := BookingCard{Text: "Выберите услугу:"}
+	card := BookingCard{Text: i18n.T(flowLang(langs), "business_flow.booking_service")}
 	for _, service := range services {
-		data, err := f.choice(bookingChoice{Owner: p.OwnerID, Connection: p.ConnectionID, Chat: chat, User: user, Kind: "service", Slot: booking.Slot{ServiceID: service.ID}})
+		data, err := f.choice(bookingChoice{Lang: flowLang(langs), Owner: p.OwnerID, Connection: p.ConnectionID, Chat: chat, User: user, Kind: "service", Slot: booking.Slot{ServiceID: service.ID}})
 		if err != nil {
 			return BookingCard{}, err
 		}
@@ -263,7 +266,7 @@ func (f *BookingFlow) Start(ctx context.Context, p Profile, chat, user int64) (B
 }
 
 // Manage offers only appointments belonging to the Telegram user.
-func (f *BookingFlow) Manage(ctx context.Context, p Profile, chat, user int64, action string) (BookingCard, error) {
+func (f *BookingFlow) Manage(ctx context.Context, p Profile, chat, user int64, action string, langs ...string) (BookingCard, error) {
 	if err := identity(p, chat, user); err != nil {
 		return BookingCard{}, err
 	}
@@ -280,12 +283,12 @@ func (f *BookingFlow) Manage(ctx context.Context, p Profile, chat, user int64, a
 	if err != nil {
 		return BookingCard{}, err
 	}
-	card := BookingCard{Text: "Выберите вашу запись:"}
+	card := BookingCard{Text: i18n.T(flowLang(langs), "business_flow.booking_mine")}
 	for _, a := range appointments {
 		if !a.Slot.Start.After(f.now()) {
 			continue
 		}
-		data, err := f.choice(bookingChoice{Owner: p.OwnerID, Connection: p.ConnectionID, Chat: chat, User: user, Kind: "manage", Slot: a.Slot, BookingID: a.ID, Action: action})
+		data, err := f.choice(bookingChoice{Lang: flowLang(langs), Owner: p.OwnerID, Connection: p.ConnectionID, Chat: chat, User: user, Kind: "manage", Slot: a.Slot, BookingID: a.ID, Action: action})
 		if err != nil {
 			return BookingCard{}, err
 		}
@@ -295,14 +298,14 @@ func (f *BookingFlow) Manage(ctx context.Context, p Profile, chat, user int64, a
 		}
 	}
 	if len(card.Buttons) == 0 {
-		card.Text = "Ваших записей пока нет."
+		card.Text = i18n.T(flowLang(langs), "business_flow.booking_none")
 	}
 	return card, nil
 }
 
 // Tap consumes an opaque choice once. The caller must pass the freshly loaded
 // company profile and the actual Telegram business connection, chat and user.
-func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, chat, user int64, data string) (BookingCard, error) {
+func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, chat, user int64, data string, langs ...string) (BookingCard, error) {
 	if err := identity(p, chat, user); err != nil {
 		return BookingCard{}, err
 	}
@@ -326,6 +329,10 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 		return BookingCard{}, ErrBookingExpired
 	}
 	delete(f.choices, id)
+	lang := c.Lang
+	if len(langs) > 0 && langs[0] != "" {
+		lang = langs[0]
+	}
 	action := c.Action
 	if action == "" {
 		action = "book"
@@ -353,7 +360,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 			if err != nil {
 				return BookingCard{}, err
 			}
-			return BookingCard{Text: "Отменить запись на " + c.Slot.Start.In(f.loc).Format("02.01.2006 в 15:04") + "?", Buttons: []BookingButton{{Text: "Подтвердить отмену", Data: data}}}, nil
+			return BookingCard{Text: i18n.T(lang, "business_flow.booking_cancel_confirm", bookingTime(c.Slot.Start.In(f.loc), lang)), Buttons: []BookingButton{{Text: i18n.T(lang, "business_flow.booking_cancel_button"), Data: data}}}, nil
 		}
 		c.Kind = "service"
 		c.Action = "reschedule"
@@ -363,7 +370,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 		if err != nil {
 			return BookingCard{}, err
 		}
-		card := BookingCard{Text: "Выберите свободное время:"}
+		card := BookingCard{Text: i18n.T(lang, "business_flow.booking_slots")}
 		staff, _ := provider.Staff(ctx)
 		names := map[string]string{}
 		for _, s := range staff {
@@ -383,7 +390,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 			}
 		}
 		if len(card.Buttons) == 0 {
-			card.Text = "Свободных окон пока нет."
+			card.Text = i18n.T(lang, "business_flow.booking_no_slots")
 		}
 		return card, nil
 	case "slot":
@@ -409,7 +416,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 				break
 			}
 		}
-		return BookingCard{Text: "Подтвердить: " + strings.Join(details, " · ") + " · " + c.Slot.Start.In(f.loc).Format("02.01.2006 в 15:04") + "?", Buttons: []BookingButton{{Text: "Подтвердить", Data: next}}}, nil
+		return BookingCard{Text: i18n.T(lang, "business_flow.booking_confirm", strings.Join(details, " · "), bookingTime(c.Slot.Start.In(f.loc), lang)), Buttons: []BookingButton{{Text: i18n.T(lang, "business_flow.booking_confirm_button"), Data: next}}}, nil
 	case "confirm":
 		if c.PriceSignature != bookingPrices(p) {
 			return BookingCard{}, ErrBookingExpired
@@ -428,7 +435,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 			f.failed = true
 			return BookingCard{}, err
 		}
-		return BookingCard{Text: "Записали вас на " + c.Slot.Start.In(f.loc).Format("02.01.2006 в 15:04") + "."}, nil
+		return BookingCard{Kind: "book", Text: i18n.T(lang, "business_flow.booking_done", bookingTime(c.Slot.Start.In(f.loc), lang))}, nil
 	case "confirm_cancel":
 		if err := provider.Cancel(ctx, c.BookingID, booking.Client{TelegramID: user}); err != nil {
 			return BookingCard{}, err
@@ -445,7 +452,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 			f.failed = true
 			return BookingCard{}, err
 		}
-		return BookingCard{Text: "Запись отменена."}, nil
+		return BookingCard{Kind: "cancel", Text: i18n.T(lang, "business_flow.booking_cancelled")}, nil
 	case "confirm_reschedule":
 		if c.PriceSignature != bookingPrices(p) {
 			return BookingCard{}, ErrBookingExpired
@@ -469,7 +476,7 @@ func (f *BookingFlow) Tap(ctx context.Context, p Profile, connection string, cha
 			f.failed = true
 			return BookingCard{}, err
 		}
-		return BookingCard{Text: "Запись перенесена на " + c.Slot.Start.In(f.loc).Format("02.01.2006 в 15:04") + "."}, nil
+		return BookingCard{Kind: "reschedule", Text: i18n.T(lang, "business_flow.booking_rescheduled", bookingTime(c.Slot.Start.In(f.loc), lang))}, nil
 	default:
 		return BookingCard{}, ErrBookingExpired
 	}

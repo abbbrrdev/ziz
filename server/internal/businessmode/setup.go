@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/rauan/ziz/internal/crypt"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
 // Setup holds encrypted, owner-scoped profile drafts awaiting an explicit tap.
@@ -29,8 +30,8 @@ type setupDraft struct {
 	Token   string  `json:"token"`
 }
 
-var startCompany = regexp.MustCompile(`(?i)^\s*я\s+(?:барбершоп|салон|парикмахерская)\s+(.+?)\s*[.!]?\s*$`)
-var priceLine = regexp.MustCompile(`^\s*(.+?)\s*[-—,:;]\s*(\d+)\s*(?:₸|тг|тенге)?\s*[-—,:;]\s*(\d+)\s*(?:мин(?:ут(?:ы)?)?)?\s*$`)
+var startCompany = regexp.MustCompile(`(?i)^\s*(?:я\s+(?:барбершоп|салон|парикмахерская)|менің\s+(?:барбершопым|салоным)|(?:i am|i run)\s+(?:a\s+)?(?:barbershop|salon))\s+(.+?)\s*[.!]?\s*$`)
+var priceLine = regexp.MustCompile(`^\s*(.+?)\s*[-—,:;]\s*(\d+)\s*(?:₸|тг|тенге)?\s*[-—,:;]\s*(\d+)\s*(?:мин(?:ут(?:ы)?)?|min(?:utes?)?)?\s*$`)
 
 // CompanyName recognizes an owner explicitly starting the setup flow.
 func CompanyName(text string) (string, bool) {
@@ -63,7 +64,7 @@ func OpenSetup(dir string, key []byte, profiles *Store) (*Setup, error) {
 func (s *Setup) save() error { return crypt.SaveJSON(s.path, s.key, "business-setup", s.drafts) }
 
 // Begin must receive a connection established by Telegram for owner, never a model-provided ID.
-func (s *Setup) Begin(owner int64, connection, name string) (string, error) {
+func (s *Setup) Begin(owner int64, connection, name string, langs ...string) (string, error) {
 	name = strings.TrimSpace(name)
 	if owner == 0 || connection == "" || name == "" || strings.HasSuffix(name, "—") || strings.HasSuffix(name, "-") || len([]rune(name)) > 100 {
 		return "", errors.New("invalid setup")
@@ -90,30 +91,25 @@ func (s *Setup) Begin(owner int64, connection, name string) (string, error) {
 		}
 		return "", err
 	}
-	return question(0), nil
+	return question(0, flowLang(langs)), nil
 }
-func question(step int) string {
-	switch step {
-	case 0:
-		return "Какой адрес компании?"
-	case 1:
-		return "Какой график работы? Для тестовой записи укажите, например: ежедневно 10:00-18:00."
-	case 2:
-		return "Пришлите услуги: каждая с новой строки в формате «Стрижка — 6000 — 60 мин»."
-	case 3:
-		return "Как зовут мастеров? Перечислите через запятую."
-	case 4:
-		return "Каким должен быть тон ответов?"
-	case 5:
-		return "Как связаться с живым администратором?"
-	case 6:
-		return "Что разрешено Ziz: ничего, запись, запись и перенос или запись, перенос и отмена?"
+func flowLang(langs []string) string {
+	if len(langs) > 0 {
+		return langs[0]
 	}
-	return ""
+	return "ru"
+}
+func question(step int, lang string) string {
+	keys := []string{"setup_address", "setup_hours", "setup_services", "setup_staff", "setup_tone", "setup_admin", "setup_rights"}
+	if step < 0 || step >= len(keys) {
+		return ""
+	}
+	return i18n.T(lang, "business_flow."+keys[step])
 }
 
 // Input advances one question, retaining a reviewable draft until Confirm.
-func (s *Setup) Input(owner int64, connection, text string) (reply string, ready, handled bool, err error) {
+func (s *Setup) Input(owner int64, connection, text string, langs ...string) (reply string, ready, handled bool, err error) {
+	lang := flowLang(langs)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, ok := s.drafts[connection]
@@ -123,10 +119,10 @@ func (s *Setup) Input(owner int64, connection, text string) (reply string, ready
 	handled = true
 	text = strings.TrimSpace(text)
 	if text == "" || len([]rune(text)) > 4000 {
-		return "Напишите ответ короче и непустым.", false, true, nil
+		return i18n.T(lang, "business_flow.setup_short"), false, true, nil
 	}
 	if d.Step >= 7 {
-		return RenderProfile(d.Profile), true, true, nil
+		return RenderProfile(d.Profile, lang), true, true, nil
 	}
 	before := d
 	switch d.Step {
@@ -137,14 +133,14 @@ func (s *Setup) Input(owner int64, connection, text string) (reply string, ready
 	case 2:
 		list, e := ParseServices(text)
 		if e != nil {
-			return "Не удалось разобрать прайс. Укажите каждую услугу: «Стрижка — 6000 — 60 мин».", false, true, nil
+			return i18n.T(lang, "business_flow.setup_invalid_prices"), false, true, nil
 		}
 		d.Profile.Services = list
 	case 3:
 		for i, n := range strings.Split(text, ",") {
 			n = strings.TrimSpace(n)
 			if n == "" || len([]rune(n)) > 100 || i >= 50 {
-				return "Перечислите имена мастеров через запятую.", false, true, nil
+				return i18n.T(lang, "business_flow.setup_invalid_staff"), false, true, nil
 			}
 			d.Profile.Staff = append(d.Profile.Staff, Staff{ID: fmt.Sprintf("staff-%d", i+1), Name: n})
 		}
@@ -155,7 +151,7 @@ func (s *Setup) Input(owner int64, connection, text string) (reply string, ready
 	case 6:
 		p, ok := parsePermission(text)
 		if !ok {
-			return question(6), false, true, nil
+			return question(6, lang), false, true, nil
 		}
 		d.Profile.Permission = p
 	}
@@ -166,20 +162,20 @@ func (s *Setup) Input(owner int64, connection, text string) (reply string, ready
 		return "", false, true, err
 	}
 	if d.Step == 7 {
-		return RenderProfile(d.Profile), true, true, nil
+		return RenderProfile(d.Profile, lang), true, true, nil
 	}
-	return question(d.Step), false, true, nil
+	return question(d.Step, lang), false, true, nil
 }
 func parsePermission(text string) (Permission, bool) {
 	t := strings.ToLower(strings.TrimSpace(text))
 	switch t {
-	case "none", "ничего", "нет":
+	case "none", "ничего", "нет", "ештеңе", "nothing":
 		return None, true
-	case "book", "запись", "только запись":
+	case "book", "запись", "только запись", "жазылу", "booking":
 		return Book, true
-	case "book+reschedule", "запись и перенос", "запись, перенос":
+	case "book+reschedule", "запись и перенос", "запись, перенос", "жазылу және ауыстыру", "book and reschedule":
 		return Reschedule, true
-	case "book+reschedule+cancel", "запись, перенос и отмена", "запись перенос отмена", "всё", "все":
+	case "book+reschedule+cancel", "запись, перенос и отмена", "запись перенос отмена", "всё", "все", "барлығы", "all":
 		return Cancel, true
 	}
 	return "", false
@@ -205,17 +201,18 @@ func ParseServices(text string) ([]Service, error) {
 	}
 	return out, nil
 }
-func RenderProfile(p Profile) string {
+func RenderProfile(p Profile, langs ...string) string {
+	lang := flowLang(langs)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Профиль: %s\nАдрес: %s\nГрафик: %s\nУслуги:\n", p.Name, p.Address, p.Schedule)
+	b.WriteString(i18n.T(lang, "business_flow.profile_head", p.Name, p.Address, p.Schedule))
 	for _, v := range p.Services {
-		fmt.Fprintf(&b, "• %s — %s, %d мин\n", v.Name, v.Price, v.DurationMinutes)
+		b.WriteString(i18n.T(lang, "business_flow.profile_service", v.Name, v.Price, v.DurationMinutes))
 	}
 	names := make([]string, 0, len(p.Staff))
 	for _, v := range p.Staff {
 		names = append(names, v.Name)
 	}
-	fmt.Fprintf(&b, "Мастера: %s\nТон: %s\nАдминистратор: %s\nПрава: %s", strings.Join(names, ", "), p.Tone, p.AdminContact, p.Permission)
+	b.WriteString(i18n.T(lang, "business_flow.profile_tail", strings.Join(names, ", "), p.Tone, p.AdminContact, p.Permission))
 	return b.String()
 }
 

@@ -38,7 +38,7 @@ func (m *businessManager) companyPricePhoto(ctx context.Context, chat, owner int
 		lines = append(lines, fmt.Sprintf("%s — %d — %d", item.Name, int64(*item.Price), *item.DurationMinutes))
 	}
 	text := strings.Join(lines, "\n")
-	reply, ready, handled, err := m.setup.Input(owner, conn.ID, text)
+	reply, ready, handled, err := m.setup.Input(owner, conn.ID, text, m.companyOwnerLang(owner))
 	if err != nil || !handled {
 		_ = m.tg.Send(ctx, chat, i18n.T(m.companyOwnerLang(owner), "business_mode.photo_save_failed"))
 		return true

@@ -31,12 +31,12 @@ func (m *businessManager) companyBooking(ctx context.Context, conn business.Conn
 	var card businessmode.BookingCard
 	var err error
 	if intent == "book" {
-		card, err = m.booking.Start(ctx, p, msg.ChatID, msg.UserID)
+		card, err = m.booking.Start(ctx, p, msg.ChatID, msg.UserID, companyClientLang(msg))
 	} else {
-		card, err = m.booking.Manage(ctx, p, msg.ChatID, msg.UserID, intent)
+		card, err = m.booking.Manage(ctx, p, msg.ChatID, msg.UserID, intent, companyClientLang(msg))
 	}
 	if err != nil {
-		card = businessmode.BookingCard{Text: i18n.T(msg.LanguageCode, "business_mode.booking_unavailable")}
+		card = businessmode.BookingCard{Text: i18n.T(companyClientLang(msg), "business_mode.booking_unavailable")}
 	}
 	m.sendCompanyBookingCard(ctx, conn, msg.ChatID, card)
 	return true
@@ -69,15 +69,7 @@ func (m *businessManager) companyBookingCallback(ctx context.Context, msg telegr
 		return
 	}
 	if m.reports != nil {
-		kind := ""
-		switch {
-		case strings.HasPrefix(card.Text, "Записали"):
-			kind = "book"
-		case strings.HasPrefix(card.Text, "Запись перенесена"):
-			kind = "reschedule"
-		case strings.HasPrefix(card.Text, "Запись отменена"):
-			kind = "cancel"
-		}
+		kind := card.Kind
 		if kind != "" {
 			_ = m.reports.Record(conn.UserID, conn.ID, msg.ChatID, kind, "", time.Now())
 		}

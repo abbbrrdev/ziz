@@ -18,7 +18,7 @@ func (m *businessManager) companyOwnerText(ctx context.Context, chat, owner int6
 		}
 		return false
 	}
-	if reply, handled, err := m.setup.Command(owner, conn.ID, text); handled {
+	if reply, handled, err := m.setup.Command(owner, conn.ID, text, m.companyOwnerLang(owner)); handled {
 		if err != nil {
 			reply = i18n.T(m.companyOwnerLang(owner), "business_mode.profile_update_failed")
 		}
@@ -26,14 +26,14 @@ func (m *businessManager) companyOwnerText(ctx context.Context, chat, owner int6
 		return true
 	}
 	if start {
-		reply, err := m.setup.Begin(owner, conn.ID, name)
+		reply, err := m.setup.Begin(owner, conn.ID, name, m.companyOwnerLang(owner))
 		if err != nil {
 			reply = i18n.T(m.companyOwnerLang(owner), "business_mode.profile_start_failed")
 		}
 		_ = m.tg.Send(ctx, chat, reply)
 		return true
 	}
-	reply, ready, handled, err := m.setup.Input(owner, conn.ID, text)
+	reply, ready, handled, err := m.setup.Input(owner, conn.ID, text, m.companyOwnerLang(owner))
 	if !handled {
 		return false
 	}
