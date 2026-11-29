@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/telegram"
 	"github.com/rauan/ziz/internal/voice"
 )
@@ -21,6 +22,7 @@ type holdChoice struct {
 	chatID  int64
 	expires time.Time
 	answer  chan voice.OwnerDecision
+	lang    string
 }
 type liveCallHold struct {
 	mu      sync.Mutex
@@ -32,7 +34,11 @@ func newLiveCallHold(sender holdCardSender) *liveCallHold {
 	return &liveCallHold{sender: sender, choices: map[string]*holdChoice{}}
 }
 
-func (h *liveCallHold) request(ctx context.Context, chatID int64, condition string) <-chan voice.OwnerDecision {
+func (h *liveCallHold) request(ctx context.Context, chatID int64, condition string, langs ...string) <-chan voice.OwnerDecision {
+	lang := ""
+	if len(langs) > 0 {
+		lang = langs[0]
+	}
 	answer := make(chan voice.OwnerDecision, 1)
 	// Strip controls and bound the untrusted transcript displayed on the card.
 	condition = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -51,13 +57,13 @@ func (h *liveCallHold) request(ctx context.Context, chatID int64, condition stri
 		return answer
 	}
 	id := hex.EncodeToString(nonce[:])
-	entry := &holdChoice{chatID: chatID, expires: time.Now().Add(60 * time.Second), answer: answer}
+	entry := &holdChoice{chatID: chatID, expires: time.Now().Add(60 * time.Second), answer: answer, lang: lang}
 	h.mu.Lock()
 	h.choices[id] = entry
 	h.mu.Unlock()
-	rows := [][]telegram.InlineButton{{{Text: "Да", Data: "lch:" + id + ":yes"}, {Text: "Нет", Data: "lch:" + id + ":no"}, {Text: "Другое время", Data: "lch:" + id + ":other_time"}}}
+	rows := [][]telegram.InlineButton{{{Text: i18n.T(lang, "live_call.hold_yes"), Data: "lch:" + id + ":yes"}, {Text: i18n.T(lang, "live_call.hold_no"), Data: "lch:" + id + ":no"}, {Text: i18n.T(lang, "live_call.hold_other_time"), Data: "lch:" + id + ":other_time"}}}
 	go func() {
-		if err := h.sender.SendCard(ctx, chatID, "Заведение предлагает условие: «"+condition+"». Согласиться?", rows); err != nil {
+		if err := h.sender.SendCard(ctx, chatID, i18n.T(lang, "live_call.hold_condition", condition), rows); err != nil {
 			h.mu.Lock()
 			if h.choices[id] == entry {
 				delete(h.choices, id)
@@ -96,9 +102,13 @@ func (h *liveCallHold) callback(ctx context.Context, m telegram.Message) {
 		entry = nil
 	}
 	h.mu.Unlock()
-	text := "Решение сохранено"
+	lang := ""
+	if entry != nil {
+		lang = entry.lang
+	}
+	text := i18n.T(lang, "live_call.hold_saved")
 	if entry == nil {
-		text = "Решение уже недоступно"
+		text = i18n.T(lang, "live_call.hold_unavailable")
 	}
 	_ = h.sender.AnswerCallback(ctx, m.CallbackID, text)
 }

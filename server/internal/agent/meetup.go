@@ -209,7 +209,7 @@ func runMeetupProposeBooking(ctx context.Context, a *Agent, tc toolCtx, in json.
 	if err := a.meetup.ProposeBooking(ctx, *tc.group, p.MeetupID, p.MeetupBookingRequest); err != nil {
 		return nil, err
 	}
-	return map[string]string{"status": "[internal note — do not quote, reply in the user's language] confirmation shown, wait for organizer"}, nil
+	return map[string]string{"status": "[internal note — do not quote, reply in the user's language] booking choice or confirmation shown, wait for organizer"}, nil
 }
 
 func withoutMeetupTools(defs []claude.Tool) []claude.Tool {

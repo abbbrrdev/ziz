@@ -28,8 +28,7 @@ type meetupBooking struct {
 	Live      bool              `json:"live,omitempty"`
 }
 
-// ProposeBooking uses the existing pending gate. A group decision never starts
-// a live call: the generic live-call transport currently only books tables.
+// ProposeBooking uses a server-owned choice followed by the pending gate.
 func (m *meetupManager) ProposeBooking(ctx context.Context, msg group.Message, id string, input agent.MeetupBookingRequest) error {
 	m.calendarMu.Lock()
 	defer m.calendarMu.Unlock()
@@ -84,8 +83,11 @@ func (m *meetupManager) ProposeBooking(ctx context.Context, msg group.Message, i
 	if len([]rune(title)) > 150 {
 		return errors.New("booking details too long for confirmation")
 	}
+	if m.a.cfg.LiveCalls && m.bookingSelected[id] == "" {
+		return m.showBookingChoice(ctx, msg, id, input)
+	}
 	request := meetupBooking{GroupID: msg.GroupID, MeetingID: id, VenueID: venue.ID, Venue: venue, StartsAt: at, Activity: meeting.Activity, People: people, Budget: meeting.Budget}
-	if m.a.cfg.LiveCalls {
+	if m.a.cfg.LiveCalls && m.bookingSelected[id] == "call" {
 		if m.startCall == nil || m.callCtx == nil || places.Phone(venue.Phone) == "" {
 			return errors.New("live call unavailable")
 		}
@@ -104,6 +106,7 @@ func (m *meetupManager) ProposeBooking(ctx context.Context, msg group.Message, i
 			return errors.New("booking details too long for confirmation")
 		}
 	}
+	delete(m.bookingSelected, id)
 	raw, err := json.Marshal(request)
 	if err != nil {
 		return err
@@ -153,13 +156,14 @@ func (m *meetupManager) confirmedBooking(ctx context.Context, owner string, raw 
 			return "[meetup booking unavailable]"
 		}
 		if m.calls == nil {
-			m.calls = make(map[string]context.CancelFunc)
+			m.calls = make(map[string]*meetupCall)
 		}
 		if m.calls[request.MeetingID] != nil {
 			return "[meetup booking already in progress]"
 		}
 		callCtx, cancel := context.WithCancel(m.callCtx)
-		m.calls[request.MeetingID] = cancel
+		call := &meetupCall{cancel: cancel}
+		m.calls[request.MeetingID] = call
 		check := func() error {
 			m.calendarMu.Lock()
 			defer m.calendarMu.Unlock()
@@ -195,7 +199,7 @@ func (m *meetupManager) confirmedBooking(ctx context.Context, owner string, raw 
 		_, err := m.startCall(callCtx, owner, livecalls.CallRequest{Business: venue.Name, BusinessPhone: places.Phone(venue.Phone), Booking: request.Booking}, check, func() {
 			m.calendarMu.Lock()
 			defer m.calendarMu.Unlock()
-			if m.calls[request.MeetingID] != nil {
+			if m.calls[request.MeetingID] == call {
 				delete(m.calls, request.MeetingID)
 			}
 			cancel()

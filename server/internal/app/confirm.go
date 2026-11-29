@@ -76,6 +76,9 @@ func (c *confirmManager) Propose(ctx context.Context, owner string, msg *group.M
 // before.
 func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	if a.meetup != nil {
+		if text, handled := a.meetup.bookingChoiceAction(ctx, act); handled {
+			return text
+		}
 		if text, handled := a.meetup.selectAction(ctx, act); handled {
 			return text
 		}

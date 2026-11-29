@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/rauan/ziz/internal/action"
 	"github.com/rauan/ziz/internal/agent"
 	"testing"
 	"time"
@@ -82,8 +83,23 @@ func TestMeetupBookingRequiresOrganizerAndPending(t *testing.T) {
 		}
 		return "started", nil
 	}
-	if err = m.ProposeBooking(context.Background(), msg, meeting.ID, agent.MeetupBookingRequest{Kind: "field", DurationMinutes: 90, Name: "Алия"}); err != nil {
+	m.bookingChoices = map[string]meetupBookingChoice{"manual": {group: msg.GroupID, organizer: msg.Author.ID, meeting: meeting.ID, venue: venue.ID}}
+	if result, handled := m.bookingChoiceAction(context.Background(), action.Action{BatchID: "manual", Owner: msg.GroupID, Group: msg.GroupID, Author: msg.Author.ID, Payload: "meetup_booking_choice:manual"}); !handled || result != "[internal note — confirmation shown to organizer; wait for explicit yes]" {
+		t.Fatalf("manual choice: %s", result)
+	}
+	manualAct, err := a.actions.ResolveNumber("tg:42", "", "", "1")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if result := a.resolveAction(context.Background(), manualAct); result != "[internal note — booking details delivered; no booking or call has been made]" {
+		t.Fatalf("manual result: %s", result)
+	}
+	m.bookingChoices = map[string]meetupBookingChoice{"choice": {group: msg.GroupID, organizer: msg.Author.ID, meeting: meeting.ID, venue: venue.ID, input: agent.MeetupBookingRequest{Kind: "field", DurationMinutes: 90, Name: "Алия"}}}
+	if result, handled := m.bookingChoiceAction(context.Background(), action.Action{BatchID: "choice", Owner: msg.GroupID, Group: msg.GroupID, Author: "tg:43", Payload: "meetup_booking_choice:call"}); !handled || result != "[meetup booking choice expired]" {
+		t.Fatalf("other user: %s", result)
+	}
+	if result, handled := m.bookingChoiceAction(context.Background(), action.Action{BatchID: "choice", Owner: msg.GroupID, Group: msg.GroupID, Author: msg.Author.ID, Payload: "meetup_booking_choice:call"}); !handled || result != "[internal note — confirmation shown to organizer; wait for explicit yes]" {
+		t.Fatalf("call choice: %s", result)
 	}
 	act, err = a.actions.ResolveNumber("tg:42", "", "", "1")
 	if err != nil {

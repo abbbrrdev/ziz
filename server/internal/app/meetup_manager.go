@@ -18,14 +18,16 @@ import (
 )
 
 type meetupManager struct {
-	calendarMu sync.Mutex
-	startCall  func(context.Context, string, livecalls.CallRequest, func() error, func()) (string, error)
-	callCtx    context.Context
-	calls      map[string]context.CancelFunc
-	finder     places.Finder
-	a          *app
-	store      *meetup.Store
-	groups     *groupManager
+	calendarMu      sync.Mutex
+	startCall       func(context.Context, string, livecalls.CallRequest, func() error, func()) (string, error)
+	callCtx         context.Context
+	calls           map[string]*meetupCall
+	bookingChoices  map[string]meetupBookingChoice
+	bookingSelected map[string]string
+	finder          places.Finder
+	a               *app
+	store           *meetup.Store
+	groups          *groupManager
 }
 
 func newMeetupManager(a *app, store *meetup.Store, groups *groupManager) *meetupManager {
@@ -240,8 +242,16 @@ func (m *meetupManager) recordPollName(p group.Poll, author, name string) {
 	}
 }
 
+type meetupCall struct{ cancel context.CancelFunc }
+
 func (m *meetupManager) cancelCall(id string) {
-	if cancel := m.calls[id]; cancel != nil {
-		cancel()
+	delete(m.bookingSelected, id)
+	for batch, choice := range m.bookingChoices {
+		if choice.meeting == id {
+			delete(m.bookingChoices, batch)
+		}
+	}
+	if call := m.calls[id]; call != nil {
+		call.cancel()
 	}
 }

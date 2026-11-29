@@ -10,9 +10,13 @@ import (
 
 type holdSenderFake struct {
 	card chan [][]telegram.InlineButton
+	text chan string
 }
 
-func (s *holdSenderFake) SendCard(_ context.Context, _ int64, _ string, rows [][]telegram.InlineButton) error {
+func (s *holdSenderFake) SendCard(_ context.Context, _ int64, text string, rows [][]telegram.InlineButton) error {
+	if s.text != nil {
+		s.text <- text
+	}
 	s.card <- rows
 	return nil
 }
@@ -45,5 +49,26 @@ func TestLiveCallHoldOwnerAndOneShot(t *testing.T) {
 	case <-answer:
 		t.Fatal("replayed choice")
 	default:
+	}
+}
+
+func TestLiveCallHoldLocalized(t *testing.T) {
+	for _, tc := range []struct{ lang, text, yes string }{
+		{"ru", "Заведение предлагает условие: «deposit». Согласиться?", "Да"},
+		{"kk", "Мекеме мына шартты ұсынады: «deposit». Келісесіз бе?", "Иә"},
+		{"en", "The venue proposes this condition: “deposit”. Agree?", "Yes"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			s := &holdSenderFake{card: make(chan [][]telegram.InlineButton, 1), text: make(chan string, 1)}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			newLiveCallHold(s).request(ctx, 42, "deposit", tc.lang)
+			if got := <-s.text; got != tc.text {
+				t.Errorf("text = %q", got)
+			}
+			if got := (<-s.card)[0][0].Text; got != tc.yes {
+				t.Errorf("button = %q", got)
+			}
+		})
 	}
 }
