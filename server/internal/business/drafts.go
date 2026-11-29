@@ -225,3 +225,16 @@ func (s *Store) DueAway() []int64 {
 	}
 	return out
 }
+
+// OwnerConnection returns the latest enabled connection for a verified owner.
+func (s *Store) OwnerConnection(ownerID int64) (Connection, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.disk.Connections) - 1; i >= 0; i-- {
+		c := s.disk.Connections[i]
+		if c.UserID == ownerID && c.Enabled {
+			return c, true
+		}
+	}
+	return Connection{}, false
+}

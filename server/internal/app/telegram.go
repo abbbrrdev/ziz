@@ -28,8 +28,26 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 				a.business.connection(m.BusinessConnection)
 				continue
 			}
+			if a.business != nil && a.business.deletion != nil && strings.HasPrefix(m.CallbackData, "bd:") {
+				a.business.deletion.callback(ctx, m)
+				continue
+			}
+			if a.business != nil && a.business.booking != nil && strings.HasPrefix(m.CallbackData, "bm:") {
+				a.business.deletion.withActive(func() { a.business.companyBookingCallback(ctx, m) })
+				continue
+			}
+			if a.business != nil && strings.HasPrefix(m.CallbackData, "bs:") {
+				if a.business.deletion != nil {
+					a.business.deletion.withActive(func() { a.business.companySetupCallback(ctx, m) })
+				}
+				continue
+			}
 			if a.business != nil && (m.BusinessConnectionID != "" || len(m.BusinessDeletedIDs) > 0) {
-				a.business.incoming(ctx, m)
+				if a.business.deletion != nil {
+					a.business.deletion.withActive(func() { a.business.incoming(ctx, m) })
+				} else {
+					a.business.incoming(ctx, m)
+				}
 				continue
 			}
 			if a.business != nil && strings.HasPrefix(m.CallbackData, "biz:") {
@@ -169,6 +187,15 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 					a.log.Error("telegram: download photo", "err", err)
 					a.incoming(d, r, handle, "[Я отправил фото, но скачать его не получилось. Вежливо попроси прислать ещё раз.]", ids...)
 					continue
+				}
+				if a.business != nil && a.business.deletion != nil {
+					handled := false
+					a.business.deletion.withActive(func() {
+						handled = a.business.companyPricePhoto(ctx, m.ChatID, m.UserID, image, m.Photo.MIME, m.Photo.Caption)
+					})
+					if handled {
+						continue
+					}
 				}
 				a.detectLang(handle, m.Photo.Caption)
 				a.incomingPhoto(d, r, handle, image, m.Photo.MIME, m.Photo.Caption, ids...)

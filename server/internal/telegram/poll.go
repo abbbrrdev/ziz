@@ -102,8 +102,9 @@ type tgUpdate struct {
 		ID      string `json:"id"`
 		Data    string `json:"data"`
 		Message struct {
-			MessageID int64  `json:"message_id"`
-			Chat      tgChat `json:"chat"`
+			MessageID            int64  `json:"message_id"`
+			BusinessConnectionID string `json:"business_connection_id"`
+			Chat                 tgChat `json:"chat"`
 		} `json:"message"`
 		From tgUser `json:"from"`
 	} `json:"callback_query"`
@@ -166,7 +167,7 @@ func (c *Client) Poll(ctx context.Context, since time.Time) iter.Seq[Message] {
 				}
 				if cb := u.Callback; cb != nil {
 					group := cb.Message.Chat.Type == "group" || cb.Message.Chat.Type == "supergroup"
-					if !cb.From.IsBot && (!group || c.IncludeGroups) && !yield(Message{ChatID: cb.Message.Chat.ID, MessageID: cb.Message.MessageID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {
+					if !cb.From.IsBot && (!group || c.IncludeGroups) && !yield(Message{BusinessConnectionID: cb.Message.BusinessConnectionID, ChatID: cb.Message.Chat.ID, MessageID: cb.Message.MessageID, UserID: cb.From.ID, ChatType: cb.Message.Chat.Type, Username: cb.From.Username, FirstName: cb.From.FirstName, Date: time.Now(), CallbackID: cb.ID, CallbackData: cb.Data}) {
 						return
 					}
 					continue
