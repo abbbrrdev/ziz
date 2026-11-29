@@ -81,3 +81,24 @@ func TestBookingRequestUsesOnlyApprovedFields(t *testing.T) {
 		t.Fatal("invalid name in booking request")
 	}
 }
+
+func TestSportsBookingKeepsApprovedTerms(t *testing.T) {
+	b := Booking{Kind: "field", DurationMinutes: 90, Date: "2027-05-15", Time: "19:30", People: 10, Name: "Алия"}
+	if got := BookingRequest("ru", b); !strings.Contains(got, "поле") || !strings.Contains(got, "90 минут") {
+		t.Fatalf("request: %q", got)
+	}
+	raw := `{"say":"подтверждаю","intent":"confirm_booking","details":{"kind":"field","duration_minutes":90,"date":"2027-05-15","time":"19:30","people":10,"name":"Алия"}}`
+	if got := Guard(b, "поле свободно", raw, "ru"); got.Intent != ConfirmBooking {
+		t.Fatalf("decision: %+v", got)
+	}
+	if got := Guard(b, "зал свободен", raw, "ru"); got.Intent != NeedOwner {
+		t.Fatalf("wrong venue: %+v", got)
+	}
+	if got := Guard(b, "поле свободно", strings.Replace(raw, `"duration_minutes":90`, `"duration_minutes":60`, 1), "ru"); got.Intent != NeedOwner {
+		t.Fatalf("changed duration: %+v", got)
+	}
+	b.DurationMinutes = 0
+	if BookingRequest("ru", b) != "" {
+		t.Fatal("missing duration accepted")
+	}
+}

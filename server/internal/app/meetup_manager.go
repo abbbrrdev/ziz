@@ -12,12 +12,16 @@ import (
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/i18n"
+	"github.com/rauan/ziz/internal/livecalls"
 	"github.com/rauan/ziz/internal/meetup"
 	"github.com/rauan/ziz/internal/places"
 )
 
 type meetupManager struct {
 	calendarMu sync.Mutex
+	startCall  func(context.Context, string, livecalls.CallRequest, func() error, func()) (string, error)
+	callCtx    context.Context
+	calls      map[string]context.CancelFunc
 	finder     places.Finder
 	a          *app
 	store      *meetup.Store
@@ -109,6 +113,7 @@ func (m *meetupManager) Cancel(ctx context.Context, msg group.Message, id string
 	if err := m.store.Cancel(msg.GroupID, id, msg.Author.ID); err != nil {
 		return agent.MeetupResult{}, err
 	}
+	m.cancelCall(id)
 	return agent.MeetupResult{ID: id, Status: "cancelled"}, nil
 }
 
@@ -141,6 +146,7 @@ func (m *meetupManager) Reschedule(ctx context.Context, msg group.Message, id st
 	if err = m.store.Reschedule(msg.GroupID, id, msg.Author.ID, slots, m.a.now()); err != nil {
 		return agent.MeetupResult{}, err
 	}
+	m.cancelCall(id)
 	meeting, ok = m.store.Get(msg.GroupID, id)
 	if !ok {
 		return agent.MeetupResult{}, meetup.ErrNotFound
@@ -166,6 +172,7 @@ func (m *meetupManager) recordPollVoteLocked(p group.Poll, author string, select
 		if err := m.store.SetAttendance(p.GroupID, meeting.ID, author, going, now); err != nil {
 			return err
 		}
+		m.cancelCall(meeting.ID)
 		if going {
 			go m.addAttendanceCalendar(m.groups.d.ctx, meeting.ID, p.GroupID, author, meeting.RSVPPollID)
 		} else {
@@ -230,5 +237,11 @@ func (m *meetupManager) recordPollName(p group.Poll, author, name string) {
 	meeting, ok := m.store.FindPoll(p.GroupID, p.Channel, p.ID)
 	if ok {
 		_ = m.store.SetVoterName(p.GroupID, meeting.ID, author, name)
+	}
+}
+
+func (m *meetupManager) cancelCall(id string) {
+	if cancel := m.calls[id]; cancel != nil {
+		cancel()
 	}
 }

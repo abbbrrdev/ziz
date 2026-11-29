@@ -474,6 +474,7 @@
   "live_call.dialing": "📞 Қоңырау шалудамын…",
   "live_call.talking": "📞 Сөйлесіп жатырмын…",
   "live_call.unconfirmed": "Қоңырау аяқталды; нәтиже расталмады.",
+  "live_call.venue_booked": "✅ Брондалды: %s, %s %s, %d минут, %d адам, %s",
   "live_call.booked": "✅ Брондалды: %s, %s %s, %d адам, %s",
   "live_call.no_answer": "Қоңырауға жауап берілмеді.",
   "live_call.not_started": "Қоңырау басталмады.",

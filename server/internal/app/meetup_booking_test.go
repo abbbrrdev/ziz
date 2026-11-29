@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/rauan/ziz/internal/agent"
 	"testing"
 	"time"
 
 	"github.com/rauan/ziz/internal/group"
+	"github.com/rauan/ziz/internal/livecalls"
 	"github.com/rauan/ziz/internal/meetup"
 )
 
@@ -47,11 +49,11 @@ func TestMeetupBookingRequiresOrganizerAndPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := group.Message{GroupID: "tgg:1", Author: group.Author{ID: "tg:43"}}
-	if err = m.ProposeBooking(context.Background(), msg, meeting.ID); !errors.Is(err, meetup.ErrOrganizer) {
+	if err = m.ProposeBooking(context.Background(), msg, meeting.ID, agent.MeetupBookingRequest{}); !errors.Is(err, meetup.ErrOrganizer) {
 		t.Fatalf("wrong organizer: %v", err)
 	}
 	msg.Author.ID = "tg:42"
-	if err = m.ProposeBooking(context.Background(), msg, meeting.ID); err != nil {
+	if err = m.ProposeBooking(context.Background(), msg, meeting.ID, agent.MeetupBookingRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	act, err := a.actions.ResolveNumber("tg:42", "", "", "1")
@@ -67,5 +69,42 @@ func TestMeetupBookingRequiresOrganizerAndPending(t *testing.T) {
 	}
 	if got := a.resolveAction(context.Background(), act); got == "[internal note — booking details delivered; no booking or call has been made]" {
 		t.Fatal("duplicate confirmation executed")
+	}
+
+	a.cfg.LiveCalls = true
+	m.callCtx = context.Background()
+	var check func() error
+	var callCtx context.Context
+	m.startCall = func(ctx context.Context, owner string, r livecalls.CallRequest, preflight func() error, done func()) (string, error) {
+		callCtx, check = ctx, preflight
+		if r.Booking.Kind != "field" || r.Booking.DurationMinutes != 90 || r.Booking.Name != "Алия" || r.BusinessPhone != venue.Phone {
+			t.Fatalf("wrong call request: %+v", r)
+		}
+		return "started", nil
+	}
+	if err = m.ProposeBooking(context.Background(), msg, meeting.ID, agent.MeetupBookingRequest{Kind: "field", DurationMinutes: 90, Name: "Алия"}); err != nil {
+		t.Fatal(err)
+	}
+	act, err = a.actions.ResolveNumber("tg:42", "", "", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.resolveAction(context.Background(), act); got != "[internal note — wait for the progress message]" {
+		t.Fatalf("live result: %s", got)
+	}
+	if check == nil || check() != nil {
+		t.Fatal("valid snapshot rejected")
+	}
+	m.calendarMu.Lock()
+	m.cancelCall(meeting.ID)
+	m.calendarMu.Unlock()
+	if callCtx.Err() == nil {
+		t.Fatal("cancel did not stop call")
+	}
+	if err = st.SetAttendance("tgg:1", meeting.ID, "tg:42", false, now); err != nil {
+		t.Fatal(err)
+	}
+	if check() == nil {
+		t.Fatal("changed attendance accepted")
 	}
 }

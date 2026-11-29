@@ -21,7 +21,7 @@ type CallRequest struct {
 func Prepare(e *Evidence, owner, humanText string, r CallRequest, now time.Time) (json.RawMessage, string, error) {
 	r.Business = strings.TrimSpace(r.Business)
 	phone := places.Phone(r.BusinessPhone)
-	if strings.TrimSpace(owner) == "" || r.Business == "" || len([]rune(r.Business)) > 60 || phone == "" || !validBooking(r.Booking) {
+	if strings.TrimSpace(owner) == "" || r.Business == "" || len([]rune(r.Business)) > 60 || phone == "" || r.Booking.Kind != "" || !validBooking(r.Booking) {
 		return nil, "", errors.New("invalid call request")
 	}
 	if !(e != nil && e.FromPlaces(owner, r.Business, phone)) && !FromUser(humanText, r.Business, phone) {

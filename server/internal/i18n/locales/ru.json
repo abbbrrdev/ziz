@@ -476,6 +476,7 @@
   "live_call.dialing": "📞 Набираю…",
   "live_call.talking": "📞 Разговариваю…",
   "live_call.unconfirmed": "Звонок завершён; итог не подтверждён.",
+  "live_call.venue_booked": "✅ Забронировано: %s, %s %s, %d мин, %d чел., %s",
   "live_call.booked": "✅ Забронировано: %s, %s %s, %d чел., %s",
   "live_call.no_answer": "Не удалось дозвониться.",
   "live_call.not_started": "Звонок не начался.",

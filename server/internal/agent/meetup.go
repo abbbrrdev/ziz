@@ -22,7 +22,13 @@ type MeetupActions interface {
 	Reschedule(context.Context, group.Message, string, []string) (MeetupResult, error)
 	FindPlaces(context.Context, group.Message, string) ([]MeetupPlace, error)
 	ChoosePlace(context.Context, group.Message, string, string) (MeetupResult, error)
-	ProposeBooking(context.Context, group.Message, string) error
+	ProposeBooking(context.Context, group.Message, string, MeetupBookingRequest) error
+}
+
+type MeetupBookingRequest struct {
+	Kind            string `json:"kind"`
+	DurationMinutes int    `json:"duration_minutes"`
+	Name            string `json:"name"`
 }
 
 type MeetupCreateRequest struct {
@@ -95,7 +101,7 @@ func meetupTools() []tool {
 		{def: claude.Tool{Name: "meetup_reschedule", Description: "Reschedule a meetup at the organizer's request; provide 2–4 exact new time slots. Server checks organizer.", InputSchema: schema(`{"type":"object","additionalProperties":false,"required":["meetup_id","slots"],"properties":{"meetup_id":{"type":"string"},"slots":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"string"}}}}`)}, run: runMeetupReschedule},
 		{def: claude.Tool{Name: "meetup_find_places", Description: "Find suitable places for a meetup after voting closes; server uses trusted activity and district.", InputSchema: meetupIDSchema()}, run: runMeetupFindPlaces},
 		{def: claude.Tool{Name: "meetup_choose_place", Description: "Select a previously offered place by ID; only the organizer can choose.", InputSchema: schema(`{"type":"object","additionalProperties":false,"required":["meetup_id","place_id"],"properties":{"meetup_id":{"type":"string"},"place_id":{"type":"string"}}}`)}, run: runMeetupChoosePlace},
-		{def: claude.Tool{Name: "meetup_propose_booking", Description: "Ask the server to show the organizer a booking confirmation. Never place a call or booking without that card and an explicit yes.", InputSchema: meetupIDSchema()}, run: runMeetupProposeBooking},
+		{def: claude.Tool{Name: "meetup_propose_booking", Description: "Ask for booking confirmation. For a live call obtain the organizer’s booking name, venue kind (court, field, hall) and duration in minutes; never invent them. Never call without an explicit yes on the card.", InputSchema: schema(`{"type":"object","additionalProperties":false,"required":["meetup_id"],"properties":{"meetup_id":{"type":"string"},"kind":{"type":"string","enum":["court","field","hall"]},"duration_minutes":{"type":"integer"},"name":{"type":"string"}}}`)}, run: runMeetupProposeBooking},
 	}
 }
 func meetupIDSchema() json.RawMessage {
@@ -190,11 +196,17 @@ func runMeetupProposeBooking(ctx context.Context, a *Agent, tc toolCtx, in json.
 	if !meetupAllowed(a, tc) {
 		return nil, errMeetupUnavailable
 	}
-	id, err := meetupID(in)
-	if err != nil {
+	var p struct {
+		MeetupID string `json:"meetup_id"`
+		MeetupBookingRequest
+	}
+	if err := decodeMeetup(in, &p); err != nil {
 		return nil, err
 	}
-	if err = a.meetup.ProposeBooking(ctx, *tc.group, id); err != nil {
+	if strings.TrimSpace(p.MeetupID) == "" || len(p.MeetupID) > 128 {
+		return nil, errors.New("invalid meetup id")
+	}
+	if err := a.meetup.ProposeBooking(ctx, *tc.group, p.MeetupID, p.MeetupBookingRequest); err != nil {
 		return nil, err
 	}
 	return map[string]string{"status": "[internal note — do not quote, reply in the user's language] confirmation shown, wait for organizer"}, nil

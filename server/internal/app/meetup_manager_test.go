@@ -80,7 +80,7 @@ func TestMeetupManagerAuthorization(t *testing.T) {
 	if _, err = m.Cancel(context.Background(), msg, result.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = m.ProposeBooking(context.Background(), msg, result.ID); err == nil {
+	if err = m.ProposeBooking(context.Background(), msg, result.ID, agent.MeetupBookingRequest{}); err == nil {
 		t.Fatal("booking unexpectedly available")
 	}
 }

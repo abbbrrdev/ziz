@@ -475,6 +475,7 @@
   "live_call.dialing": "📞 Dialing…",
   "live_call.talking": "📞 Talking…",
   "live_call.unconfirmed": "Call ended; the outcome is unconfirmed.",
+  "live_call.venue_booked": "✅ Booked: %s, %s %s, %d minutes, %d people, %s",
   "live_call.booked": "✅ Booked: %s, %s %s, %d people, %s",
   "live_call.no_answer": "No answer.",
   "live_call.not_started": "The call did not start.",
