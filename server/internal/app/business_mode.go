@@ -26,6 +26,13 @@ func (m *businessManager) companyIncoming(ctx context.Context, conn business.Con
 	if m.handoff != nil && m.handoff.preflight(ctx, conn, msg) {
 		return
 	}
+	if m.handoff != nil && m.a.agent != nil {
+		escalate, err := m.a.agent.CompanyEscalation(ctx, msg.Text)
+		if err == nil && escalate {
+			m.handoff.outcome(ctx, conn, msg, false, true)
+			return
+		}
+	}
 	if m.booking != nil && m.companyBooking(ctx, conn, p, msg) {
 		return
 	}
@@ -37,6 +44,12 @@ func (m *businessManager) companyIncoming(ctx context.Context, conn business.Con
 	}
 	if err != nil {
 		m.a.log.Warn("business mode: reply failed", "err", err)
+		return
+	}
+	if !businessmode.PriceReplyAllowed(p, reply) {
+		if m.handoff != nil {
+			m.handoff.priceHandoff(ctx, conn, msg)
+		}
 		return
 	}
 	lower := strings.ToLower(reply)

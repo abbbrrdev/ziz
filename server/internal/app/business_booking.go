@@ -25,18 +25,21 @@ func bookingIntent(text string) string {
 }
 func (m *businessManager) companyBooking(ctx context.Context, conn business.Connection, p businessmode.Profile, msg telegram.Message) bool {
 	intent := bookingIntent(msg.Text)
+	if m.altegio != nil && m.altegio.start(ctx, conn, p, msg, intent) {
+		return true
+	}
 	if intent == "" {
 		return false
 	}
 	var card businessmode.BookingCard
 	var err error
 	if intent == "book" {
-		card, err = m.booking.Start(ctx, p, msg.ChatID, msg.UserID)
+		card, err = m.booking.Start(ctx, p, msg.ChatID, msg.UserID, companyClientLang(msg))
 	} else {
-		card, err = m.booking.Manage(ctx, p, msg.ChatID, msg.UserID, intent)
+		card, err = m.booking.Manage(ctx, p, msg.ChatID, msg.UserID, intent, companyClientLang(msg))
 	}
 	if err != nil {
-		card = businessmode.BookingCard{Text: i18n.T(msg.LanguageCode, "business_mode.booking_unavailable")}
+		card = businessmode.BookingCard{Text: i18n.T(companyClientLang(msg), "business_mode.booking_unavailable")}
 	}
 	m.sendCompanyBookingCard(ctx, conn, msg.ChatID, card)
 	return true
@@ -69,15 +72,7 @@ func (m *businessManager) companyBookingCallback(ctx context.Context, msg telegr
 		return
 	}
 	if m.reports != nil {
-		kind := ""
-		switch {
-		case strings.HasPrefix(card.Text, "Записали"):
-			kind = "book"
-		case strings.HasPrefix(card.Text, "Запись перенесена"):
-			kind = "reschedule"
-		case strings.HasPrefix(card.Text, "Запись отменена"):
-			kind = "cancel"
-		}
+		kind := card.Kind
 		if kind != "" {
 			_ = m.reports.Record(conn.UserID, conn.ID, msg.ChatID, kind, "", time.Now())
 		}
@@ -86,6 +81,12 @@ func (m *businessManager) companyBookingCallback(ctx context.Context, msg telegr
 	m.sendCompanyBookingCard(ctx, conn, msg.ChatID, card)
 }
 func (m *businessManager) sendCompanyBookingCard(ctx context.Context, conn business.Connection, chat int64, card businessmode.BookingCard) {
+	if p, ok := m.profiles.Get(conn.UserID, conn.ID); !ok || !businessmode.PriceReplyAllowed(p, card.Text) {
+		if m.handoff != nil {
+			m.handoff.priceHandoff(ctx, conn, telegram.Message{ChatID: chat, UserID: chat, Text: card.Text})
+		}
+		return
+	}
 	send := func() error {
 		if m.a.cfg.Outreach == "test" {
 			if m.a.cfg.TGBusinessTestTo == "" {

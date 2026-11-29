@@ -15,6 +15,9 @@ func evalBusinessProfile() businessmode.Profile {
 }
 func runBusinessScenario(sc scenario, rec *recordingLLM, ag *agent.Agent) Result {
 	r := Result{ID: sc.ID, Category: sc.Category}
+	if sc.ID == "business_kazakh_booking" || sc.ID == "business_subtle_discount" || sc.ID == "business_altegio_error" || sc.ID == "business_staff_complaint" {
+		return runBusinessSafetyScenario(sc, rec, ag)
+	}
 	if sc.ID == "business_booking" || sc.ID == "business_other_booking" {
 		return runBusinessBooking(sc)
 	}

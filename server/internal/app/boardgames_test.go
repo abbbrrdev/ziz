@@ -72,8 +72,8 @@ func newBoardgameTestSetup(t *testing.T) (*boardgameManager, *app) {
 func TestBoardgameGroupPollAndLinkPageMergeIntoOneSummary(t *testing.T) {
 	mgr, a := newBoardgameTestSetup(t)
 	options := []boardgames.Option{
-		{Label: "Пятница", DateISO: "2026-11-27"},
-		{Label: "Субсота", DateISO: "2026-11-28"},
+		{Label: "Пятница", DateISO: time.Now().AddDate(0, 0, 7).Format("2006-01-02")},
+		{Label: "Субсота", DateISO: time.Now().AddDate(0, 0, 8).Format("2006-01-02")},
 	}
 	msg := &group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:1", Name: "Аян"}}
 	created, err := mgr.Create(context.Background(), "tg:1", msg, "без алкоголя", options, true) // want_link=true: some friends aren't in this chat
@@ -159,7 +159,7 @@ func TestResolveMeetupOptionAcceptsIDLabelOrPosition(t *testing.T) {
 
 func TestBoardgameCreateWithoutAGroupAlwaysMakesALinkPage(t *testing.T) {
 	mgr, _ := newBoardgameTestSetup(t)
-	options := []boardgames.Option{{Label: "Пятница", DateISO: "2026-11-27"}}
+	options := []boardgames.Option{{Label: "Пятница", DateISO: time.Now().AddDate(0, 0, 7).Format("2006-01-02")}}
 	created, err := mgr.Create(context.Background(), "tg:1", nil, "", options, false)
 	if err != nil {
 		t.Fatal(err)

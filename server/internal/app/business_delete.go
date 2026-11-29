@@ -140,7 +140,19 @@ func (d *companyDeletion) remove(owner int64, connection string) error {
 			return err
 		}
 	}
-	if p.AltegioCompanyID != "" {
+	if m.altegio != nil {
+		if err := m.altegio.setup.Cancel(owner); err != nil {
+			return err
+		}
+		if err := m.altegio.flow.DeleteCompany(connection); err != nil {
+			return err
+		}
+	}
+	if p.AltegioCompanyID != "" && m.altegio != nil {
+		if err := m.altegio.registry.DeleteLocation(p.AltegioCompanyID); err != nil {
+			return err
+		}
+	} else if p.AltegioCompanyID != "" {
 		registry, err := booking.OpenAltegioRegistry(m.a.cfg.DataDir, m.a.cfg.SecretKey)
 		if err != nil {
 			return err

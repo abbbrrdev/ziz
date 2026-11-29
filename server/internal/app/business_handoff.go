@@ -31,15 +31,7 @@ func newCompanyHandoff(m *businessManager, profiles *businessmode.Store) (*compa
 	return &companyHandoff{manager: m, store: s}, nil
 }
 
-func requestsHuman(text string) bool {
-	t := strings.ToLower(strings.TrimSpace(text))
-	for _, p := range []string{"позовите админа", "позовите администратора", "позови админа", "позовите человека", "связаться с администратором", "жалоба", "жалуюсь", "претензия", "недоволен", "недовольна", "ужасный сервис", "конфликт", "менеджера позовите", "живой человек", "позовите менеджера", "поговорить с человеком", "хочу к администратору", "шағым", "әкімшіні шақыр", "адаммен сөйлес", "complaint", "speak to a human", "speak to the manager"} {
-		if strings.Contains(t, p) {
-			return true
-		}
-	}
-	return false
-}
+func requestsHuman(text string) bool { return businessmode.ExplicitHuman(text) }
 
 // preflight handles explicit escalation and blocks any later model processing
 // while the conversation belongs to a human. Errors fail closed.
@@ -91,13 +83,31 @@ func (h *companyHandoff) transferLocked(ctx context.Context, conn business.Conne
 	}
 	h.notifyLocked(ctx, conn, msg)
 }
+func (h *companyHandoff) errorTransfer(ctx context.Context, conn business.Connection, msg telegram.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, err := h.store.Handoff(conn.UserID, conn.ID, msg.ChatID); err != nil {
+		return
+	}
+	h.notifyTextLocked(ctx, conn, msg, i18n.T(companyClientLang(msg), "business_mode.api_error_handoff"))
+}
+func (h *companyHandoff) priceHandoff(ctx context.Context, conn business.Connection, msg telegram.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, err := h.store.Handoff(conn.UserID, conn.ID, msg.ChatID); err != nil {
+		return
+	}
+	h.notifyTextLocked(ctx, conn, msg, i18n.T(companyClientLang(msg), "business_mode.price_handoff"))
+}
 func (h *companyHandoff) notifyLocked(ctx context.Context, conn business.Connection, msg telegram.Message) {
+	h.notifyTextLocked(ctx, conn, msg, i18n.T(companyClientLang(msg), "business_mode.handoff_client"))
+}
+func (h *companyHandoff) notifyTextLocked(ctx context.Context, conn business.Connection, msg telegram.Message, reply string) {
 	m := h.manager
 	if m.reports != nil {
 		_ = m.reports.Record(conn.UserID, conn.ID, msg.ChatID, "handoff", "", time.Now())
 	}
 	// Test mode never sends client-facing text to the actual customer.
-	reply := i18n.T(msg.LanguageCode, "business_mode.handoff_client")
 	if m.a.cfg.Outreach == "test" {
 		if m.a.cfg.TGBusinessTestTo == "" {
 			_ = m.tg.Send(ctx, conn.UserChatID, i18n.T(m.companyOwnerLang(conn.UserID), "business_mode.test_message", reply))

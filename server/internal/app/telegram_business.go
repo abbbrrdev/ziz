@@ -36,6 +36,7 @@ type businessManager struct {
 	booking  *businessmode.BookingFlow
 	reports  *businessmode.Reports
 	deletion *companyDeletion
+	altegio  *companyAltegio
 	mu       sync.Mutex
 	timer    map[int64]*time.Timer
 }
@@ -69,6 +70,9 @@ func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) e
 	}
 	a.business = &businessManager{a: a, tg: r.tg, store: store, profiles: profiles, setup: setup, timer: map[int64]*time.Timer{}}
 	if profiles != nil {
+		if err := a.business.initCompanyAltegio(); err != nil {
+			return fmt.Errorf("business Altegio: %w", err)
+		}
 		a.business.booking, err = businessmode.OpenBookingFlow(a.cfg.DataDir, a.cfg.SecretKey)
 		if err != nil {
 			return fmt.Errorf("business booking: %w", err)
@@ -152,6 +156,9 @@ func (m *businessManager) incoming(ctx context.Context, msg telegram.Message) {
 		if profile.Disabled {
 			return
 		}
+	}
+	if !outgoing && m.altegio != nil && m.altegio.customerText(ctx, conn, msg) {
+		return
 	}
 	name := strings.TrimSpace(firstNonEmpty(msg.FirstName, msg.Username))
 	if err := m.store.PutMessage(business.Message{ID: msg.MessageID, ConnectionID: conn.ID, ChatID: msg.ChatID, SenderID: msg.UserID, SenderName: name, Text: msg.Text, Outgoing: outgoing, At: msg.Date}); err != nil {
@@ -297,6 +304,13 @@ func (m *businessManager) callback(ctx context.Context, msg telegram.Message) bo
 // ownerText consumes only explicit Business commands, leaving every other
 // message on the usual Ziz path.
 func (m *businessManager) ownerText(ctx context.Context, chatID, ownerID int64, text string) bool {
+	if m.altegio != nil && chatID == ownerID {
+		handled := false
+		m.deletion.withActive(func() { handled = m.altegio.ownerText(ctx, chatID, ownerID, text) })
+		if handled {
+			return true
+		}
+	}
 	if m.deletion != nil && m.deletion.ownerText(ctx, chatID, ownerID, text) {
 		return true
 	}

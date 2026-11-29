@@ -7,13 +7,18 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/businessmode"
+	"github.com/rauan/ziz/internal/i18n"
 )
 
-func companyReportText(r businessmode.DailyReport) string {
+func companyReportText(r businessmode.DailyReport, langs ...string) string {
+	lang := "ru"
+	if len(langs) > 0 {
+		lang = langs[0]
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Отчёт за %s\nДиалогов: %d\nЗаписей: %d\nПереносов: %d\nОтмен: %d\nПередано администратору: %d", r.Date, r.Dialogues, r.Bookings, r.Reschedules, r.Cancellations, r.Handoffs)
+	b.WriteString(i18n.T(lang, "business_flow.report", r.Date, r.Dialogues, r.Bookings, r.Reschedules, r.Cancellations, r.Handoffs))
 	if len(r.Unanswered) > 0 {
-		b.WriteString("\nЧастые вопросы без ответа:")
+		b.WriteString(i18n.T(lang, "business_flow.report_unanswered"))
 		for _, q := range r.Unanswered {
 			fmt.Fprintf(&b, "\n• %s (%d)", q.Question, q.Count)
 		}
@@ -37,7 +42,7 @@ func (m *businessManager) companyReports(ctx context.Context, reports *businessm
 		if !due {
 			continue
 		}
-		if err = m.tg.Send(ctx, conn.UserChatID, companyReportText(report)); err != nil {
+		if err = m.tg.Send(ctx, conn.UserChatID, companyReportText(report, m.companyOwnerLang(p.OwnerID))); err != nil {
 			m.a.log.Warn("business report delivery failed", "err", err)
 		}
 	}
