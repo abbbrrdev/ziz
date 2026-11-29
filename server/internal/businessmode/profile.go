@@ -35,6 +35,7 @@ type FAQ struct {
 	Answer   string `json:"answer"`
 }
 type Profile struct {
+	Disabled         bool       `json:"disabled,omitempty"`
 	OwnerID          int64      `json:"owner_id"`
 	ConnectionID     string     `json:"connection_id"`
 	Name             string     `json:"name"`

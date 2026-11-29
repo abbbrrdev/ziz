@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/business"
+	"github.com/rauan/ziz/internal/businessmode"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/telegram"
 )
@@ -26,15 +27,16 @@ var (
 // dispatcher and store. Its only outgoing path is a button/explicit-text
 // confirmation from the connection owner.
 type businessManager struct {
-	a     *app
-	tg    *telegram.Client
-	store *business.Store
-	mu    sync.Mutex
-	timer map[int64]*time.Timer
+	a        *app
+	tg       *telegram.Client
+	store    *business.Store
+	profiles *businessmode.Store
+	mu       sync.Mutex
+	timer    map[int64]*time.Timer
 }
 
 func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) error {
-	if !a.cfg.TGBusiness || r.tg == nil {
+	if (!a.cfg.TGBusiness && !a.cfg.BusinessMode) || r.tg == nil {
 		return nil
 	}
 	if len(a.cfg.SecretKey) != 32 {
@@ -46,7 +48,14 @@ func (a *app) startBusiness(ctx context.Context, r router, wg *sync.WaitGroup) e
 		a.log.Error("telegram business выключен: не удалось открыть зашифрованное хранилище", "err", err)
 		return nil
 	}
-	a.business = &businessManager{a: a, tg: r.tg, store: store, timer: map[int64]*time.Timer{}}
+	var profiles *businessmode.Store
+	if a.cfg.BusinessMode {
+		profiles, err = businessmode.Open(a.cfg.DataDir, a.cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("business mode: %w", err)
+		}
+	}
+	a.business = &businessManager{a: a, tg: r.tg, store: store, profiles: profiles, timer: map[int64]*time.Timer{}}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -103,6 +112,10 @@ func (m *businessManager) incoming(ctx context.Context, msg telegram.Message) {
 		return
 	}
 	if outgoing {
+		return
+	}
+	if m.a.cfg.BusinessMode {
+		m.companyIncoming(ctx, conn, msg)
 		return
 	}
 	history := m.store.History(conn.ID, msg.ChatID, 10)

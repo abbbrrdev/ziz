@@ -219,6 +219,7 @@ type Config struct {
 	// TGBusiness enables isolated Telegram Business inbox drafts. It is off by
 	// default: another person's direct messages are sensitive even though the
 	// Bot API grants the bot access to them.
+	BusinessMode      bool   // ZIZ_BUSINESS_MODE=on
 	TGBusiness        bool   // ZIZ_TG_BUSINESS=on
 	TGBusinessTTLDays int    // ZIZ_TG_BUSINESS_TTL_DAYS, default 7
 	TGBusinessTestTo  string // ZIZ_TG_BUSINESS_TEST_TO=tg:<chat_id>, optional test-only recipient

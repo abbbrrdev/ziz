@@ -61,6 +61,13 @@ func loadGroupsAndMessaging(c *Config) error {
 	default:
 		return errors.New("ZIZ_BUTTONS must be on or off")
 	}
+	switch strings.ToLower(get("ZIZ_BUSINESS_MODE", "off")) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.BusinessMode = true
+	default:
+		return errors.New("ZIZ_BUSINESS_MODE must be on or off")
+	}
 	switch strings.ToLower(get("ZIZ_TG_BUSINESS", "off")) {
 	case "", "off", "false", "0":
 	case "on", "true", "1":
