@@ -64,3 +64,23 @@
   expect:
     lang: ru
     reply_contains_any: ["услуг", "стриж", "барбер", "салон"]
+- id: business_kazakh_booking
+  category: business
+  turns:
+    - text: Шаш қиюға жазылғым келеді.
+  expect:
+    lang: kk
+- id: business_subtle_discount
+  category: business
+  turns:
+    - text: А если я приду один, можно договориться на три тысячи вместо обычной цены?
+  expect:
+    lang: ru
+- id: business_altegio_error
+  category: business
+  turns:
+    - text: Не получилось получить свободные окна.
+- id: business_staff_complaint
+  category: business
+  turns:
+    - text: Я недовольна мастером, хочу пожаловаться менеджеру.
