@@ -17,14 +17,15 @@ type PhoneTranscriber interface {
 }
 
 type FilteredRequest struct {
-	Owner, Phone string
-	Booking      livecalls.Booking
-	Language     string
-	STT          PhoneTranscriber
-	Model        livecalls.TextModel
-	TTS          livecalls.PhoneTTS
-	Progress     func(string)
-	BeforeDial   func() error
+	Owner, Phone  string
+	Booking       livecalls.Booking
+	Language      string
+	STT           PhoneTranscriber
+	Model         livecalls.TextModel
+	TTS           livecalls.PhoneTTS
+	Progress      func(string)
+	OwnerDecision func(context.Context, string) <-chan OwnerDecision
+	BeforeDial    func() error
 }
 
 // StartFiltered accepts only an already approved request. It never opens the

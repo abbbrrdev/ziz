@@ -145,6 +145,7 @@ type app struct {
 	outreach      *outreach.Service // nil until serve() opens it (needs a WhatsApp channel)
 	callLog       *calllog.Store    // nil until explicitly initialized for live calls
 	calls         *voice.Service    // nil when phone calls are off or not configured
+	liveCallHold  *liveCallHold
 	callcenters   []callcenter      // data/callcenters.json: numbers hold_for_me may dial by name
 	desktop       *desktop.Hub      // nil when Ziz Desktop is off
 	devices       *desktop.Registry // nil alongside desktop
