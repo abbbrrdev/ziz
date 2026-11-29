@@ -41,7 +41,14 @@
       "expo-sqlite",
       "expo-localization",
       "expo-notifications",
-      ["expo-audio", { "microphonePermission": "Разрешите Ziz доступ к микрофону для записи голосовых сообщений." }]
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Разрешите Ziz доступ к микрофону для записи голосовых сообщений."
+        }
+      ],
+      "expo-image",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,
