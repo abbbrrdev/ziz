@@ -29,8 +29,9 @@ type Slot struct {
 // Client identifiers must come from trusted channel identity or a verified phone,
 // never from unverified model output or a client's arbitrary text.
 type Client struct {
-	TelegramID int64
-	Phone      string
+	TelegramID    int64
+	Phone         string
+	PhoneVerified bool
 }
 type Appointment struct {
 	ID     string

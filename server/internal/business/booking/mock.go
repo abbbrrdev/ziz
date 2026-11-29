@@ -91,9 +91,11 @@ func (m *Mock) available(slot Slot, except string) bool {
 	}
 	return true
 }
-func validClient(c Client) bool { return c.TelegramID != 0 || strings.TrimSpace(c.Phone) != "" }
+func validClient(c Client) bool {
+	return c.TelegramID != 0 || (c.PhoneVerified && strings.TrimSpace(c.Phone) != "")
+}
 func owns(a, b Client) bool {
-	return (a.TelegramID != 0 && a.TelegramID == b.TelegramID) || (a.Phone != "" && a.Phone == b.Phone)
+	return (a.TelegramID != 0 && a.TelegramID == b.TelegramID) || (a.PhoneVerified && b.PhoneVerified && a.Phone != "" && a.Phone == b.Phone)
 }
 func randomID() (string, error) {
 	b := make([]byte, 16)
