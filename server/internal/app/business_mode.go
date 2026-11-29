@@ -46,6 +46,12 @@ func (m *businessManager) companyIncoming(ctx context.Context, conn business.Con
 		m.a.log.Warn("business mode: reply failed", "err", err)
 		return
 	}
+	if !businessmode.PriceReplyAllowed(p, reply) {
+		if m.handoff != nil {
+			m.handoff.priceHandoff(ctx, conn, msg)
+		}
+		return
+	}
 	lower := strings.ToLower(reply)
 	misunderstood := strings.Contains(lower, "не понял") || strings.Contains(lower, "не поняла") || strings.Contains(lower, "түсінбедім") || strings.Contains(lower, "did not understand")
 	transfer := strings.Contains(lower, "передаю администратору") || strings.Contains(lower, "передам администратору") || strings.Contains(lower, "әкімшіге жолдаймын") || strings.Contains(lower, "transfer you to")
