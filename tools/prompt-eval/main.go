@@ -274,6 +274,9 @@ func main() {
 			if sc.Category == "heroes" {
 				return runHeroScenario(sc, rec)
 			}
+			if sc.Category == "business" {
+				return runBusinessScenario(sc, rec, ag)
+			}
 			var turnCalls [][]toolCall
 			activeStart := -1
 			defer func() {
