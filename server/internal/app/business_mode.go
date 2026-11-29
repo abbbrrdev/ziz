@@ -26,6 +26,13 @@ func (m *businessManager) companyIncoming(ctx context.Context, conn business.Con
 	if m.handoff != nil && m.handoff.preflight(ctx, conn, msg) {
 		return
 	}
+	if m.handoff != nil && m.a.agent != nil {
+		escalate, err := m.a.agent.CompanyEscalation(ctx, msg.Text)
+		if err == nil && escalate {
+			m.handoff.outcome(ctx, conn, msg, false, true)
+			return
+		}
+	}
 	if m.booking != nil && m.companyBooking(ctx, conn, p, msg) {
 		return
 	}
