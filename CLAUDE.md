@@ -56,6 +56,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `widget.md` — 4 HTML-шаблона Telegram-виджета
 - `task.md` — долгие дела (Task, Advance, NextCheck/Deadline)
 - `imessage.md` — `internal/imessage`: macOS relay через Tailscale (`ZIZ_IMESSAGE=on`)
+- `meetup.md` — групповые встречи (`ZIZ_MEETUP=on`, частично; живой звонок ещё не подключён)
 - `group.md` — `internal/group`+`grouphistory`: группы, опросы, сводки (`ZIZ_GROUP_CATCHUP=on`)
 - `weather.md` — Open-Meteo, прогноз и качество воздуха
 - `rates.md` — курсы НБ РК (nationalbank.kz RSS)
