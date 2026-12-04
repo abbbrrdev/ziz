@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,17 +21,18 @@ import (
 // It receives only messages that a channel has already normalized; ordinary
 // chatter is discarded before it reaches the agent or persistent history.
 type groupManager struct {
-	a        *app
-	d        *dispatcher
-	store    *group.Store
-	history  *grouphistory.Store
-	mu       sync.Mutex
-	channels map[string]group.Channel
-	queues   map[string]chan group.Message
-	last     map[string]time.Time // group + author, 5-second anti-flood gate
-	smart    map[string]*smartState
-	contexts map[string][]smartLine
-	browsers map[string]group.Message
+	a         *app
+	d         *dispatcher
+	store     *group.Store
+	history   *grouphistory.Store
+	mu        sync.Mutex
+	channels  map[string]group.Channel
+	queues    map[string]chan group.Message
+	last      map[string]time.Time // group + author, 5-second anti-flood gate
+	smartHTTP *http.Client
+	smart     map[string]*smartState
+	contexts  map[string][]smartLine
+	browsers  map[string]group.Message
 }
 
 func newGroupManager(a *app, d *dispatcher) *groupManager {
@@ -133,26 +135,30 @@ func (m *groupManager) warnAndLeave(ch group.Channel, msg group.Message) {
 // Incoming keeps all unaddressed content out of storage and model context.
 // The sole exception is an active text-poll vote, which persists only the
 // choice and author id needed to enforce "one latest vote per person".
-func (m *groupManager) Incoming(msg group.Message) {
+func (m *groupManager) prepareIncoming(msg group.Message) (group.Message, bool) {
 	if m.a.cfg.Groups == "off" || msg.GroupID == "" || msg.Author.ID == "" {
-		return
+		return msg, false
 	}
 	ch := m.channel(msg.Channel)
 	if ch == nil {
-		return
+		return msg, false
 	}
 	if m.a.cfg.Groups == "test" && !m.a.cfg.GroupAllow[msg.GroupID] {
 		go m.warnAndLeave(ch, msg)
-		return
+		return msg, false
 	}
+	if m.stopCollectionReminders(m.d.ctx, ch, msg) {
+		return msg, false
+	}
+	m.observeCollectionMember(msg)
 	if m.captureHistory(ch, msg) {
-		return
+		return msg, false
 	}
 	if poll, ok := m.store.Active(msg.GroupID); ok && poll.NativeID == "" {
 
 		if option, ok := group.ParseTextVote(msg.Text, len(poll.Options)); ok {
 			if m.a.meetup != nil && !m.a.meetup.acceptPollVote(poll, m.a.now()) {
-				return
+				return msg, false
 			}
 			if _, err := m.store.Vote(poll.ID, msg.Author.ID, []int{option}); err != nil {
 				m.a.log.Warn("group: record text vote", "err", err)
@@ -163,7 +169,7 @@ func (m *groupManager) Incoming(msg group.Message) {
 					m.a.meetup.recordPollName(poll, msg.Author.ID, msg.Author.Name)
 				}
 			}
-			return
+			return msg, false
 		}
 	}
 	// A clean "1"–"8" reply, or a да/нет reply to a confirm card, this
@@ -180,11 +186,21 @@ func (m *groupManager) Incoming(msg group.Message) {
 	m.mu.Lock()
 	if previous := m.last[key]; (msg.AddressedToZiz || msg.ReplyToZiz) && !previous.IsZero() && now.Sub(previous) < 5*time.Second {
 		m.mu.Unlock()
-		return
+		return msg, false
 	}
 	if msg.AddressedToZiz || msg.ReplyToZiz {
 		m.last[key] = now
 	}
+	m.mu.Unlock()
+	return msg, true
+}
+
+func (m *groupManager) Incoming(msg group.Message) {
+	msg, ok := m.prepareIncoming(msg)
+	if !ok {
+		return
+	}
+	m.mu.Lock()
 	q := m.queues[msg.GroupID]
 	if q == nil {
 		q = make(chan group.Message, 16)
@@ -205,41 +221,7 @@ func (m *groupManager) worker(q <-chan group.Message) {
 		case <-m.d.ctx.Done():
 			return
 		case msg := <-q:
-			ch := m.channel(msg.Channel)
-			if ch == nil || !m.canReply(msg) {
-				continue
-			}
-			if m.handleCollectionSelfReport(m.d.ctx, msg) {
-				continue
-			}
-			allowed, smart := m.smartRoute(m.d.ctx, ch, msg)
-			if !allowed {
-				continue
-			}
-			if len(msg.Image) > 0 && m.a.photos != nil {
-				m.a.photos.IncomingGroup(m.d.ctx, msg)
-				continue
-			}
-			if m.a.photos != nil && m.a.photos.HandleGroup(m.d.ctx, msg) {
-				continue
-			}
-			replies, err := m.a.agent.HandleGroup(m.d.ctx, msg)
-			if err != nil {
-				m.a.log.Error("group agent", "group", msg.GroupID, "err", err)
-				replies = []string{"Секунду, у меня что-то подвисло 🙈 Напиши ещё раз чуть позже"}
-			}
-			for i, text := range replies {
-				if i > 0 {
-					time.Sleep(700 * time.Millisecond)
-				}
-				if err := m.reply(m.d.ctx, ch, msg, text, msg.ReplyTo); err != nil {
-					m.a.log.Warn("group reply", "group", msg.GroupID, "err", err)
-					break
-				}
-				if text != "" {
-					m.smartAnswered(msg, smart)
-				}
-			}
+			m.processGroupMessage(m.d.ctx, msg)
 		}
 	}
 }

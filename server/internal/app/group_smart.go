@@ -88,7 +88,11 @@ func (m *groupManager) smartClassify(ctx context.Context, msg group.Message, lin
 	if cfg.LocalKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.LocalKey)
 	}
-	res, err := http.DefaultClient.Do(req)
+	client := http.DefaultClient
+	if m.smartHTTP != nil {
+		client = m.smartHTTP
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return false
 	}
