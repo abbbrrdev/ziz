@@ -23,8 +23,12 @@ deploy:    ## выкатить сервер: make deploy [HOST=user@host]
 	cd server && deploy/deploy-server.sh $(HOST)
 
 places-update: ## обновить справочник OSM Казахстана на сервере (Астана, Алматы и другие города)
-	scp server/deploy/update-places.sh $(HOST):/tmp/ziz-update-places.sh
-	ssh -t $(HOST) bash /tmp/ziz-update-places.sh --install
+	arch=$$(ssh $(HOST) uname -m); case $$arch in aarch64|arm64) goarch=arm64;; *) goarch=amd64;; esac; \
+	cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$$goarch go build -o bin/ziz-places-geocode-linux ./cmd/ziz-places
+	ssh $(HOST) mkdir -p /tmp/ziz-places
+	scp server/deploy/update-places.sh $(HOST):/tmp/ziz-places/update-places.sh
+	scp server/bin/ziz-places-geocode-linux $(HOST):/tmp/ziz-places/ziz-places-geocode
+	ssh -t $(HOST) bash /tmp/ziz-places/update-places.sh --install
 
 macos:     ## собрать Ziz для Mac → macos/build/Ziz.app (нужен Xcode)
 	macos/build.sh

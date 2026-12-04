@@ -34,6 +34,7 @@ type healthDetails struct {
 	Backup      backupDetails  `json:"backup"`
 	Disk        diskDetails    `json:"disk"`
 	PlacesCount int            `json:"places_count"`
+	TwoGIS      int            `json:"twogis_requests_month"` // metered 2GIS fallback, this calendar month
 }
 
 func nonzeroTime(t time.Time) *time.Time {
@@ -78,6 +79,9 @@ func (a *app) details(r router) healthDetails {
 	d := healthDetails{Telegram: sessionDetails{Enabled: a.cfg.Has(config.ChannelTelegram)}, WhatsApp: sessionDetails{Enabled: a.cfg.Has(config.ChannelWhatsApp)}, Backup: systemBackup(context.Background()), Disk: diskUsage(a.cfg.DataDir)}
 	if a.placesIndex != nil {
 		d.PlacesCount, _, _ = a.placesIndex.Count()
+		if t, ok := a.placesIndex.(interface{ TwoGISRequestsMonth() int }); ok {
+			d.TwoGIS = t.TwoGISRequestsMonth()
+		}
 	}
 	if r.tg != nil {
 		d.Telegram.LastSuccess = nonzeroTime(r.tg.LastSuccessfulPoll())

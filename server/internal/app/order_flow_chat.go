@@ -165,6 +165,9 @@ func (f *orderFlowManager) chatMessage(ctx context.Context, chat, author, text s
 	if o, ok := f.store.WaitingAuthor(chat, author); ok {
 		return f.authorAnswer(ctx, o, text)
 	}
+	if f.choosingMessage(ctx, chat, author, text) {
+		return true
+	}
 	if o, ok := f.store.AwaitingConfirm(chat, author); ok && wantsCall(text) && o.Via != orderflow.ChannelCall {
 		if err := f.propose(ctx, o, orderflow.ChannelCall); err != nil {
 			f.a.log.Warn("order flow: call card", "err", err)

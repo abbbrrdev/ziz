@@ -119,9 +119,10 @@ type Agent struct {
 	memory                *memory.Store
 	memoryToolsRegistered bool
 	rich                  RichActions
-	orderLinker           OrderLinker // nil: web_task orders aren't remembered for a direct-contact fallback
-	orderFlow             OrderFlow   // nil: no direct ordering through a venue's WhatsApp (order_flow.go)
-	confirmGate           ConfirmGate // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
+	orderLinker           OrderLinker          // nil: web_task orders aren't remembered for a direct-contact fallback
+	orderFlow             OrderFlow            // nil: no direct ordering through a venue's WhatsApp (order_flow.go)
+	branchAddr            branchAddressSources // order_branch_address.go: chain site, 2GIS last resort
+	confirmGate           ConfirmGate          // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
 	briefingSender        BriefingSender
 	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)
 	rfqs                  RFQActions // nil: parallel requests for proposals disabled

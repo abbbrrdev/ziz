@@ -225,6 +225,12 @@ func (a *app) incomingLocation(d *dispatcher, r router, handle string, lat, lon 
 	}
 	d.offerLocation.Delete(handle)
 	city, km, ok := kino.NearestCity(lat, lon, 80)
+	if a.orderFlow != nil && a.orderFlow.locationShared(d.ctx, handle, lat, lon) {
+		if ok {
+			_ = a.store.SetCity(handle, city.ID)
+		}
+		return // the branch list, nearest first, is the answer
+	}
 	if !ok {
 		a.log.Info("location: no kino.kz city nearby", "from", handle, "km", int(km))
 		d.dispatchSystem(handle, handle, "[Я отправил геолокацию, но рядом нет городов, которые ты знаешь. Скажи это коротко и по-дружески.]")

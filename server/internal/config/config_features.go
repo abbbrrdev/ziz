@@ -15,6 +15,9 @@ func loadFeatureToggles(c *Config) error {
 	if c.TwoGISKey, err = resolveSecret(os.Getenv("ZIZ_2GIS_KEY")); err != nil {
 		return fmt.Errorf("ZIZ_2GIS_KEY: %w", err)
 	}
+	if c.TwoGISLimit, err = strconv.Atoi(get("ZIZ_2GIS_MONTHLY_LIMIT", "1000")); err != nil || c.TwoGISLimit < 0 {
+		return errors.New("ZIZ_2GIS_MONTHLY_LIMIT: укажи число запросов в месяц, например 1000")
+	}
 	c.Outreach = strings.ToLower(get("ZIZ_OUTREACH", "test"))
 	switch c.Outreach {
 	case "off", "test", "live":

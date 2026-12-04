@@ -27,7 +27,7 @@ func TestLocal(t *testing.T) {
 	ctx, now := context.Background(), time.Now()
 
 	ps, err := l.Search(ctx, "грузинский ресторан", 51.128, 71.43, 20000, 5, now)
-	if err != nil || len(ps) != 1 || ps[0].Name != "Хинкальная" || ps[0].Phones[0] != "+77011112233" || ps[0].Address != "Кунаева, 10" {
+	if err != nil || len(ps) != 1 || ps[0].Name != "Хинкальная" || ps[0].Phones[0] != "+77011112233" || ps[0].Address != "Кунаева 10" {
 		t.Fatalf("georgian in Astana: %+v %v", ps, err) // the Almaty one is out of radius
 	}
 	ps, _ = l.Search(ctx, "барбершоп", 51.128, 71.43, 20000, 5, now)

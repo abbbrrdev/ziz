@@ -65,24 +65,18 @@ func SameChain(placeName string, names ...string) bool {
 	return false
 }
 
-// Branches keeps the found places of the chain, one per address, in the
-// order found; places without any phone are kept (the card says so).
+// Branches keeps the found places of the chain in the order found, one per
+// point: the same address within 150 m is the same point (a node and its
+// building), the same street far away is another branch. Places without
+// any phone are kept (the card says so).
 func Branches(found []places.Place, names ...string) []Branch {
-	seen := map[string]bool{}
 	var out []Branch
 	for _, p := range found {
-		if !SameChain(p.Name, names...) {
+		if !SameChain(p.Name, names...) || duplicate(out, p) {
 			continue
 		}
-		key := ChainKey(p.Address)
-		if key == "" {
-			key = p.ID
-		}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		b := Branch{Name: strings.TrimSpace(p.Name), Address: strings.TrimSpace(p.Address), Hours: strings.TrimSpace(p.Hours), URL: p.URL}
+		b := Branch{Name: strings.TrimSpace(p.Name), Address: strings.TrimSpace(p.Address), Hours: strings.TrimSpace(p.Hours), URL: p.URL,
+			Landmark: strings.TrimSpace(p.Landmark), District: strings.TrimSpace(p.District), Lat: p.Lat, Lon: p.Lon}
 		if wa := places.Phone(p.WhatsApp); wa != "" {
 			b.Phone, b.WhatsApp = wa, true
 		} else {
@@ -98,32 +92,25 @@ func Branches(found []places.Place, names ...string) []Branch {
 	return out
 }
 
-// BranchesText is the chat message with every branch and the question:
-// «У Тәп-Тәтті в Астане 4 точки: 1) Сарайшык 5 · 10:00–21:00 · +7… …»
-func BranchesText(business, city string, branches []Branch) string {
-	var b strings.Builder
-	where := ""
-	if c := strings.TrimSpace(city); c != "" {
-		where = " в " + cityIn(c)
+func duplicate(have []Branch, p places.Place) bool {
+	key := ChainKey(p.Address)
+	if key == "" {
+		return false
 	}
-	fmt.Fprintf(&b, "У %s%s %s:", business, where, pointsWord(len(branches)))
-	for i, br := range branches {
-		fmt.Fprintf(&b, "\n%d) %s", i+1, br.Label())
-		if br.Hours != "" {
-			b.WriteString(" · " + br.Hours)
-		}
-		if br.Phone != "" {
-			b.WriteString(" · " + br.Phone)
-		} else {
-			b.WriteString(" · телефона нет")
+	for _, b := range have {
+		if ChainKey(b.Address) == key && near(b.Lat, b.Lon, p.Lat, p.Lon, 0.15) {
+			return true
 		}
 	}
-	if len(branches) == 1 {
-		b.WriteString("\nЗаказываем здесь?")
-	} else {
-		b.WriteString("\nС какой забираете?")
+	return false
+}
+
+// near treats unknown coordinates (0, 0) as "same place".
+func near(lat1, lon1, lat2, lon2, km float64) bool {
+	if (lat1 == 0 && lon1 == 0) || (lat2 == 0 && lon2 == 0) {
+		return true
 	}
-	return b.String()
+	return places.DistKm(lat1, lon1, lat2, lon2) <= km
 }
 
 func pointsWord(n int) string {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rauan/ziz/internal/claude"
@@ -105,9 +106,9 @@ func runOrderBranches(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	if err := a.orderFlow.BeginOrder(ctx, tc.group, o); err != nil {
 		return nil, err
 	}
-	claude.TurnFrom(ctx).MarkCardShown(orderflow.BranchesText(o.Business, o.City, branches))
+	claude.TurnFrom(ctx).MarkCardFinal(orderflow.BranchesText(o.Business, o.City, branches))
 	return map[string]any{"found": len(branches), "shown": true,
-		"note": "[internal note — do not quote, reply in the user's language] the branch list with the question «с какой забираете?» is already in the chat. Don't repeat it; reply with nothing or one very short line."}, nil
+		"note": "[internal note — do not quote] the branch list with the question «с какой забираете?» is already in the chat and is the whole reply. Reply with an empty message — any text you write now is not sent."}, nil
 }
 
 // ChainBranches is order_branches' search for internal/app (a blocked site
@@ -122,25 +123,36 @@ func (a *Agent) ChainBranches(ctx context.Context, chat, business string, aliase
 	return b, city.Name, err
 }
 
+// maxBranches caps one chain's list (the chat shows orderflow.ListMax at a time).
+const maxBranches = 12
+
 func (a *Agent) chainBranches(ctx context.Context, city kino.City, business string, aliases []string) ([]orderflow.Branch, error) {
 	if a.places == nil {
 		return nil, errors.New("[internal note — do not quote, reply in the user's language] place search is not configured; use search__web_search if available")
 	}
 	names := append([]string{business}, aliases...)
 	var all []orderflow.Branch
+	var sites []string
 	seen := map[string]bool{}
 	var lastErr error
 	for i, q := range names {
 		if i >= 3 || strings.TrimSpace(q) == "" {
 			break
 		}
-		found, err := a.places.Search(ctx, q, city.Lat, city.Lon, 30_000, 10, a.now().In(a.loc))
+		found, err := a.places.Search(ctx, q, city.Lat, city.Lon, 30_000, maxBranches, a.now().In(a.loc))
 		if err != nil {
 			lastErr = err
 			continue
 		}
+		for _, p := range found {
+			if p.Website != "" && orderflow.SameChain(p.Name, names...) && !slices.Contains(sites, p.Website) {
+				sites = append(sites, p.Website)
+			}
+		}
 		for _, b := range orderflow.Branches(found, names...) {
-			key := orderflow.ChainKey(cmp.Or(b.Address, b.Name+b.Phone))
+			// the same point found by two spellings; a street-only address
+			// alone doesn't make two far-apart branches one
+			key := orderflow.ChainKey(cmp.Or(b.Address, b.Name+b.Phone)) + fmt.Sprintf("@%.3f,%.3f", b.Lat, b.Lon)
 			if !seen[key] {
 				seen[key] = true
 				all = append(all, b)
@@ -150,8 +162,8 @@ func (a *Agent) chainBranches(ctx context.Context, city kino.City, business stri
 	if len(all) == 0 && lastErr != nil {
 		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] place search failed; use search__web_search if available: %w", lastErr)
 	}
-	if len(all) > 8 {
-		all = all[:8]
+	if len(all) > maxBranches {
+		all = all[:maxBranches]
 	}
-	return all, nil
+	return a.fillBranchAddresses(ctx, city, business, names, all, sites), nil
 }
