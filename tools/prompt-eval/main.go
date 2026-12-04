@@ -101,29 +101,6 @@ type Result struct {
 	Sends int `json:"sends"`
 }
 
-// cjk/kazakhLetters mirror the detection internal/sites.DetectLang and
-// internal/agent use for their own purposes — a small, independent
-// re-implementation here so this tool doesn't need to import either.
-func detectLang(s string) string {
-	s = strings.ToLower(s)
-	for _, r := range s {
-		if r >= 0x4E00 && r <= 0x9FFF {
-			return "zh"
-		}
-	}
-	for _, r := range s {
-		if strings.ContainsRune("әғқңөұүһі", r) {
-			return "kk"
-		}
-	}
-	for _, r := range s {
-		if (r >= 'а' && r <= 'я') || r == 'ё' {
-			return "ru"
-		}
-	}
-	return "en"
-}
-
 func containsAny(list []string, names ...string) bool {
 	for _, item := range list {
 		for _, n := range names {
