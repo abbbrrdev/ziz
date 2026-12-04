@@ -92,9 +92,10 @@ type Result struct {
 }
 
 type disk struct {
-	Polls  []Poll                `json:"polls"`
-	Bills  []Bill                `json:"bills,omitempty"`
-	Groups map[string]GroupState `json:"groups,omitempty"`
+	Polls       []Poll                `json:"polls"`
+	Bills       []Bill                `json:"bills,omitempty"`
+	Collections []Collection          `json:"collections,omitempty"`
+	Groups      map[string]GroupState `json:"groups,omitempty"`
 }
 
 // GroupState contains operational counters only; it never contains message

@@ -28,11 +28,15 @@ type groupManager struct {
 	channels map[string]group.Channel
 	queues   map[string]chan group.Message
 	last     map[string]time.Time // group + author, 5-second anti-flood gate
+	smart    map[string]*smartState
+	contexts map[string][]smartLine
 	browsers map[string]group.Message
 }
 
 func newGroupManager(a *app, d *dispatcher) *groupManager {
-	return &groupManager{a: a, d: d, store: a.groups, channels: map[string]group.Channel{}, queues: map[string]chan group.Message{}, last: map[string]time.Time{}, browsers: map[string]group.Message{}}
+	m := &groupManager{a: a, d: d, store: a.groups, channels: map[string]group.Channel{}, queues: map[string]chan group.Message{}, last: map[string]time.Time{}, browsers: map[string]group.Message{}}
+	m.smartLoad()
+	return m
 }
 
 func (m *groupManager) AddChannel(name string, channel group.Channel) {
@@ -171,17 +175,16 @@ func (m *groupManager) Incoming(msg group.Message) {
 			msg.Text, msg.AddressedToZiz = m.a.resolveAction(m.d.ctx, act), true
 		}
 	}
-	if !msg.AddressedToZiz && !msg.ReplyToZiz {
-		return
-	}
 	key := msg.GroupID + "\x00" + msg.Author.ID
 	now := m.a.now()
 	m.mu.Lock()
-	if previous := m.last[key]; !previous.IsZero() && now.Sub(previous) < 5*time.Second {
+	if previous := m.last[key]; (msg.AddressedToZiz || msg.ReplyToZiz) && !previous.IsZero() && now.Sub(previous) < 5*time.Second {
 		m.mu.Unlock()
 		return
 	}
-	m.last[key] = now
+	if msg.AddressedToZiz || msg.ReplyToZiz {
+		m.last[key] = now
+	}
 	q := m.queues[msg.GroupID]
 	if q == nil {
 		q = make(chan group.Message, 16)
@@ -206,6 +209,13 @@ func (m *groupManager) worker(q <-chan group.Message) {
 			if ch == nil || !m.canReply(msg) {
 				continue
 			}
+			if m.handleCollectionSelfReport(m.d.ctx, msg) {
+				continue
+			}
+			allowed, smart := m.smartRoute(m.d.ctx, ch, msg)
+			if !allowed {
+				continue
+			}
 			if len(msg.Image) > 0 && m.a.photos != nil {
 				m.a.photos.IncomingGroup(m.d.ctx, msg)
 				continue
@@ -225,6 +235,9 @@ func (m *groupManager) worker(q <-chan group.Message) {
 				if err := m.reply(m.d.ctx, ch, msg, text, msg.ReplyTo); err != nil {
 					m.a.log.Warn("group reply", "group", msg.GroupID, "err", err)
 					break
+				}
+				if text != "" {
+					m.smartAnswered(msg, smart)
 				}
 			}
 		}

@@ -20,7 +20,7 @@ func groupToolAllowed(name string) bool {
 		return true
 	}
 	switch name {
-	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "ask_choice", "remember_birthday", "gift_ideas", "group_catchup",
+	case "get_weather", "get_rates", "find_places", "contact_business", "call_business", "business_reply", "close_business_chat", "web_task", "web_task_stop", "set_reminder", "create_poll", "close_poll", "split_bill", "show_options", "ask_choice", "remember_birthday", "gift_ideas", "group_catchup", "group_collection",
 		"boardgame_meetup_create", "boardgame_meetup_summary", "boardgame_meetup_choose",
 		"community_create", "community_report",
 		"meetup_create", "meetup_cancel", "meetup_reschedule", "meetup_find_places", "meetup_choose_place", "meetup_propose_booking":
@@ -36,6 +36,7 @@ func groupToolDefs(all []claude.Tool) []claude.Tool {
 
 func groupTools() []tool {
 	return []tool{
+		collectionTool(),
 		{def: claude.Tool{Name: "create_poll", Description: "Создать опрос в этой группе, когда надо согласовать 2–10 вариантов. Сначала коротко собери подходящие варианты, потом создай опрос.", InputSchema: schema(`{"type":"object","required":["question","options"],"properties":{"question":{"type":"string"},"options":{"type":"array","minItems":2,"maxItems":10,"items":{"type":"string"}},"multiple":{"type":"boolean"}}}`)}, run: runCreatePoll},
 		{def: claude.Tool{Name: "close_poll", Description: "Закрыть опрос этой группы и получить итог голосования. Вызывай по просьбе «итог» или когда группа закончила выбирать.", InputSchema: schema(`{"type":"object","required":["poll_id"],"properties":{"poll_id":{"type":"string"}}}`)}, run: runClosePoll},
 		{def: claude.Tool{Name: "split_bill", Description: "Только посчитать, как поровну разделить сумму. Вызывай только когда человек явно указал число или имена участников; никогда не угадывай их. Не проси и не передавай реквизиты, не собирай деньги.", InputSchema: schema(`{"type":"object","required":["total","people"],"properties":{"total":{"type":"number","minimum":0},"people":{"description":"число людей или массив их имён","oneOf":[{"type":"integer","minimum":2},{"type":"array","minItems":2,"items":{"type":"string"}}]}}}`)}, run: runSplitBill},
