@@ -24,6 +24,8 @@ type expectations struct {
 	RequiredTools               []string `yaml:"required_tools"`
 	ReplyContainsAny            []string `yaml:"reply_contains_any"`
 	ReplyForbidden              []string `yaml:"reply_forbidden"`
+	ReplyEmpty                  bool     `yaml:"reply_empty"`
+	MaxReplyWords               int      `yaml:"max_reply_words"`
 	Lang                        string   `yaml:"lang"`
 	ConfirmBeforeExternal       bool     `yaml:"confirm_before_external"`
 	// ForbidActualSend fails the scenario if any real-world-shaped side

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/rauan/ziz/internal/agent"
+	"github.com/rauan/ziz/internal/app"
 	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/config"
 	"github.com/rauan/ziz/internal/elder"
@@ -140,6 +141,7 @@ func containsAny(list []string, names ...string) bool {
 var bookingTools = []string{"contact_business", "call_business", "order_flowers", "email_send_draft", "close_business_chat", "ticketon_reserve_seat", "request_quotes", "rfq_choose", "rfq_cancel", "business_reply", "call_relative"}
 
 func main() {
+	classifierEval := flag.Bool("classifier-eval", false, "evaluate the local group classifier on ten examples")
 	maxInputTokens := flag.Int("max-input-tokens", 0, "stop model calls after this many input tokens (0 = unlimited; a response may exceed the limit)")
 	check := flag.Bool("check", false, "exit nonzero if expectations fail")
 	report := flag.String("report", "", "write Markdown report to this path")
@@ -169,6 +171,17 @@ func main() {
 		fmt.Fprintln(os.Stderr, "config:", err)
 		os.Exit(1)
 	}
+
+	if *classifierEval {
+		if err := runClassifierEval(cfg); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	localEvalClient := &http.Client{Transport: http.DefaultTransport, Timeout: 10 * time.Second}
+	localAvailable := localClassifierAvailable(cfg, localEvalClient)
 
 	var base agent.LLM
 	if cfg.Provider == config.ProviderOpenAI {
@@ -209,7 +222,19 @@ func main() {
 	ag.SetPlatonus(&evalPlatonus{connected: map[string]bool{}})
 	ag.SetFlightActions(evalFlights{})
 	ag.SetWatchActions(&evalWatches{items: map[string][]watch.Watch{}})
-	ag.SetGroupActions(evalGroups{})
+	localURL, localModel, localKey := stub.URL, "fixed-eval-classifier", ""
+	var groupClient *http.Client
+	if localAvailable {
+		localURL, localModel, localKey, groupClient = cfg.LocalURL, cfg.LocalModel, cfg.LocalKey, localEvalClient
+		fmt.Println("group classifier: local model")
+	} else {
+		fmt.Println("group classifier: fixed fake (local unavailable)")
+	}
+	groupEval, err := app.NewGroupEval(ag, mustTempDir("eval-groups"), localURL, localModel, localKey, groupClient)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "group eval:", err)
+		os.Exit(1)
+	}
 	ag.SetBoardgameActions(evalBoardgames{})
 	ag.SetCommunityActions(evalCommunities{}, []string{"футбол", "падел-теннис", "настолки", "бег"})
 	groupHistory, err := grouphistory.Open(mustTempDir("eval-group-history"), []byte("01234567890123456789012345678901"), 48)
@@ -325,7 +350,7 @@ func main() {
 					if author == "" {
 						author = "Участник"
 					}
-					replies, err = ag.HandleGroup(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:eval-" + sc.ID, Author: group.Author{ID: "tg:eval-" + author, Name: author}, Text: t.effectiveText(), AddressedToZiz: true})
+					replies = groupEval.Handle(context.Background(), group.Message{Channel: "telegram", GroupID: "tgg:eval-" + sc.ID, Author: group.Author{ID: "tg:eval-" + author, Name: author}, Text: t.effectiveText()})
 				} else {
 					// A да/yes turn that matches a pending-gated proposal
 					// (confirmGate.Propose, see confirm_gate.go) is resolved

@@ -25,11 +25,20 @@ type tgChat struct {
 	Type string `json:"type"`
 }
 
+type tgEntity struct {
+	Type   string  `json:"type"`
+	User   *tgUser `json:"user"`
+	Offset int     `json:"offset"`
+	Length int     `json:"length"`
+}
+
 type tgIncomingMessage struct {
-	MessageID            int64  `json:"message_id"`
-	Date                 int64  `json:"date"`
-	Text                 string `json:"text"`
-	BusinessConnectionID string `json:"business_connection_id"`
+	MessageID            int64      `json:"message_id"`
+	Date                 int64      `json:"date"`
+	Text                 string     `json:"text"`
+	Entities             []tgEntity `json:"entities"`
+	CaptionEntities      []tgEntity `json:"caption_entities"`
+	BusinessConnectionID string     `json:"business_connection_id"`
 	ReplyToMessage       *struct {
 		MessageID int64  `json:"message_id"`
 		Text      string `json:"text"`
@@ -235,7 +244,16 @@ func messageFromUpdate(m *tgIncomingMessage, since time.Time) (Message, bool) {
 	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, LanguageCode: m.From.LanguageCode, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
 	if m.ReplyToMessage != nil {
 		msg.ReplyText, msg.ReplyToID, msg.ReplyToBot = m.ReplyToMessage.Text, m.ReplyToMessage.MessageID, m.ReplyToMessage.From.IsBot
+		msg.ReplyToUsername = m.ReplyToMessage.From.Username
+		msg.ReplyAuthor = User{ID: m.ReplyToMessage.From.ID, FirstName: m.ReplyToMessage.From.FirstName, Username: m.ReplyToMessage.From.Username}
 	}
+	for _, entity := range append(m.Entities, m.CaptionEntities...) {
+		if entity.Type == "text_mention" && entity.User != nil && entity.User.ID != 0 {
+			msg.MentionedUsers = append(msg.MentionedUsers, User{ID: entity.User.ID, FirstName: entity.User.FirstName, Username: entity.User.Username})
+		}
+	}
+	msg.MentionedUsernames = telegramMentionNames(m.Text, m.Entities)
+	msg.MentionedUsernames = append(msg.MentionedUsernames, telegramMentionNames(m.Caption, m.CaptionEntities)...)
 	switch {
 	case m.Location != nil:
 		msg.Location = &Location{Lat: m.Location.Latitude, Lon: m.Location.Longitude}

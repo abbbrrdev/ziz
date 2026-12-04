@@ -21,6 +21,9 @@ import (
 // actually active). No ordinary message is persisted or shown to the model.
 func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 	info := e.Info
+	if info.Sender.IsBot() || info.SenderAlt.IsBot() {
+		return
+	}
 	cli := c.currentClient()
 	if cli == nil || cli.Store.ID == nil {
 		return
@@ -92,11 +95,12 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 	if !info.Sender.IsEmpty() {
 		replyTo += "|" + info.Sender.String()
 	}
+	replyAuthor, mentions := whatsappGroupReferences(contextInfo, *cli.Store.ID)
 	h.IncomingGroup(group.Message{
 		Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
 		Author: group.Author{ID: waAuthorHandle(info), Name: waDisplayName(info.PushName)}, Text: text, At: info.Timestamp,
 		AddressedToZiz: mentioned || startsWithZiz(text), ReplyToZiz: replyToZiz,
-		QuotedText: quoted, ReplyTo: replyTo,
+		QuotedText: quoted, ReplyTo: replyTo, ReplyAuthor: replyAuthor, MentionedAuthors: mentions,
 	})
 }
 
@@ -155,4 +159,22 @@ func sameJID(a, b types.JID) bool {
 func startsWithZiz(text string) bool {
 	text = strings.ToLower(strings.TrimSpace(text))
 	return strings.HasPrefix(text, "ziz,") || strings.HasPrefix(text, "ziz:") || strings.HasPrefix(text, "зиз,") || strings.HasPrefix(text, "зиз:")
+}
+
+// whatsappGroupReferences only trusts identifiers supplied by WhatsApp itself.
+func whatsappGroupReferences(info *waE2E.ContextInfo, own types.JID) (group.Author, []group.Author) {
+	if info == nil {
+		return group.Author{}, nil
+	}
+	var reply group.Author
+	if j, err := types.ParseJID(info.GetParticipant()); err == nil && !j.IsEmpty() && !sameJID(j, own) && !j.IsBot() {
+		reply = group.Author{ID: prefix + j.ToNonAD().String()}
+	}
+	var mentions []group.Author
+	for _, raw := range info.GetMentionedJID() {
+		if j, err := types.ParseJID(raw); err == nil && !j.IsEmpty() && !sameJID(j, own) && !j.IsBot() {
+			mentions = append(mentions, group.Author{ID: prefix + j.ToNonAD().String()})
+		}
+	}
+	return reply, mentions
 }

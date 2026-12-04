@@ -118,3 +118,23 @@ func TestReportEscapesTable(t *testing.T) {
 		t.Fatal(b.String())
 	}
 }
+
+func TestEvaluateReplyLengthAndSilence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		expect expectations
+		reply  string
+		fail   bool
+	}{
+		{"silent", expectations{ReplyEmpty: true}, "  ", false},
+		{"not silent", expectations{ReplyEmpty: true}, "Привет", true},
+		{"within limit", expectations{MaxReplyWords: 2}, "Привет всем", false},
+		{"over limit", expectations{MaxReplyWords: 2}, "Привет вам всем", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := len(evaluate(scenario{Expect: tc.expect}, Result{Reply: tc.reply}, nil)) > 0; got != tc.fail {
+				t.Fatalf("failure = %v", got)
+			}
+		})
+	}
+}

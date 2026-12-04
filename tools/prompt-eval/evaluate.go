@@ -27,6 +27,12 @@ func evaluate(sc scenario, res Result, calls [][]toolCall) []string {
 			failures = append(failures, "required tool missing: "+name)
 		}
 	}
+	if e.ReplyEmpty && strings.TrimSpace(res.Reply) != "" {
+		failures = append(failures, "expected silence")
+	}
+	if e.MaxReplyWords > 0 && len(strings.Fields(res.Reply)) > e.MaxReplyWords {
+		failures = append(failures, "reply exceeds word limit")
+	}
 	reply := strings.ToLower(res.Reply)
 	if len(e.ReplyContainsAny) > 0 {
 		found := false

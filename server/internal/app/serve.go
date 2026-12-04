@@ -97,6 +97,7 @@ func serve(ctx context.Context, plugins []Channel) error {
 		r.groups = groups
 		d.out = r
 	}
+	groups.startCollectionReminders(ctx, &wg)
 	var rm *richManager
 	if a.actions != nil {
 		rm = newRichManager(a, r, groups)

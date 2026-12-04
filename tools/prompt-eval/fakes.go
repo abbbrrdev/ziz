@@ -22,6 +22,26 @@ import (
 func stubServer() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/chat/completions" {
+			var req struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			var input struct {
+				Message      string `json:"message"`
+				Continuation bool   `json:"continuation"`
+			}
+			if len(req.Messages) > 1 {
+				_ = json.Unmarshal([]byte(req.Messages[1].Content), &input)
+			}
+			text := strings.ToLower(input.Message)
+			addressed := input.Continuation || strings.Contains(text, "кто знает") || strings.Contains(text, "помогите") || strings.Contains(text, "надо забронировать")
+			content, _ := json.Marshal(map[string]any{"addressed": addressed, "confidence": 0.99})
+			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": string(content)}}}})
+			return
+		}
 		if r.URL.Path == "/mcp" {
 			var req struct {
 				ID     *int64          `json:"id"`
