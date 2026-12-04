@@ -8,17 +8,24 @@ import "strings"
 // detectLang picks the reply's dominant script, so a Russian translation
 // that quotes the original (e.g. "お茶 — чай") still counts as Russian. One
 // hanzi carries roughly a word, so it is weighted like three letters.
+// Kazakh letters only count outside «…»: quoted names stay names.
 func detectLang(s string) string {
 	s = strings.ToLower(s)
 	var cjk, cyr, lat int
-	kazakh := false
+	kazakh, quoted := false, 0
 	for _, r := range s {
 		switch {
+		case r == '«':
+			quoted++
+		case r == '»' && quoted > 0:
+			quoted--
 		case r >= 0x4E00 && r <= 0x9FFF:
 			cjk += 3
 		case strings.ContainsRune("әғқңөұүһі", r):
 			cyr++
-			kazakh = true
+			// A Kazakh name in «» (a venue like «Тәп-Тәтті») doesn't make a
+			// Russian reply Kazakh.
+			kazakh = kazakh || quoted == 0
 		case (r >= 'а' && r <= 'я') || r == 'ё':
 			cyr++
 		case r >= 'a' && r <= 'z':

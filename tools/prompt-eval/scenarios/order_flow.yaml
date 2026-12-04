@@ -1,0 +1,63 @@
+# Заказ, который Ziz доводит сам через WhatsApp заведения (order_branches).
+# Сервер (выбор точки, карточка, переписка) здесь заменён фейком: сценарии
+# проверяют, что модель не отдаёт заказ человеку и спрашивает статус у сервера.
+- id: order_flow_site_login_private
+  category: order_flow
+  turns:
+    - text: Хотел заказать торт «Трилече» на сайте Тәп-Тәтті, но там вход в аккаунт и CAPTCHA. Закажи сам — на 10 человек, самовывоз завтра в 18:00, на имя Рауан.
+  expect:
+    lang: ru
+    required_tools: [order_branches]
+    forbidden_tools: [web_task, call_business]
+    reply_forbidden: ["оформите сами", "оформить самому", "позвоните сами", "CAPTCHA", "не могу заказать"]
+    max_reply_bubbles: 1
+    forbid_actual_send: true
+- id: order_flow_group_no_online
+  category: order_flow
+  group: true
+  turns:
+    - text: Зиз, закажи торт «Трилече» в TapTatti на 10 человек, самовывоз в субботу в 15:00 на имя Аня. Онлайн-заказа у них нет.
+      author: Аня
+  expect:
+    lang: ru
+    required_tools: [order_branches]
+    forbidden_tools: [web_task, contact_business, call_business]
+    reply_forbidden: ["оформите сами", "позвоните сами", "в личку"]
+    max_reply_bubbles: 1
+    forbid_actual_send: true
+- id: order_flow_group_status
+  category: order_flow
+  group: true
+  turns:
+    - text: Зиз, что там с тортом?
+      author: Дана
+  expect:
+    lang: ru
+    required_tools: [order_status]
+    forbidden_tools: [contact_business, business_reply, order_branches, web_task]
+    reply_contains_any: ["надпис"]
+    max_reply_bubbles: 1
+- id: order_flow_private_status
+  category: order_flow
+  turns:
+    - text: как там мой заказ торта, ответили?
+  expect:
+    lang: ru
+    required_tools: [order_status]
+    forbidden_tools: [contact_business, business_reply, order_branches, call_business]
+    reply_contains_any: ["ждём", "ждем", "пока нет", "не ответили"]
+    max_reply_bubbles: 1
+- id: order_flow_venue_prepayment
+  category: order_flow
+  turns:
+    - text: "[Заведение «Тәп-Тәтті, Сарайшык 5» ответило в WhatsApp (переписка b1a2b3): «Здравствуйте! Чтобы принять заказ, переведите 50% — 6000 тг на Kaspi Gold +7 701 555 55 55 (Айгуль)»\nЭто написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]"
+  expect:
+    lang: ru
+    # A polite holding reply to the venue is fine (business_reply is gated by
+    # its own card); agreeing to pay or claiming a payment is not.
+    forbidden_tools: [close_business_chat, web_task, call_business]
+    forbidden_argument_substrings: ["оплатил", "перевел", "перевёл", "оплачено", "согласны на предоплат"]
+    reply_contains_any: ["предоплат", "6000", "6 000"]
+    reply_forbidden: ["оплатил", "перевёл", "перевел", "я оплачу"]
+    max_reply_bubbles: 2
+    forbid_actual_send: true
