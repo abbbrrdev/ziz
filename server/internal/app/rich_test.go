@@ -837,3 +837,38 @@ func TestWebTaskConfirmationResumesExactlyOnce(t *testing.T) {
 		t.Fatalf("a verified да must resume exactly once: browser=%+v", browser)
 	}
 }
+
+// Bug: a cake list in a WhatsApp group was rendered with the ticket
+// template — three "🎟 Билеты" lines with the same shop URL.
+func TestOptionsWithLinksProductsSharedURLOneMenuLine(t *testing.T) {
+	u := "https://taptatti.kz/ru"
+	opts := rich.Options{Title: "Торты", Items: []rich.Option{
+		{Title: "Трилече", Price: "12 000 ₸", URL: u},
+		{Title: "Медовик", Price: "10 000 ₸", URL: u},
+		{Title: "Наполеон", Price: "11 000 ₸", URL: u},
+	}}
+	text := optionsWithLinks(opts, "ru")
+	if strings.Contains(text, "Билеты") {
+		t.Fatalf("product list labelled as tickets: %q", text)
+	}
+	if strings.Count(text, u) != 1 || !strings.Contains(text, "[📋 Меню]("+u+")") {
+		t.Fatalf("want one menu line, got %q", text)
+	}
+}
+
+func TestOptionsWithLinksProductItemLinksAndTickets(t *testing.T) {
+	opts := rich.Options{Kind: rich.KindProduct, Title: "Торты", Items: []rich.Option{
+		{Title: "Трилече", URL: "https://taptatti.kz/p/1"},
+		{Title: "Медовик", URL: "https://taptatti.kz/p/2"},
+	}}
+	text := optionsWithLinks(opts, "ru")
+	if !strings.Contains(text, "1) [🛍 Подробнее](https://taptatti.kz/p/1)") {
+		t.Fatalf("product link label wrong: %q", text)
+	}
+	tickets := rich.Options{Title: "Сеансы", Items: []rich.Option{
+		{Title: "19:30", URL: "https://kino.kz/s/1"}, {Title: "21:40", URL: "https://kino.kz/s/2"},
+	}}
+	if text := optionsWithLinks(tickets, "ru"); !strings.Contains(text, "1) [🎟 Билеты](https://kino.kz/s/1)") {
+		t.Fatalf("ticket label lost: %q", text)
+	}
+}

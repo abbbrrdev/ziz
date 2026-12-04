@@ -217,15 +217,19 @@ func (rm *richManager) showTelegram(ctx context.Context, handle string, options 
 		}
 		return rm.r.tg.SendCard(ctx, chatID, options.Title, rows)
 	}
+	kind, shared := options.LinkKind(), options.SharedURL()
 	for i, it := range options.Items {
 		row := []telegram.InlineButton{{Text: i18n.T(lang, "rich.select_n", i+1), Data: "opt:" + acts[i].ID}}
-		if it.URL != "" {
-			row = append(row, telegram.InlineButton{Text: i18n.T(lang, "rich.tickets_button"), URL: it.URL})
+		if it.URL != "" && shared == "" {
+			row = append(row, telegram.InlineButton{Text: linkLabel(lang, kind, false), URL: it.URL})
 		}
 		if it.MapURL != "" {
 			row = append(row, telegram.InlineButton{Text: i18n.T(lang, "rich.map_button"), URL: it.MapURL})
 		}
 		rows = append(rows, row)
+	}
+	if shared != "" {
+		rows = append(rows, []telegram.InlineButton{{Text: linkLabel(lang, kind, true), URL: shared}})
 	}
 	text := options.Text()
 	if imageURL != "" {
@@ -336,19 +340,35 @@ func (rm *richManager) showWhatsAppGroup(ctx context.Context, msg group.Message,
 	return rm.groups.reply(ctx, ch, msg, optionsWithLinks(options, rm.a.userLang(msg.GroupID)), msg.ReplyTo)
 }
 
+// linkLabel names an item's URL by what the list is (tickets, a product, a
+// place); shared is the single line printed when every item has one URL.
+func linkLabel(lang, kind string, shared bool) string {
+	if kind == rich.KindTickets {
+		return i18n.T(lang, "rich.tickets_button")
+	}
+	if shared {
+		return i18n.T(lang, "rich.link_shared."+kind)
+	}
+	return i18n.T(lang, "rich.link."+kind)
+}
+
 // optionsWithLinks appends any per-item ticket/booking links that
 // Options.Text omits (Telegram shows them as a button instead) and the
 // numbered-reply hint a text-only channel needs instead of buttons.
 func optionsWithLinks(options rich.Options, lang string) string {
 	var b strings.Builder
 	b.WriteString(options.Text())
+	kind, shared := options.LinkKind(), options.SharedURL()
 	for i, it := range options.Items {
-		if it.URL != "" {
-			fmt.Fprintf(&b, "\n%d) [%s](%s)", i+1, i18n.T(lang, "rich.tickets_button"), it.URL)
+		if it.URL != "" && shared == "" {
+			fmt.Fprintf(&b, "\n%d) [%s](%s)", i+1, linkLabel(lang, kind, false), it.URL)
 		}
 		if it.MapURL != "" {
 			fmt.Fprintf(&b, "\n%d) [%s](%s)", i+1, i18n.T(lang, "rich.map_button"), it.MapURL)
 		}
+	}
+	if shared != "" {
+		fmt.Fprintf(&b, "\n[%s](%s)", linkLabel(lang, kind, true), shared)
 	}
 	b.WriteString("\n\n" + i18n.T(lang, "rich.answer_with_number"))
 	return b.String()
