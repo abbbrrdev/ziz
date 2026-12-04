@@ -75,6 +75,9 @@ func (c *confirmManager) Propose(ctx context.Context, owner string, msg *group.M
 // show_options/ask_choice pick) falls back to resolvedMessage exactly as
 // before.
 func (a *app) resolveAction(ctx context.Context, act action.Action) string {
+	if text, handled := a.orderHandoffAction(ctx, act); handled {
+		return text
+	}
 	if a.meetup != nil {
 		if text, handled := a.meetup.bookingChoiceAction(ctx, act); handled {
 			return text

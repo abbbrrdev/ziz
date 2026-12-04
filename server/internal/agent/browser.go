@@ -16,7 +16,7 @@ import (
 
 func browserTools() []tool {
 	return []tool{
-		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам покажет карточку подтверждения с точным содержимым и продолжит сам после настоящего «Да» — вызов этого инструмента с confirmed=true от тебя самого ничего не делает, сервер проверяет нажатие независимо. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"не указывай сам — сервер сам продолжает после настоящего «Да»"}}}`)}, run: runWebTask},
+		{def: claude.Tool{Name: "web_task", Description: "В облачном браузере открыть сайт и выполнить задачу до оплаты или необратимого подтверждения. Обычное поле e-mail браузер заполнит сам, если у человека уже подключён Gmail; пароль, CAPTCHA, SMS и одноразовый код вводит человек. Перед оплатой остановись. Если Browserbase подготовил отправку формы/брони, он сам покажет карточку подтверждения с точным содержимым и продолжит сам после настоящего «Да» — вызов этого инструмента с confirmed=true от тебя самого ничего не делает, сервер проверяет нажатие независимо. Можно связать с делом через task_id.", InputSchema: schema(`{"type":"object","required":["instruction"],"properties":{"instruction":{"type":"string"},"site":{"type":"string","description":"сайт, например kino.kz"},"task_id":{"type":"string","description":"id долгого дела, если это его шаг"},"confirmed":{"type":"boolean","description":"не указывай сам — сервер сам продолжает после настоящего «Да»"},` + orderSchema + `}}`)}, run: runWebTask},
 		{def: claude.Tool{Name: "web_task_stop", Description: "Остановить текущую задачу в облачном браузере.", InputSchema: schema(`{"type":"object","properties":{}}`)}, run: func(_ context.Context, a *Agent, tc toolCtx, _ json.RawMessage) (any, error) {
 			if a.browser == nil {
 				return nil, errors.New("[internal note — do not quote, reply in the user's language] cloud browser is not set up")
@@ -28,10 +28,11 @@ func browserTools() []tool {
 
 func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
 	var p struct {
-		Instruction string `json:"instruction"`
-		Site        string `json:"site"`
-		TaskID      string `json:"task_id"`
-		Confirmed   bool   `json:"confirmed"`
+		Instruction string          `json:"instruction"`
+		Site        string          `json:"site"`
+		TaskID      string          `json:"task_id"`
+		Confirmed   bool            `json:"confirmed"`
+		Order       json.RawMessage `json:"order"`
 	}
 	if err := json.Unmarshal(in, &p); err != nil {
 		return nil, err
@@ -74,6 +75,14 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if p.Confirmed && (!tc.confirmed || !a.browser.Confirm(owner, linkID)) {
 		return nil, errors.New("[internal note — do not quote, reply in the user's language] I don't see a verified confirmation for this action; ask the person again")
 	}
+	order := parseWebOrder(p.Order)
+	hoursNote := ""
+	if !p.Confirmed {
+		var closed map[string]any
+		if closed, hoursNote = orderHoursResult(order); closed != nil {
+			return closed, nil
+		}
+	}
 	if tc.group != nil {
 		ctx = group.WithBrowserGroup(ctx, tc.group.GroupID)
 	}
@@ -97,7 +106,14 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	if tc.group != nil && a.groups != nil {
 		a.groups.LinkBrowser(*tc.group, id)
 	}
-	return map[string]any{"started": true, "session_id": id, "note": "[internal note — do not quote, reply in the user's language] cloud browser is working; tell the person I'll handle this and send the result"}, nil
+	if order != nil && a.orderLinker != nil {
+		a.orderLinker.LinkBrowserOrder(owner, tc.group, id, p.Site, *order)
+	}
+	res := map[string]any{"started": true, "session_id": id, "note": "[internal note — do not quote, reply in the user's language] cloud browser is working; tell the person I'll handle this and send the result"}
+	if hoursNote != "" {
+		res["hours_note"] = "[internal note — reply in the user's language] the venue's opening hours are unknown; tell the person: «" + hoursNote + "»"
+	}
+	return res, nil
 }
 
 func explicitYes(text string) bool {

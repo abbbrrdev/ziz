@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -41,4 +43,28 @@ func waContactName(cli *whatsmeow.Client, jids ...types.JID) string {
 		}
 	}
 	return ""
+}
+
+// groupTitles caches group names by chat JID: one metadata lookup per group
+// per process, so ordinary traffic doesn't hit the network.
+var groupTitles sync.Map
+
+// waGroupTitle is the group's subject, or "" when unknown.
+func waGroupTitle(cli *whatsmeow.Client, chat types.JID) string {
+	key := chat.String()
+	if v, ok := groupTitles.Load(key); ok {
+		return v.(string)
+	}
+	if cli == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	info, err := cli.GetGroupInfo(ctx, chat)
+	if err != nil || info == nil {
+		return "" // retry on a later message
+	}
+	title := strings.TrimSpace(info.Name)
+	groupTitles.Store(key, title)
+	return title
 }

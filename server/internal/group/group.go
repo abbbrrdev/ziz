@@ -31,6 +31,9 @@ type Author struct {
 // GroupID is the durable group handle (tgg:, wag: or img:).
 type Message struct {
 	Channel, GroupID string
+	// GroupTitle is the chat's display name when the channel knows it; used
+	// to make a message moved to a private chat self-contained.
+	GroupTitle       string
 	Author           Author
 	ReplyAuthor      Author
 	MentionedAuthors []Author

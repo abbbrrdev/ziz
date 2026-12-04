@@ -42,7 +42,7 @@ func businessTools() []tool {
 					"business":{"type":"string","description":"название и адрес, например «Хинкальная, Кунаева 10»"},
 					"phone":{"type":"string","description":"WhatsApp заведения (+7…), лучше поле whatsapp из find_places, иначе мобильный из phones"},
 					"purpose":{"type":"string","description":"коротко, чего добиваемся: «столик на 4, сегодня 19:00, на имя Рауан»"},
-					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"},
+					"message":{"type":"string","description":"первое сообщение администратору — вежливо, на «Вы», коротко"},`+orderTimeSchema+`,
 					"task_id":{"type":"string","description":"если это шаг долгого дела (task_create) — его id, чтобы переписка привязалась к делу"}}}`),
 			},
 			run:            runContactBusiness,
@@ -58,7 +58,7 @@ func businessTools() []tool {
 					"phone":{"type":"string","description":"телефон заведения +7…"},
 					"purpose":{"type":"string","description":"чего добиться, со всеми деталями: «столик на 4 человека сегодня в 19:00 на имя Рауан»"},
 					"allowed":{"type":"string","description":"на что можно соглашаться без человека, например «время с 18:30 до 20:00, любой зал»; пусто — ни на что"},
-					"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"},
+					"on_behalf_of":{"type":"string","description":"имя человека, по чьему поручению звоним"},`+orderTimeSchema+`,
 					"task_id":{"type":"string","description":"если это шаг долгого дела (task_create) — его id, чтобы звонок привязался к делу"}}}`),
 			},
 			run: func(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (any, error) {
@@ -346,7 +346,11 @@ func contactBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawM
 	if err := json.Unmarshal(in, &p); err != nil {
 		return "", err
 	}
-	return truncateSummary(fmt.Sprintf("Написать «%s»: «%s»", p.Business, p.Message)), nil
+	warn, err := hoursGate(in)
+	if err != nil {
+		return "", err
+	}
+	return truncateSummary(fmt.Sprintf("Написать «%s»%s: «%s»", p.Business, warn, p.Message)), nil
 }
 
 func callBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMessage) (string, error) {
@@ -371,7 +375,11 @@ func callBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMess
 	if p.Allowed == "" {
 		p.Allowed = "без изменений"
 	}
-	summary := fmt.Sprintf("Позвонить «%s», %s. Цель: %s. Имя: %s. Условия: %s", p.Business, p.Phone, p.Purpose, p.OnBehalfOf, p.Allowed)
+	warn, err := hoursGate(in)
+	if err != nil {
+		return "", err
+	}
+	summary := fmt.Sprintf("Позвонить «%s», %s. Цель: %s. Имя: %s. Условия: %s%s", p.Business, p.Phone, p.Purpose, p.OnBehalfOf, p.Allowed, warn)
 	if len([]rune(summary)) > confirmSummaryMaxRunes {
 		return "", errors.New("[internal note — do not quote, reply in the user's language] call details are too long for the confirmation; shorten them without omitting any agreed detail")
 	}

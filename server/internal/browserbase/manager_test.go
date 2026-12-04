@@ -114,7 +114,7 @@ func TestBrowserbaseStopsForHumanOnlyInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := waitOutcome(t, done)
-			if out.Err != nil || out.HandoffURL == "" || fake.count("act") != 0 {
+			if out.Err != nil || out.HandoffURL == "" || !out.Blocked || fake.count("act") != 0 {
 				t.Fatalf("sensitive page must stop before action: %+v calls=%s", out, fake.text())
 			}
 		})

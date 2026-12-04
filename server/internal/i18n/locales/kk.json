@@ -74,6 +74,7 @@
   "rich.link_shared.product": "📋 Мәзір",
   "rich.link_shared.place": "🌐 Сайт",
   "rich.link_shared.link": "🔗 Сілтеме",
+  "order.handoff_group_note": "Сайтта аккаунтқа кіру керек — тапсырысты қалай жалғастыру туралы %s жеке хатпен жаздым.",
   "rich.map_button": "📍 Картадан",
   "rich.answer_with_number": "Санмен жауап бер.",
   "rich.choice_for_other": "Бұл таңдау %s үшін",
