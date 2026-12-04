@@ -356,7 +356,7 @@ func waGroupJID(message group.Message) (types.JID, error) {
 	return types.ParseJID(strings.TrimPrefix(message.GroupID, "wag:"))
 }
 
-func (g waGroupChannel) Reply(ctx context.Context, message group.Message, text, replyTo string) error {
+func (g waGroupChannel) Reply(ctx context.Context, message group.Message, text, _ string) error {
 	cli := g.channel.currentClient()
 	if cli == nil {
 		return errors.New("whatsapp is not connected")
@@ -365,17 +365,8 @@ func (g waGroupChannel) Reply(ctx context.Context, message group.Message, text, 
 	if err != nil {
 		return err
 	}
-	parts := strings.SplitN(replyTo, "|", 2)
 	text = render.WhatsApp(text)
 	content := &waE2E.Message{Conversation: proto.String(text)}
-	if len(parts) > 0 && parts[0] != "" {
-		contextInfo := &waE2E.ContextInfo{StanzaID: proto.String(parts[0]), RemoteJID: proto.String(chat.String())}
-		if len(parts) == 2 && parts[1] != "" {
-			contextInfo.Participant = proto.String(parts[1])
-		}
-		content.ExtendedTextMessage = &waE2E.ExtendedTextMessage{Text: proto.String(text), ContextInfo: contextInfo}
-		content.Conversation = nil
-	}
 	_, err = cli.SendMessage(ctx, chat, content)
 	return err
 }

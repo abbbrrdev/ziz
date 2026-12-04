@@ -10,6 +10,7 @@ import (
 
 	"github.com/rauan/ziz/internal/browserbase"
 	"github.com/rauan/ziz/internal/config"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/i18n"
 	"github.com/rauan/ziz/internal/mcp"
 )
@@ -54,7 +55,7 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 	}
 	m, err := browserbase.Open(browserbase.Options{
 		SecretKey: a.cfg.SecretKey,
-		Client: a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
+		Client:    a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
 		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
 		OutreachMode: a.cfg.Outreach, Usage: a.usage,
 		// AskConfirmation shows the exact prepared action (docs/security-audit
@@ -67,7 +68,11 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		// pending and resumes from its own remembered summary instead.
 		AskConfirmation: func(ctx context.Context, owner, taskID, summary string) error {
 			lang := a.userLang(owner)
-			if err := r.Send(ctx, owner, i18n.T(lang, "browserbase.ready_to_send", summary)); err != nil {
+			message := i18n.T(lang, "browserbase.ready_to_send", summary)
+			if group.BrowserGroup(ctx) != "" {
+				message = "По задаче из группы нужно ваше личное подтверждение.\n" + message
+			}
+			if err := r.Send(ctx, owner, message); err != nil {
 				return err
 			}
 			if a.confirm == nil {
@@ -85,22 +90,7 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 		return
 	}
 	m.OnDone = func(o browserbase.Outcome) {
-		if o.AwaitingConfirm {
-			return // AskConfirmation already sent the exact summary and the card.
-		}
-		text := strings.TrimSpace(o.Text)
-		if o.Err != nil {
-			text = "Задача остановилась: " + o.Err.Error()
-		}
-		if text == "" {
-			text = "Работа в облачном браузере завершена."
-		}
-		if o.HandoffURL != "" {
-			text += "\nПродолжи сам на сайте: " + o.HandoffURL
-		}
-		if err := r.Send(context.Background(), o.Owner, text); err != nil && !errors.Is(err, context.Canceled) {
-			a.log.Warn("browserbase result send", "err", err)
-		}
+		a.sendBrowserbaseOutcome(context.Background(), r, o)
 	}
 	a.agent.SetBrowser(m)
 	a.browserForget = m.ForgetOwner

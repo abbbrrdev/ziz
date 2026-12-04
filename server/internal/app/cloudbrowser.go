@@ -75,7 +75,8 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		case errors.As(o.Err, &irreversibleBlocked):
 			result = i18n.T(lang, "browser.irreversible_blocked", irreversibleBlocked.Label)
 		case o.Err != nil:
-			result = i18n.T(lang, "browser.task_stopped", o.Err.Error())
+			a.log.Warn("browser task failed", "err", o.Err)
+			result = "Не получилось открыть сайт. Попробуйте ещё раз или предложите другой вариант."
 		}
 		if result == "" {
 			result = i18n.T(lang, "browser.task_done_generic")
@@ -140,7 +141,18 @@ func (a *app) startWebBrowser(ctx context.Context, d *dispatcher, r router, wg *
 		} else {
 			_ = a.store.AppendHistory(o.Owner, store.Turn{Role: "assistant", Text: result, At: time.Now()})
 		}
-		if err := sendBrowserResult(ctx, r, o.Owner, result, o.Screenshot); err != nil {
+		recipient := o.Owner
+		if o.GroupID != "" {
+			recipient = o.GroupID
+			if liveLink != "" {
+				result = "Для продолжения отправил автору запроса ссылку в личку."
+			}
+		}
+		shot := o.Screenshot
+		if o.GroupID != "" {
+			shot = nil
+		}
+		if err := sendBrowserResult(ctx, r, recipient, result, shot); err != nil {
 			a.log.Warn("browser result send", "err", err)
 		}
 	}

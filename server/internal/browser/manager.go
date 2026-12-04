@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/rauan/ziz/internal/group"
 	"log/slog"
 	"sync"
 	"time"
@@ -14,7 +15,7 @@ import (
 const IdleTimeout = 10 * time.Minute
 
 type Outcome struct {
-	ID, Owner, TaskID, URL, PaymentURL, Text string
+	ID, Owner, TaskID, URL, PaymentURL, Text, GroupID string
 	// HandoffReason is empty, or one of RiskReason's/HandoffReason's own
 	// string values (e.g. "payment_url", "password") — a stable code, not
 	// a composed sentence. internal/app/cloudbrowser.go is the only
@@ -25,9 +26,9 @@ type Outcome struct {
 	Err           error
 }
 type taskRun struct {
-	id, owner, taskID string
-	cancel            context.CancelFunc
-	stopRequested     bool
+	id, owner, taskID, groupID string
+	cancel                     context.CancelFunc
+	stopRequested              bool
 }
 
 // AlreadyRunningError gives the agent the active run ID without treating a
@@ -132,7 +133,7 @@ func (m *Manager) StartAt(parent context.Context, owner, taskID, instruction, si
 		m.starting[owner] = true
 	}
 	m.lastUsed[owner] = m.now()
-	m.runs[id] = &taskRun{id: id, owner: owner, taskID: taskID, cancel: cancel}
+	m.runs[id] = &taskRun{id: id, owner: owner, taskID: taskID, groupID: group.BrowserGroup(parent), cancel: cancel}
 	m.wg.Add(1)
 	m.mu.Unlock()
 	go func() {
@@ -177,7 +178,7 @@ func (m *Manager) run(ctx context.Context, id, owner, taskID, instruction, site 
 		}
 	}
 	progress := func(text string) {
-		if m.OnProgress != nil {
+		if m.OnProgress != nil && group.BrowserGroup(ctx) == "" {
 			m.OnProgress(owner, id, text)
 		}
 	}
@@ -276,6 +277,9 @@ func (m *Manager) finish(o Outcome) {
 		delete(m.sessions, o.Owner)
 		delete(m.lastUsed, o.Owner)
 		delete(m.pinUntil, o.Owner)
+	}
+	if run != nil {
+		o.GroupID = run.groupID
 	}
 	silentStop := run != nil && run.stopRequested && errors.Is(o.Err, context.Canceled)
 	m.mu.Unlock()

@@ -108,9 +108,9 @@ func (c *Client) ListTools(ctx context.Context) ([]Tool, error) {
 }
 
 // CallTool invokes a tool and returns its text content, joined with
-// newlines. args may be nil or empty for a tool that takes no arguments.
+// newlines. nil, empty, or JSON null args represent an empty object.
 func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage) (string, error) {
-	if len(args) == 0 {
+	if trimmed := bytes.TrimSpace(args); len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		args = json.RawMessage("{}")
 	}
 	raw, err := c.call(ctx, "tools/call", map[string]any{"name": name, "arguments": json.RawMessage(args)})

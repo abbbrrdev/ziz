@@ -9,12 +9,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/netguard"
 	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/watch"
 )
 
 type run struct {
+	groupID           string
 	id, owner, taskID string
 	cancel            context.CancelFunc
 	reserved          func()
@@ -23,10 +25,10 @@ type run struct {
 }
 
 type pending struct {
-	taskID, site, summary string
-	id                    string
-	started               time.Time
-	timer                 *time.Timer
+	taskID, site, summary, groupID string
+	id                             string
+	started                        time.Time
+	timer                          *time.Timer
 }
 
 // Manager owns one hosted MCP browser session at a time. Browserbase's MCP
@@ -122,6 +124,9 @@ func (m *Manager) StartAt(parent context.Context, owner, taskID, instruction, si
 		}
 		delete(m.pending, owner)
 		site = p.site
+		if p.groupID != "" {
+			parent = group.WithBrowserGroup(parent, p.groupID)
+		}
 	} else {
 		var err error
 		site, err = checkURL(site, m.deny)
@@ -142,7 +147,7 @@ func (m *Manager) StartAt(parent context.Context, owner, taskID, instruction, si
 	if p != nil {
 		started = p.started
 	}
-	m.runs[owner] = &run{id: id, owner: owner, taskID: taskID, cancel: cancel, reserved: reserved, sessionStarted: started}
+	m.runs[owner] = &run{id: id, owner: owner, taskID: taskID, groupID: group.BrowserGroup(parent), cancel: cancel, reserved: reserved, sessionStarted: started}
 	m.mu.Unlock()
 	go m.execute(ctx, id, owner, taskID, instruction, site, p)
 	return id, nil
@@ -248,7 +253,7 @@ func (m *Manager) prepareConfirmation(ctx context.Context, id, owner, taskID, in
 		m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Err: errors.New("не настроено подтверждение кнопкой")}, true)
 		return
 	}
-	pending := &pending{taskID: taskID, site: site, summary: summary, id: id, started: m.now()}
+	pending := &pending{taskID: taskID, site: site, summary: summary, id: id, started: m.now(), groupID: group.BrowserGroup(ctx)}
 	m.mu.Lock()
 	m.pending[owner] = pending
 	pending.timer = time.AfterFunc(SessionTimeout, func() { m.expirePending(owner, id) })
@@ -262,10 +267,10 @@ func (m *Manager) prepareConfirmation(ctx context.Context, id, owner, taskID, in
 		m.mu.Unlock()
 		m.end()
 		m.recordUsage(owner, pending.started)
-		m.done(Outcome{ID: id, Owner: owner, TaskID: taskID, Err: err})
+		m.done(Outcome{ID: id, Owner: owner, TaskID: taskID, GroupID: pending.groupID, Err: err})
 		return
 	}
-	m.done(Outcome{ID: id, Owner: owner, TaskID: taskID, AwaitingConfirm: true})
+	m.done(Outcome{ID: id, Owner: owner, TaskID: taskID, GroupID: pending.groupID, AwaitingConfirm: true})
 }
 
 func (m *Manager) executeConfirmed(ctx context.Context, id, owner, taskID string, p *pending) {
@@ -293,6 +298,7 @@ func (m *Manager) finish(owner string, out Outcome, closeSession bool) {
 	startedMCP := r != nil && r.startedMCP
 	started := m.now()
 	if r != nil {
+		out.GroupID = r.groupID
 		started = r.sessionStarted
 		if !r.startedMCP && r.reserved != nil {
 			r.reserved() // policy/connection failure before a session is created

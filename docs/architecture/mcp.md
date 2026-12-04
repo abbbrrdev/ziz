@@ -8,6 +8,7 @@
   одно SSE-событие (text/event-stream) — клиент понимает оба варианта;
   Mcp-Session-Id из ответа запоминается и уходит в следующие запросы.
   `Connect(ctx, name, url, token)` — хендшейк + список инструментов одним вызовом.
+  `CallTool` передаёт отсутствующие и JSON null аргументы как пустой объект `{}`.
 - Browserbase — специальный сервер `browser`: при `ZIZ_BROWSERBASE=on` он
   подключается отдельно к `https://mcp.browserbase.com/mcp` с
   `ZIZ_MCP_BROWSER_API_KEY`. Его `act`/`navigate` намеренно не попадают в

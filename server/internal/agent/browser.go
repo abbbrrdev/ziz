@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/rauan/ziz/internal/claude"
+	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/task"
 )
 
@@ -72,6 +73,9 @@ func runWebTask(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage) (
 	// own paused session still agrees there's something to resume.
 	if p.Confirmed && (!tc.confirmed || !a.browser.Confirm(owner, linkID)) {
 		return nil, errors.New("[internal note — do not quote, reply in the user's language] I don't see a verified confirmation for this action; ask the person again")
+	}
+	if tc.group != nil {
+		ctx = group.WithBrowserGroup(ctx, tc.group.GroupID)
 	}
 	id, err := a.browser.StartAt(ctx, owner, linkID, p.Instruction, p.Site, p.Confirmed)
 	if err != nil {
