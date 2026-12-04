@@ -75,6 +75,8 @@
   "rich.link_shared.place": "🌐 Сайт",
   "rich.link_shared.link": "🔗 Сілтеме",
   "order.handoff_group_note": "Сайтта аккаунтқа кіру керек — тапсырысты қалай жалғастыру туралы %s жеке хатпен жаздым.",
+  "order.private_question": "%s %s тапсырысы бойынша сұрайды: «%s»\nЖауапты осында жазыңыз — бұл жеке дерек, топқа жазбаймын.",
+  "order.private_forwarded": "%s-ке жібердім ✅ Топқа жазған жоқпын.",
   "rich.map_button": "📍 Картадан",
   "rich.answer_with_number": "Санмен жауап бер.",
   "rich.choice_for_other": "Бұл таңдау %s үшін",

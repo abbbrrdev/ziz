@@ -76,6 +76,8 @@
   "rich.link_shared.place": "🌐 Website",
   "rich.link_shared.link": "🔗 Link",
   "order.handoff_group_note": "The site needs an account login — I messaged %s privately about how to continue the order.",
+  "order.private_question": "%s asks about the order from %s: «%s»\nReply here — it's personal data, I won't post it in the group.",
+  "order.private_forwarded": "Sent to %s ✅ Nothing posted in the group.",
   "rich.map_button": "📍 On the map",
   "rich.answer_with_number": "Reply with a number.",
   "rich.choice_for_other": "This choice is for %s",

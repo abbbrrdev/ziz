@@ -179,7 +179,8 @@ func (a *app) orderHandoffAction(ctx context.Context, act action.Action) (string
 }
 
 // orderOutcome is the hook in sendBrowserbaseOutcome: a blocked site with a
-// linked order becomes the handoff offer; any other outcome just drops the link.
+// linked order becomes the branch choice of the order flow (or, without it,
+// the handoff offer); any other outcome just drops the link.
 func (a *app) orderOutcome(ctx context.Context, r router, o browserbase.Outcome) bool {
 	if a.orders == nil || o.AwaitingConfirm {
 		return false // a paused session resumes under the same id
@@ -190,6 +191,9 @@ func (a *app) orderOutcome(ctx context.Context, r router, o browserbase.Outcome)
 	}
 	if l.site == "" {
 		l.site = o.HandoffURL
+	}
+	if a.orderFlow != nil && a.orderFlow.fromBlockedSite(ctx, l) {
+		return true // Ziz finishes the order itself through the venue's WhatsApp
 	}
 	return a.offerOrderHandoff(ctx, r, l)
 }

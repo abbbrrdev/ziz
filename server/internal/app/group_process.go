@@ -17,6 +17,9 @@ func (m *groupManager) processGroupMessage(ctx context.Context, msg group.Messag
 	if m.handleCollectionSelfReport(ctx, msg) {
 		return
 	}
+	if m.a.orderFlow != nil && len(msg.Image) == 0 && m.a.orderFlow.chatMessage(ctx, msg.GroupID, msg.Author.ID, msg.Text, msg.AddressedToZiz || msg.ReplyToZiz) {
+		return
+	}
 	allowed, smart := m.smartRoute(ctx, ch, msg)
 	if !allowed {
 		return
