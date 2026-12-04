@@ -72,7 +72,7 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("ps=%+v err=%v", ps, err)
 	}
 	p := ps[0] // the one with a phone comes first even though it's farther than nothing
-	if p.Name != "Хинкальная" || p.Address != "Кунаева, 10" || p.WhatsApp != "+77011112233" || len(p.Phones) != 2 ||
+	if p.Name != "Хинкальная" || p.Address != "Кунаева 10" || p.WhatsApp != "+77011112233" || len(p.Phones) != 2 ||
 		p.Phones[1] != "+77172000000" || p.Kind != "ресторан, кухня: грузинская, казахская" || p.URL != "https://www.openstreetmap.org/way/2" {
 		t.Fatalf("place = %+v", p)
 	}

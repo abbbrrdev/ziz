@@ -14,6 +14,8 @@ type Place struct {
 	Name     string   `json:"name"`
 	Kind     string   `json:"kind,omitempty"` // «ресторан, грузинская кухня»
 	Address  string   `json:"address,omitempty"`
+	Landmark string   `json:"landmark,omitempty"` // «ТРЦ Хан Шатыр» — the named mall/business centre the place is in or next to
+	District string   `json:"district,omitempty"` // «район Есиль» — when nothing closer is known
 	Rating   float64  `json:"rating,omitempty"`
 	Reviews  int      `json:"reviews,omitempty"`
 	Phones   []string `json:"phones,omitempty"`

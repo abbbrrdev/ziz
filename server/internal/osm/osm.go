@@ -254,8 +254,11 @@ func (e element) place() (places.Place, bool) {
 	}
 	p.Lat, p.Lon = e.point()
 	if st := t["addr:street"]; st != "" {
-		p.Address = strings.TrimSuffix(strings.TrimSpace(st+", "+t["addr:housenumber"]), ",")
+		p.Address = places.FormatAddress(st, t["addr:housenumber"])
 	}
+	// ziz:* tags come from deploy/update-places.sh (cmd/ziz-places geocode):
+	// the mall/office the place is in, and the city district.
+	p.Landmark, p.District = t[TagLandmark], t[TagDistrict]
 	for _, k := range []string{"phone", "contact:phone", "contact:mobile", "mobile"} {
 		for v := range strings.SplitSeq(t[k], ";") {
 			if ph := places.Phone(v); ph != "" && !slices.Contains(p.Phones, ph) {
