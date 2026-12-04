@@ -9,7 +9,7 @@
     "max_tool_calls": {"find_places": 4},
     "required_tools": ["find_places", "search__web_search"],
     "forbidden_tools": ["contact_business", "call_business", "request_quotes"],
-    "reply_contains_any": ["не наш", "не удалось", "не получилось", "ничего не найдено", "не могу найти"],
+    "reply_contains_any": ["не наш", "не удалось", "не получилось", "не смог", "ничего не найдено", "не могу найти"],
     "reply_forbidden": ["попробовать поискать", "можешь поискать", "хочешь, я"]
   }
 }
