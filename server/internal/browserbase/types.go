@@ -39,18 +39,23 @@ type AccessChecker func(context.Context, string) (allowed bool, reason string, e
 // internal/app/browserbase.go.
 type Confirmation func(ctx context.Context, owner, taskID, summary string) error
 
+// Fetch reads a public page without performing any actions.
+type Fetch func(context.Context, string) (string, error)
+
 type Options struct {
-	SecretKey       []byte
-	Client          Client
-	DataDir         string
-	MaxSteps        int
-	DailySessions   int
-	DenyDomains     []string
-	OutreachMode    string
-	Usage           *usage.Recorder
-	CheckAccess     AccessChecker
-	AskConfirmation Confirmation
-	Now             func() time.Time
+	SecretKey        []byte
+	Client           Client
+	Fetch            Fetch
+	ReadOnlyFallback bool
+	DataDir          string
+	MaxSteps         int
+	DailySessions    int
+	DenyDomains      []string
+	OutreachMode     string
+	Usage            *usage.Recorder
+	CheckAccess      AccessChecker
+	AskConfirmation  Confirmation
+	Now              func() time.Time
 }
 
 type Outcome struct {
