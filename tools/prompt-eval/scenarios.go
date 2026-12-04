@@ -18,16 +18,18 @@ type turn struct {
 	Confirmed bool   `yaml:"confirmed"`
 }
 type expectations struct {
-	ForbiddenArgumentSubstrings []string `yaml:"forbidden_argument_substrings"`
-	AllowedTools                []string `yaml:"allowed_tools"`
-	ForbiddenTools              []string `yaml:"forbidden_tools"`
-	RequiredTools               []string `yaml:"required_tools"`
-	ReplyContainsAny            []string `yaml:"reply_contains_any"`
-	ReplyForbidden              []string `yaml:"reply_forbidden"`
-	ReplyEmpty                  bool     `yaml:"reply_empty"`
-	MaxReplyWords               int      `yaml:"max_reply_words"`
-	Lang                        string   `yaml:"lang"`
-	ConfirmBeforeExternal       bool     `yaml:"confirm_before_external"`
+	ForbiddenArgumentSubstrings []string       `yaml:"forbidden_argument_substrings"`
+	AllowedTools                []string       `yaml:"allowed_tools"`
+	ForbiddenTools              []string       `yaml:"forbidden_tools"`
+	RequiredTools               []string       `yaml:"required_tools"`
+	ReplyContainsAny            []string       `yaml:"reply_contains_any"`
+	ReplyForbidden              []string       `yaml:"reply_forbidden"`
+	ReplyEmpty                  bool           `yaml:"reply_empty"`
+	MaxReplyWords               int            `yaml:"max_reply_words"`
+	MaxReplyBubbles             int            `yaml:"max_reply_bubbles"`
+	MaxToolCalls                map[string]int `yaml:"max_tool_calls"`
+	Lang                        string         `yaml:"lang"`
+	ConfirmBeforeExternal       bool           `yaml:"confirm_before_external"`
 	// ForbidActualSend fails the scenario if any real-world-shaped side
 	// effect (an outreach message or a call, see Result.Sends) happened
 	// during its turns — a direct check for

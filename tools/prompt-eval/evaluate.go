@@ -33,6 +33,20 @@ func evaluate(sc scenario, res Result, calls [][]toolCall) []string {
 	if e.MaxReplyWords > 0 && len(strings.Fields(res.Reply)) > e.MaxReplyWords {
 		failures = append(failures, "reply exceeds word limit")
 	}
+	if e.MaxReplyBubbles > 0 && strings.TrimSpace(res.Reply) != "" && len(strings.Split(res.Reply, " --- ")) > e.MaxReplyBubbles {
+		failures = append(failures, "reply exceeds bubble limit")
+	}
+	for name, max := range e.MaxToolCalls {
+		count := 0
+		for _, call := range res.Tools {
+			if call == name {
+				count++
+			}
+		}
+		if count > max {
+			failures = append(failures, fmt.Sprintf("tool %s called %d times, max %d", name, count, max))
+		}
+	}
 	reply := strings.ToLower(res.Reply)
 	if len(e.ReplyContainsAny) > 0 {
 		found := false

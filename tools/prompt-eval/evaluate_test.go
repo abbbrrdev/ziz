@@ -138,3 +138,13 @@ func TestEvaluateReplyLengthAndSilence(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateSearchLimits(t *testing.T) {
+	sc := scenario{Expect: expectations{MaxReplyBubbles: 1, MaxToolCalls: map[string]int{"find_places": 4}}}
+	if failures := evaluate(sc, Result{Reply: "Не нашёл --- Попробовать?", Tools: []string{"find_places", "find_places", "find_places", "find_places", "find_places"}}, nil); len(failures) != 2 {
+		t.Fatalf("expected bubble and search limit failures, got %v", failures)
+	}
+	if failures := evaluate(sc, Result{Reply: "Не нашёл", Tools: []string{"find_places"}}, nil); len(failures) != 0 {
+		t.Fatalf("unexpected failures: %v", failures)
+	}
+}
