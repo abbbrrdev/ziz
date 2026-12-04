@@ -137,6 +137,35 @@ func testHandshakeAndCall(t *testing.T, sse bool) {
 func TestHandshakeAndCallJSON(t *testing.T) { testHandshakeAndCall(t, false) }
 func TestHandshakeAndCallSSE(t *testing.T)  { testHandshakeAndCall(t, true) }
 
+func TestCallToolArgumentsSerialization(t *testing.T) {
+	f := &fakeServer{}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	c := New("test", srv.URL, "")
+	c.HTTP = srv.Client()
+	for _, tc := range []struct {
+		name string
+		args json.RawMessage
+		want string
+	}{
+		{"nil", nil, `{}`},
+		{"empty", json.RawMessage{}, `{}`},
+		{"null", json.RawMessage(`null`), `{}`},
+		{"padded null", json.RawMessage(" \n null \t"), `{}`},
+		{"object", json.RawMessage(`{"query":"cake"}`), `{"query":"cake"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := c.CallTool(context.Background(), "web_search", tc.args); err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(f.calls[len(f.calls)-1]["arguments"])
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("arguments = %s, err = %v; want %s", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestConnectUnreachable(t *testing.T) {
 	if _, _, err := Connect(context.Background(), "search", "http://127.0.0.1:1", ""); err == nil {
 		t.Fatal("expected a connection error")
