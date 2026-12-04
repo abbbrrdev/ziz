@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rauan/ziz/internal/claude"
 	"github.com/rauan/ziz/internal/group"
 )
 
@@ -74,6 +75,9 @@ func (a *Agent) invoke(ctx context.Context, tc toolCtx, name string, t tool, inp
 	if err := a.confirmGate.Propose(ctx, tc.handle, tc.group, name, summary, tc.taskID, input); err != nil {
 		return nil, err
 	}
+	// The confirmation card is the reply: without this, the model's
+	// intentionally empty text makes Handle append a stray "👍" after it.
+	claude.TurnFrom(ctx).MarkCardShown("[internal note — do not quote, reply in the user's language] [showed confirmation: " + summary + "]")
 	var out any
 	_ = json.Unmarshal([]byte(confirmedShown), &out)
 	return out, nil

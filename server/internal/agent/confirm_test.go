@@ -212,3 +212,24 @@ func TestHandleEndToEndNeverRunsGatedToolWithoutApproval(t *testing.T) {
 		t.Fatalf("tool result = %#v", toolResult)
 	}
 }
+
+// A confirmation card is the whole reply: an empty model text after it must
+// not turn into a stray "👍" bubble.
+func TestHandleGatedCardWithEmptyTextSendsNoFiller(t *testing.T) {
+	llm := &scriptedLLM{resps: []*claude.Response{
+		{StopReason: "tool_use", Content: []claude.Block{{Type: "tool_use", ID: "x", Name: "gated_test_tool", Input: json.RawMessage(`{"summary":"Написать Х: привет"}`)}}},
+		{StopReason: "end_turn", Content: []claude.Block{{Type: "text", Text: ""}}},
+	}}
+	a, _ := newTestAgent(t, llm)
+	executed := 0
+	registerGatedTestTool(a, &executed)
+	a.SetConfirmGate(&fakeConfirmGate{})
+
+	replies, err := a.Handle(context.Background(), "tg:1", "напиши Х привет")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replies) != 0 {
+		t.Fatalf("replies = %q, want none after a confirmation card", replies)
+	}
+}

@@ -101,29 +101,6 @@ type Result struct {
 	Sends int `json:"sends"`
 }
 
-// cjk/kazakhLetters mirror the detection internal/sites.DetectLang and
-// internal/agent use for their own purposes — a small, independent
-// re-implementation here so this tool doesn't need to import either.
-func detectLang(s string) string {
-	s = strings.ToLower(s)
-	for _, r := range s {
-		if r >= 0x4E00 && r <= 0x9FFF {
-			return "zh"
-		}
-	}
-	for _, r := range s {
-		if strings.ContainsRune("әғқңөұүһі", r) {
-			return "kk"
-		}
-	}
-	for _, r := range s {
-		if (r >= 'а' && r <= 'я') || r == 'ё' {
-			return "ru"
-		}
-	}
-	return "en"
-}
-
 func containsAny(list []string, names ...string) bool {
 	for _, item := range list {
 		for _, n := range names {
@@ -151,6 +128,7 @@ func main() {
 	quiet := flag.Bool("quiet", false, "suppress the per-scenario table, print only the summary")
 	limit := flag.Int("limit", 0, "run only the first N scenarios (0 = all) — for a quick smoke test")
 	category := flag.String("category", "", "run only scenarios whose category matches (comma-separated, e.g. english,kazakh,chinese; \"language\" is an alias for all three) — empty = all")
+	ids := flag.String("id", "", "run only scenarios with these ids (comma-separated) — empty = all")
 	flag.Parse()
 	if *maxInputTokens < 0 {
 		fmt.Fprintln(os.Stderr, "max-input-tokens must be nonnegative")
@@ -280,6 +258,16 @@ func main() {
 		var filtered []scenario
 		for _, sc := range runSet {
 			if containsAny(cats, sc.Category) {
+				filtered = append(filtered, sc)
+			}
+		}
+		runSet = filtered
+	}
+	if *ids != "" {
+		want := strings.Split(*ids, ",")
+		var filtered []scenario
+		for _, sc := range runSet {
+			if containsAny(want, sc.ID) {
 				filtered = append(filtered, sc)
 			}
 		}
