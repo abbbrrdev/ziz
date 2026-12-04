@@ -18,7 +18,7 @@ func TestBuildQuery(t *testing.T) {
 	if !ok {
 		t.Fatal("not ok")
 	}
-	for _, want := range []string{`["amenity"="restaurant"]`, `[~"^(cuisine|name|name:ru)$"~"georgian|грузинский",i]`, `"кунаева"`, `(around:20000,51.13,71.43)`} {
+	for _, want := range []string{`["amenity"="restaurant"]`, `[~"^(cuisine|name|name:ru)$"~"georgian|грузинский",i]`, `"к[- ]?у[- ]?н`, `(around:20000,51.13,71.43)`} {
 		if !strings.Contains(q, want) {
 			t.Errorf("query lacks %s:\n%s", want, q)
 		}
@@ -37,7 +37,7 @@ func TestBuildQuery(t *testing.T) {
 		t.Errorf("name query:\n%s", q)
 	}
 	q, _ = build("Rumi", 0, 0, 1000) // just a name → search everywhere by name
-	if !strings.Contains(q, `["shop"]`) || !strings.Contains(q, "rumi") {
+	if !strings.Contains(q, `["shop"]`) || !strings.Contains(q, "r[- ]?u[- ]?m[- ]?i") {
 		t.Errorf("name query:\n%s", q)
 	}
 	if _, ok := build("в на", 0, 0, 1000); ok {

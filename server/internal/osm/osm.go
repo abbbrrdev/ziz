@@ -39,6 +39,7 @@ type category struct {
 }
 
 var categories = []category{
+	{[]string{"кондитер", "торт", "пирожн", "сладост", "пекар", "булочн", "выпечк", "bakery", "baker", "confectionery", "cake", "pastry"}, "shop", []string{"bakery", "confectionery", "pastry"}},
 	{[]string{"ресторан", "restaurant", "поесть", "поужин", "пообед"}, "amenity", []string{"restaurant"}},
 	{[]string{"кафе", "cafe", "кофейн", "кофе", "coffee"}, "amenity", []string{"cafe"}},
 	{[]string{"бар", "паб", "pub", "bar"}, "amenity", []string{"bar", "pub"}},
@@ -78,7 +79,7 @@ var cuisines = []struct {
 
 var stopwords = map[string]bool{"в": true, "на": true, "и": true, "с": true, "рядом": true, "недалеко": true, "хороший": true,
 	"хорошее": true, "лучший": true, "где": true, "кухня": true, "кухни": true, "кухней": true, "место": true, "заведение": true,
-	"поблизости": true, "около": true, "возле": true, "центр": true, "центре": true, "сегодня": true, "вечером": true}
+	"заказ": true, "заказу": true, "поблизости": true, "около": true, "возле": true, "центр": true, "центре": true, "сегодня": true, "вечером": true}
 
 // spec is a parsed query: «грузинский ресторан на Кунаева» →
 // category restaurant, cuisine georgian (or «грузинский» in the name), name/street «кунаева».
@@ -110,8 +111,8 @@ func parseQuery(query string) (spec, bool) {
 				matched = true
 			}
 		}
-		if !matched && !stopwords[w] && len([]rune(w)) >= 3 {
-			s.name = append(s.name, regexp.QuoteMeta(w))
+		if !matched && !stopwords[w] && (len([]rune(w)) >= 3 || len(w) >= 2 && w[0] >= '0' && w[0] <= '9') {
+			s.name = append(s.name, strings.Join(namePatterns(w), "|"))
 		}
 	}
 	if len(s.cuisine) > 0 && len(s.cats) == 0 {
@@ -137,14 +138,15 @@ func hasStem(w string, stems []string) bool {
 
 var (
 	cuisineKeys = []string{"cuisine", "name", "name:ru"}
-	nameKeys    = []string{"name", "name:ru", "name:kk", "addr:street", "brand"}
+	nameKeys    = []string{"name", "name:ru", "name:kk", "addr:street", "addr:housenumber", "brand"}
 	kindKeys    = []string{"amenity", "shop", "leisure", "tourism"}
 )
 
 // matcher checks tags against a spec (for the local extract).
 type matcher struct {
-	cats            []category
-	cuisine, nameRe *regexp.Regexp
+	cats    []category
+	cuisine *regexp.Regexp
+	nameRe  []*regexp.Regexp
 }
 
 func (s spec) matcher() matcher {
@@ -152,8 +154,8 @@ func (s spec) matcher() matcher {
 	if len(s.cuisine) > 0 {
 		m.cuisine = regexp.MustCompile("(?i)" + strings.Join(s.cuisine, "|"))
 	}
-	if len(s.name) > 0 {
-		m.nameRe = regexp.MustCompile("(?i)" + strings.Join(s.name, "|"))
+	for _, name := range s.name {
+		m.nameRe = append(m.nameRe, regexp.MustCompile("(?i)"+name))
 	}
 	return m
 }
@@ -170,13 +172,17 @@ func (m matcher) match(t map[string]string) bool {
 		return false
 	}
 	anyKey := func(re *regexp.Regexp, keys []string) bool {
-		return slices.ContainsFunc(keys, func(k string) bool { return t[k] != "" && re.MatchString(t[k]) })
+		return slices.ContainsFunc(keys, func(k string) bool {
+			return t[k] != "" && (re.MatchString(t[k]) || re.MatchString(cyrToLatin.Replace(strings.ToLower(t[k]))))
+		})
 	}
 	if m.cuisine != nil && !anyKey(m.cuisine, cuisineKeys) {
 		return false
 	}
-	if m.nameRe != nil && !anyKey(m.nameRe, nameKeys) {
-		return false
+	for _, re := range m.nameRe {
+		if !anyKey(re, nameKeys) {
+			return false
+		}
 	}
 	return true
 }
@@ -187,9 +193,9 @@ func (s spec) overpass(lat, lon float64, radius int) string {
 	if len(s.cuisine) > 0 {
 		extra += fmt.Sprintf(`[~"^(%s)$"~"%s",i]`, strings.Join(cuisineKeys, "|"), strings.Join(s.cuisine, "|"))
 	}
-	if len(s.name) > 0 {
-		// a street or district name doesn't match the place's name — search it in the address too
-		extra += fmt.Sprintf(`[~"^(%s)$"~"%s",i]`, strings.Join(nameKeys, "|"), strings.Join(s.name, "|"))
+	for _, name := range s.name {
+		// Each word may occur in a different tag, including the address.
+		extra += fmt.Sprintf(`[~"^(%s)$"~"%s",i]`, strings.Join(nameKeys, "|"), name)
 	}
 	var filters []string
 	for _, c := range s.cats {
@@ -295,6 +301,7 @@ var labels = map[string]string{
 	"hookah_lounge": "кальянная", "hairdresser": "парикмахерская", "beauty": "салон красоты",
 	"car_wash": "автомойка", "car_repair": "автосервис", "tyres": "шиномонтаж", "dentist": "стоматология",
 	"fitness_centre": "фитнес", "sauna": "сауна", "hotel": "гостиница",
+	"bakery": "пекарня", "confectionery": "кондитерская", "pastry": "кондитерская",
 }
 
 func kind(t map[string]string) string {

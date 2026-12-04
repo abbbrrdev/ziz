@@ -10,7 +10,7 @@ IMESSAGE_RELAY_BINARY ?= $(IMESSAGE_RELAY_DIR)/ziz
 IMESSAGE_RELAY_CHAT_DB ?= $(HOME)/Library/Messages/chat.db
 IMESSAGE_RELAY_LABEL ?= kz.ziz.imessage-relay
 
-.PHONY: test server deploy macos windows imessage-relay-update
+.PHONY: test server deploy macos windows imessage-relay-update places-update
 
 test:      ## проверки сервера и Windows-клиента
 	cd server && go vet ./... && go test ./...
@@ -21,6 +21,10 @@ server:    ## собрать сервер для Linux (с WhatsApp) → server/
 
 deploy:    ## выкатить сервер: make deploy [HOST=user@host]
 	cd server && deploy/deploy-server.sh $(HOST)
+
+places-update: ## обновить справочник OSM Казахстана на сервере (Астана, Алматы и другие города)
+	scp server/deploy/update-places.sh $(HOST):/tmp/ziz-update-places.sh
+	ssh -t $(HOST) bash /tmp/ziz-update-places.sh --install
 
 macos:     ## собрать Ziz для Mac → macos/build/Ziz.app (нужен Xcode)
 	macos/build.sh

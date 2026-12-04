@@ -189,5 +189,8 @@ func (f Finder) Search(ctx context.Context, query string, lat, lon float64, radi
 	if oerr != nil {
 		return nil, errors.Join(err, oerr)
 	}
+	if len(res) == 0 {
+		return nil, errors.Join(err, errors.New("overpass: пустой ответ при недоступной локальной выгрузке; попробуйте веб-поиск"))
+	}
 	return res, nil
 }
