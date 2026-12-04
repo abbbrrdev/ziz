@@ -53,12 +53,23 @@ type Branch struct {
 	WhatsApp bool   `json:"whatsapp,omitempty"` // Phone is a WhatsApp number
 	Hours    string `json:"hours,omitempty"`    // as the directory gives it
 	URL      string `json:"url,omitempty"`
+
+	Landmark string  `json:"landmark,omitempty"` // «ТРЦ Хан Шатыр»
+	District string  `json:"district,omitempty"` // «район Есиль»
+	Lat      float64 `json:"lat,omitempty"`
+	Lon      float64 `json:"lon,omitempty"`
+	// DistKm is the distance from the location the author shared for this
+	// order (the coordinates themselves are never stored); 0 = unknown.
+	DistKm float64 `json:"dist_km,omitempty"`
 }
 
-// Label is «Сарайшык 5» — the address, or the name when there is none.
+// Label is «Сарайшык 5» — the address; else the mall it is in, the
+// district, or the name when nothing else is known.
 func (b Branch) Label() string {
-	if a := strings.TrimSpace(b.Address); a != "" {
-		return a
+	for _, s := range []string{b.Address, b.Landmark, b.District} {
+		if s = strings.TrimSpace(s); s != "" {
+			return s
+		}
 	}
 	return strings.TrimSpace(b.Name)
 }
@@ -84,6 +95,8 @@ type Order struct {
 	Notes       string `json:"notes,omitempty"`
 
 	Branches []Branch `json:"branches,omitempty"`
+	Page     int      `json:"page,omitempty"`     // which ListMax-long page of the branch list is shown
+	District string   `json:"district,omitempty"` // the branch list is limited to this district
 	Branch   *Branch  `json:"branch,omitempty"`
 	Via      string   `json:"via,omitempty"` // ChannelWhatsApp | ChannelCall
 	ThreadID string   `json:"thread_id,omitempty"`
@@ -233,6 +246,11 @@ func (s *Store) WaitingAuthor(chat, author string) (Order, bool) {
 	return s.one(func(o *Order) bool {
 		return o.Chat == chat && o.Author == author && o.WaitsForAuthor() && !o.AskedPrivately
 	})
+}
+
+// Choosing is the author's newest order in chat still waiting for a branch.
+func (s *Store) Choosing(chat, author string) (Order, bool) {
+	return s.one(func(o *Order) bool { return o.Chat == chat && o.Author == author && o.Status == ChoosingBranch })
 }
 
 // WaitingPrivately is the newest order whose question went to author's DM.

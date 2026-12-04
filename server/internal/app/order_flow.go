@@ -13,7 +13,6 @@ import (
 	"github.com/rauan/ziz/internal/agent"
 	"github.com/rauan/ziz/internal/group"
 	"github.com/rauan/ziz/internal/orderflow"
-	"github.com/rauan/ziz/internal/rich"
 	"github.com/rauan/ziz/internal/store"
 )
 
@@ -94,33 +93,6 @@ func (f *orderFlowManager) BeginOrder(ctx context.Context, grp *group.Message, o
 	return f.showBranches(ctx, o, grp)
 }
 
-func (f *orderFlowManager) showBranches(ctx context.Context, o orderflow.Order, grp *group.Message) error {
-	if grp == nil {
-		grp = orderFlowCtx{o}.groupMessage()
-	}
-	if len(o.Branches) == 1 {
-		f.say(ctx, o.Chat, orderflow.BranchesText(o.Business, o.City, o.Branches))
-		return f.pickBranch(ctx, o, 0)
-	}
-	items := make([]rich.Option, len(o.Branches))
-	for i, b := range o.Branches {
-		sub := b.Hours
-		if b.Phone != "" {
-			sub = strings.Trim(sub+" · "+b.Phone, " ·")
-		}
-		items[i] = rich.Option{Title: trimRunes(b.Label(), 110), Subtitle: trimRunes(sub, 300), Choice: fmt.Sprintf("order_branch:%s:%d", o.ID, i)}
-	}
-	header := orderflow.BranchesText(o.Business, o.City, o.Branches)
-	title, _, _ := strings.Cut(header, ":")
-	title = trimRunes(title+" — с какой забираете?", 160)
-	if _, err := f.a.confirm.rich.showOptions(ctx, o.Chat, grp, rich.Options{Title: title, Items: items}, "order_branch"); err != nil && err != rich.ErrAlreadyShown {
-		f.say(ctx, o.Chat, header) // no card on this channel — the numbered text still works with «ответьте цифрой»
-		return nil
-	}
-	_ = f.a.store.AppendHistory(o.Chat, store.Turn{Role: "assistant", Text: header, At: f.a.now()})
-	return nil
-}
-
 func (f *orderFlowManager) OrderStatus(chat string) string {
 	var lines []string
 	for _, o := range f.store.Active(chat) {
@@ -190,6 +162,9 @@ func (f *orderFlowManager) orderAction(ctx context.Context, act action.Action) (
 	}
 	done := "[internal note — do not quote, reply in the user's language] the next step of the order is already in the chat; reply with nothing or one very short line"
 	if kind == "order_branch" {
+		if arg == "more" {
+			return done, f.morePage(ctx, o) == nil
+		}
 		i, err := strconv.Atoi(arg)
 		if err != nil || i < 0 || i >= len(o.Branches) {
 			return "[internal note — do not quote, reply in the user's language] unknown branch; ask again", true
@@ -297,6 +272,7 @@ func (f *orderFlowManager) otherBranch(ctx context.Context, o orderflow.Order) e
 	}
 	o, err := f.store.Update(o.ID, func(o *orderflow.Order) error {
 		o.Branches, o.Branch, o.ThreadID, o.Status = rest, nil, "", orderflow.ChoosingBranch
+		o.Page, o.District = 0, ""
 		o.Reminded, o.ZizCount, o.FirstSentAt, o.LastZizAt = false, 0, time.Time{}, time.Time{}
 		return nil
 	})

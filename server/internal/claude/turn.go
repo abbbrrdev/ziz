@@ -25,6 +25,9 @@ type Turn struct {
 	// choice, arriving as an ordinary message — still has whatever the card
 	// offered (titles, buy/booking URLs) to resolve against.
 	cardSummary string
+	// cardFinal: the card is the whole answer (order_branches' branch list) —
+	// any text the model adds after it («выберите, список выше») is dropped.
+	cardFinal bool
 }
 
 // MarkCardShown records that an interactive card (show_options/ask_choice)
@@ -35,6 +38,17 @@ func (t *Turn) MarkCardShown(summary string) {
 		t.cardSummary = summary
 	}
 }
+
+// MarkCardFinal is MarkCardShown for a card that fully answers the turn:
+// the model's own text after it is not sent.
+func (t *Turn) MarkCardFinal(summary string) {
+	if t != nil && summary != "" {
+		t.cardSummary, t.cardFinal = summary, true
+	}
+}
+
+// CardFinal reports whether MarkCardFinal was called this turn.
+func (t *Turn) CardFinal() bool { return t != nil && t.cardFinal }
 
 // CardShown reports whether MarkCardShown was called this turn.
 func (t *Turn) CardShown() bool {

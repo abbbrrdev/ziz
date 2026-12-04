@@ -66,6 +66,9 @@ func (a *Agent) HandleGroup(ctx context.Context, message group.Message) ([]strin
 	}
 	reply = strings.TrimSpace(reply)
 	t := claude.TurnFrom(ctx)
+	if t.CardFinal() {
+		reply = "" // the card is the answer; no «список уже выше» after it
+	}
 	historyText, sendReply := reply, true
 	if reply == "" {
 		if t.CardShown() {
@@ -173,6 +176,9 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 	}
 	reply = strings.TrimSpace(gov.RedactSensitive(reply))
 	t := claude.TurnFrom(ctx)
+	if t.CardFinal() {
+		reply = "" // the card is the answer; no «список уже выше» after it
+	}
 	historyText, sendReply := reply, true
 	if reply == "" {
 		if t.CardShown() {

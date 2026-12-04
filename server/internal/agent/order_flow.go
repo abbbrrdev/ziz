@@ -105,9 +105,9 @@ func runOrderBranches(ctx context.Context, a *Agent, tc toolCtx, in json.RawMess
 	if err := a.orderFlow.BeginOrder(ctx, tc.group, o); err != nil {
 		return nil, err
 	}
-	claude.TurnFrom(ctx).MarkCardShown(orderflow.BranchesText(o.Business, o.City, branches))
+	claude.TurnFrom(ctx).MarkCardFinal(orderflow.BranchesText(o.Business, o.City, branches))
 	return map[string]any{"found": len(branches), "shown": true,
-		"note": "[internal note — do not quote, reply in the user's language] the branch list with the question «с какой забираете?» is already in the chat. Don't repeat it; reply with nothing or one very short line."}, nil
+		"note": "[internal note — do not quote] the branch list with the question «с какой забираете?» is already in the chat and is the whole reply. Reply with an empty message — any text you write now is not sent."}, nil
 }
 
 // ChainBranches is order_branches' search for internal/app (a blocked site
