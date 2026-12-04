@@ -10,17 +10,20 @@ import (
 
 // Collection tracks declared contributions only; it never moves or verifies money.
 type Collection struct {
-	ID            string                  `json:"id"`
-	GroupID       string                  `json:"group_id"`
-	RecipientName string                  `json:"recipient_name,omitempty"`
-	RecipientID   string                  `json:"recipient_id"`
-	Amount        float64                 `json:"amount"`
-	CreatorID     string                  `json:"creator_id"`
-	Title         string                  `json:"title"`
-	Participants  []CollectionParticipant `json:"participants"`
-	Reminders     bool                    `json:"reminders"`
-	Closed        bool                    `json:"closed"`
-	Created       time.Time               `json:"created"`
+	ID              string                  `json:"id"`
+	GroupID         string                  `json:"group_id"`
+	RecipientName   string                  `json:"recipient_name,omitempty"`
+	RecipientID     string                  `json:"recipient_id"`
+	Amount          float64                 `json:"amount"`
+	CreatorID       string                  `json:"creator_id"`
+	Title           string                  `json:"title"`
+	MembersComplete bool                    `json:"members_complete"`
+	Participants    []CollectionParticipant `json:"participants"`
+	ReminderCount   int                     `json:"reminder_count,omitempty"`
+	LastReminderAt  time.Time               `json:"last_reminder_at,omitempty"`
+	Reminders       bool                    `json:"reminders"`
+	Closed          bool                    `json:"closed"`
+	Created         time.Time               `json:"created"`
 }
 type CollectionParticipant struct {
 	Name         string    `json:"name"`
@@ -86,20 +89,33 @@ func (s *Store) MarkCollection(groupID, id string, author Author, target string)
 		self := target == ""
 		if self {
 			target = author.Name
-		} else if author.ID != c.RecipientID {
-			return Collection{}, errors.New("отметить другого может только получатель")
+		} else {
+			return Collection{}, errors.New("для отметки другого нужен проверенный ID участника")
 		}
 		target = strings.TrimSpace(target)
-		if author.ID != c.CreatorID && target == "" {
+		if !self && target == "" {
 			return Collection{}, errors.New("автор неизвестен")
 		}
+		if self {
+			for j := range c.Participants {
+				if c.Participants[j].AuthorID == author.ID {
+					old := c.Participants[j]
+					c.Participants[j].Paid = true
+					if err := s.saveLocked(); err != nil {
+						c.Participants[j] = old
+						return Collection{}, err
+					}
+					return cloneCollection(*c), nil
+				}
+			}
+		}
 		for j := range c.Participants {
-			if (strings.EqualFold(c.Participants[j].Name, target) && target != "") || (target == author.Name && c.Participants[j].AuthorID == author.ID && author.ID != "") {
-				if target == author.Name && c.Participants[j].AuthorID != "" && c.Participants[j].AuthorID != author.ID {
+			if (self && c.Participants[j].AuthorID == author.ID) || (strings.EqualFold(c.Participants[j].Name, target) && target != "") {
+				if self && c.Participants[j].AuthorID != "" && c.Participants[j].AuthorID != author.ID {
 					return Collection{}, errors.New("имя уже связано с другим участником")
 				}
 				old := c.Participants[j]
-				if target == author.Name {
+				if self {
 					c.Participants[j].AuthorID = author.ID
 				}
 				c.Participants[j].Paid = true

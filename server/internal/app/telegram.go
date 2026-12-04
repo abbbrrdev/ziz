@@ -22,6 +22,7 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		usernames := newTelegramUsernameIndex()
 		// Skip what piled up while Ziz was offline for long; answer recent messages.
 		for m := range r.tg.Poll(ctx, time.Now().Add(-10*time.Minute)) {
 			if a.business != nil && m.BusinessConnection != nil {
@@ -147,6 +148,14 @@ func (a *app) startTelegram(ctx context.Context, d *dispatcher, r router, groups
 						continue
 					}
 					msg := group.Message{Channel: "telegram", GroupID: groupID, Author: group.Author{ID: fmt.Sprintf("tg:%d", m.UserID), Name: firstNonEmpty(m.FirstName, m.Username)}, Text: text, At: m.Date, AddressedToZiz: mentioned || command || imessageStartsWithZiz(text), ReplyToZiz: m.ReplyToBot && a.telegramBot != "" && strings.EqualFold(m.ReplyToUsername, a.telegramBot), QuotedText: m.ReplyText, ReplyTo: strconv.FormatInt(m.MessageID, 10)}
+					usernames.observe(groupID, msg.Author, m.Username)
+					msg.MentionedAuthors = append(msg.MentionedAuthors, usernames.resolve(groupID, m.MentionedUsernames)...)
+					if m.ReplyAuthor.ID != 0 {
+						msg.ReplyAuthor = group.Author{ID: fmt.Sprintf("tg:%d", m.ReplyAuthor.ID), Name: firstNonEmpty(m.ReplyAuthor.FirstName, m.ReplyAuthor.Username)}
+					}
+					for _, user := range m.MentionedUsers {
+						msg.MentionedAuthors = append(msg.MentionedAuthors, group.Author{ID: fmt.Sprintf("tg:%d", user.ID), Name: firstNonEmpty(user.FirstName, user.Username)})
+					}
 					if m.Photo != nil && (msg.AddressedToZiz || msg.ReplyToZiz) {
 						if image, err := r.tg.DownloadFile(ctx, m.Photo.FileID); err == nil {
 							msg.Image, msg.ImageMIME = image, m.Photo.MIME

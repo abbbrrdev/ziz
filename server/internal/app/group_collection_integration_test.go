@@ -71,7 +71,41 @@ func TestGroupCollectionMentionIgnoresUnaddressedSelfReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Participants) != 0 {
-		t.Fatalf("unaddressed report recorded: %+v", got.Participants)
+	for _, participant := range got.Participants {
+		if participant.Paid {
+			t.Fatalf("unaddressed report recorded: %+v", got.Participants)
+		}
+	}
+}
+
+func TestGroupCollectionRecipientMustBeChannelIdentified(t *testing.T) {
+	m, _, _, cancel := newGroupTestManager(t, "live")
+	defer cancel()
+	ctx := context.Background()
+	creator := group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:1", Name: "Создатель"}}
+	result, err := m.CollectionAction(ctx, creator, "create", "", "Подарок", "", "Аня", 1000, []string{"Бек"}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := result.(group.Collection).ID
+	if _, err = m.CollectionAction(ctx, creator, "bind_recipient", id, "", "", "", 0, nil, "", false); err == nil {
+		t.Fatal("unidentified recipient accepted")
+	}
+	creator.ReplyAuthor = group.Author{ID: "tg:2", Name: "Аня"}
+	intruder := creator
+	intruder.Author.ID = "tg:3"
+	if _, err = m.CollectionAction(ctx, intruder, "bind_recipient", id, "", "", "", 0, nil, "", false); err == nil {
+		t.Fatal("non-creator bound recipient")
+	}
+	if _, err = m.CollectionAction(ctx, creator, "bind_recipient", id, "", "", "", 0, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+	recipient := group.Message{Channel: "telegram", GroupID: "tgg:1", Author: group.Author{ID: "tg:2", Name: "Аня"}, ReplyAuthor: group.Author{ID: "tg:4", Name: "Бек"}}
+	if _, err = m.CollectionAction(ctx, recipient, "mark", id, "", "", "", 0, nil, "Бек", false); err != nil {
+		t.Fatal(err)
+	}
+	creator.MentionedAuthors = []group.Author{{ID: "tg:4", Name: "Другой"}}
+	if _, err = m.CollectionAction(ctx, creator, "bind_recipient", id, "", "", "", 0, nil, "", false); err == nil {
+		t.Fatal("ambiguous recipient accepted")
 	}
 }

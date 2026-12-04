@@ -45,7 +45,7 @@ func TestCollectionLifecycleAndEncryptedPersistence(t *testing.T) {
 	if err != nil || len(names) != 1 {
 		t.Fatalf("after restart: %v %v", names, err)
 	}
-	if _, err = s.MarkCollection("group-a", c.ID, Author{ID: "owner"}, "Бек"); err != nil {
+	if _, err = s.MarkCollectionMember("group-a", c.ID, "owner", Author{ID: "bek", Name: "Бек"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.CloseCollection("group-a", c.ID, "owner"); err != nil {
@@ -89,7 +89,7 @@ func TestCollectionRecipientAndPaymentData(t *testing.T) {
 	if _, err = s.MarkCollection("g", c.ID, Author{ID: "creator"}, "Аня"); err == nil {
 		t.Fatal("creator is not recipient")
 	}
-	if _, err = s.MarkCollection("g", c.ID, Author{ID: "recipient"}, "Аня"); err != nil {
+	if _, err = s.MarkCollectionMember("g", c.ID, "recipient", Author{ID: "anya", Name: "Аня"}); err != nil {
 		t.Fatal(err)
 	}
 }

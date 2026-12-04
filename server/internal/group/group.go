@@ -32,6 +32,10 @@ type Author struct {
 type Message struct {
 	Channel, GroupID string
 	Author           Author
+	ReplyAuthor      Author
+	MentionedAuthors []Author
+	Members          []Author
+	MembersComplete  bool
 	Text             string
 	// At is the channel-provided creation time when it is available. History
 	// uses it for its strict retention window; it is never persisted by Store.
@@ -92,10 +96,11 @@ type Result struct {
 }
 
 type disk struct {
-	Polls       []Poll                `json:"polls"`
-	Bills       []Bill                `json:"bills,omitempty"`
-	Collections []Collection          `json:"collections,omitempty"`
-	Groups      map[string]GroupState `json:"groups,omitempty"`
+	KnownMembers map[string]map[string]Author `json:"known_members,omitempty"`
+	Polls        []Poll                       `json:"polls"`
+	Bills        []Bill                       `json:"bills,omitempty"`
+	Collections  []Collection                 `json:"collections,omitempty"`
+	Groups       map[string]GroupState        `json:"groups,omitempty"`
 }
 
 // GroupState contains operational counters only; it never contains message
