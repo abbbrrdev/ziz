@@ -32,18 +32,17 @@ func (s *Store) SetCollectionMembers(groupID, id, creator string, members []Auth
 			}
 			c.Participants = kept
 		}
+		excludeRecipient(c)
 		if len(members) > 100 {
 			complete = false
 		}
 		c.MembersComplete = complete
 		for _, member := range members {
 			name := strings.TrimSpace(member.Name)
-			if member.ID == "" || containsPaymentData(name) {
+			if member.ID == "" || containsPaymentData(name) || member.ID == c.RecipientID {
 				continue
 			}
-			if name == "" {
-				name = "участник"
-			}
+			name = DisplayName(Author{ID: member.ID, Name: name})
 			found := -1
 			for j, p := range c.Participants {
 				if p.AuthorID == member.ID {
@@ -53,7 +52,7 @@ func (s *Store) SetCollectionMembers(groupID, id, creator string, members []Auth
 			}
 			if found < 0 {
 				for j, p := range c.Participants {
-					if p.AuthorID == "" && name != "участник" && strings.EqualFold(p.Name, name) {
+					if p.AuthorID == "" && !isPlaceholderName(name) && strings.EqualFold(p.Name, name) {
 						found = j
 						break
 					}
@@ -61,6 +60,9 @@ func (s *Store) SetCollectionMembers(groupID, id, creator string, members []Auth
 			}
 			if found >= 0 {
 				c.Participants[found].AuthorID = member.ID
+				if isPlaceholderName(c.Participants[found].Name) && !isPlaceholderName(name) {
+					c.Participants[found].Name = name
+				}
 			} else if len(c.Participants) < 100 {
 				c.Participants = append(c.Participants, CollectionParticipant{Name: name, AuthorID: member.ID})
 			}
@@ -95,6 +97,8 @@ func (s *Store) BindCollectionRecipient(groupID, id, creator string, recipient A
 		if name := strings.TrimSpace(recipient.Name); name != "" && !containsPaymentData(name) {
 			c.RecipientName = name
 		}
+		c.Participants = append([]CollectionParticipant(nil), c.Participants...)
+		excludeRecipient(c)
 		if err := s.saveLocked(); err != nil {
 			*c = old
 			return Collection{}, err
@@ -184,12 +188,16 @@ func (s *Store) MarkCollectionMember(groupID, id, recipient string, member Autho
 				return cloneCollection(*c), nil
 			}
 		}
-		name := strings.TrimSpace(member.Name)
-		if name == "" || containsPaymentData(name) {
-			name = "участник"
+		if member.ID == c.RecipientID {
+			return Collection{}, ErrCollectionRecipient
 		}
+		name := strings.TrimSpace(member.Name)
+		if containsPaymentData(name) {
+			name = ""
+		}
+		name = DisplayName(Author{ID: member.ID, Name: name})
 		for j := range c.Participants {
-			if name != "участник" && c.Participants[j].AuthorID == "" && strings.EqualFold(c.Participants[j].Name, name) {
+			if !isPlaceholderName(name) && c.Participants[j].AuthorID == "" && strings.EqualFold(c.Participants[j].Name, name) {
 				c.Participants[j].AuthorID = member.ID
 				c.Participants[j].Paid = true
 				if err := s.saveLocked(); err != nil {

@@ -175,10 +175,7 @@ func billResult(b Bill) BillResult {
 		}
 	}
 	for id, total := range shares {
-		name := names[id]
-		if name == "" {
-			name = "участник"
-		}
+		name := DisplayName(Author{ID: id, Name: names[id]})
 		r.Shares = append(r.Shares, BillShare{Name: name, Total: roundMoney(total)})
 	}
 	slices.SortFunc(r.Shares, func(a, b BillShare) int { return strings.Compare(a.Name, b.Name) })

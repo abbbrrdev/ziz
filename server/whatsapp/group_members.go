@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/rauan/ziz/internal/group"
 )
@@ -32,7 +31,10 @@ func (g waGroupChannel) Members(ctx context.Context, msg group.Message) ([]group
 		if j.IsEmpty() || j.IsBot() || sameJID(j, *cli.Store.ID) {
 			continue
 		}
-		name := strings.TrimSpace(p.DisplayName)
+		name := waDisplayName(p.DisplayName)
+		if name == "" {
+			name = waContactName(cli, p.JID, p.PhoneNumber)
+		}
 		members = append(members, group.Author{ID: prefix + j.ToNonAD().String(), Name: name})
 	}
 	return members, true, nil

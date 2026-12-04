@@ -8,6 +8,13 @@ import (
 	"unicode"
 )
 
+// ErrCollectionRecipient: the recipient tried to mark themselves as a payer.
+var ErrCollectionRecipient = errors.New("получатель не скидывает сам себе")
+
+// ErrAlreadyMarked: the participant has already declared a contribution;
+// MarkCollection returns the collection alongside it.
+var ErrAlreadyMarked = errors.New("участник уже отмечен")
+
 // Collection tracks declared contributions only; it never moves or verifies money.
 type Collection struct {
 	ID              string                  `json:"id"`
@@ -48,6 +55,7 @@ func (s *Store) CreateCollection(groupID, creator, recipient, recipientName, tit
 		seen[key] = true
 		c.Participants = append(c.Participants, CollectionParticipant{Name: name})
 	}
+	excludeRecipient(&c)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.disk.Collections = append(s.disk.Collections, c)
@@ -86,6 +94,9 @@ func (s *Store) MarkCollection(groupID, id string, author Author, target string)
 		if author.ID == "" {
 			return Collection{}, errors.New("автор неизвестен")
 		}
+		if target == "" && c.RecipientID != "" && author.ID == c.RecipientID {
+			return Collection{}, ErrCollectionRecipient
+		}
 		self := target == ""
 		if self {
 			target = author.Name
@@ -99,8 +110,14 @@ func (s *Store) MarkCollection(groupID, id string, author Author, target string)
 		if self {
 			for j := range c.Participants {
 				if c.Participants[j].AuthorID == author.ID {
+					if c.Participants[j].Paid {
+						return cloneCollection(*c), ErrAlreadyMarked
+					}
 					old := c.Participants[j]
 					c.Participants[j].Paid = true
+					if isPlaceholderName(old.Name) && !isPlaceholderName(author.Name) {
+						c.Participants[j].Name = strings.TrimSpace(author.Name)
+					}
 					if err := s.saveLocked(); err != nil {
 						c.Participants[j] = old
 						return Collection{}, err
@@ -125,6 +142,9 @@ func (s *Store) MarkCollection(groupID, id string, author Author, target string)
 				}
 				return cloneCollection(*c), nil
 			}
+		}
+		if self && target == "" && !containsPaymentData(author.ID) {
+			target = DisplayName(author)
 		}
 		if self && target != "" && !containsPaymentData(target) && len(c.Participants) < 100 {
 			old := cloneCollection(*c)
@@ -192,6 +212,23 @@ func (s *Store) ReserveCollectionReminders(groupID, id, author string, now time.
 		return names, nil
 	}
 	return nil, errors.New("сбор не найден")
+}
+
+// excludeRecipient removes the person money is sent to from the payers:
+// they are never counted in the split or in «кто не скинул».
+func excludeRecipient(c *Collection) {
+	name := strings.TrimSpace(c.RecipientName)
+	kept := c.Participants[:0]
+	for _, p := range c.Participants {
+		if c.RecipientID != "" && p.AuthorID == c.RecipientID {
+			continue
+		}
+		if p.AuthorID == "" && name != "" && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	c.Participants = kept
 }
 
 // Refuse payment details rather than persisting them.

@@ -11,6 +11,9 @@ func (m *groupManager) CollectionAction(ctx context.Context, msg group.Message, 
 	switch action {
 	case "create":
 		request := strings.ToLower(msg.Text)
+		if recipient == "" && collectionSelfRecipient(request, recipientName) {
+			recipient, recipientName = msg.Author.ID, group.DisplayName(msg.Author)
+		}
 		reminders = reminders && (strings.Contains(request, "напоминай") || strings.Contains(request, "напоминания") || strings.Contains(request, "remind me") || strings.Contains(request, "еске сал"))
 		if selected, ok := collectionRecipient(msg); ok && recipient == "" && (recipientName == "" || strings.EqualFold(strings.TrimSpace(recipientName), strings.TrimSpace(selected.Name))) {
 			recipient = selected.ID
@@ -88,19 +91,12 @@ func (m *groupManager) handleCollectionSelfReport(ctx context.Context, msg group
 	if err != nil {
 		return false
 	}
-	_, err = m.store.MarkCollection(msg.GroupID, c.ID, msg.Author, "")
+	marked, err := m.store.MarkCollection(msg.GroupID, c.ID, msg.Author, "")
 	ch := m.channel(msg.Channel)
 	if ch == nil {
 		return true
 	}
-	name := strings.TrimSpace(msg.Author.Name)
-	if name == "" {
-		name = "участник"
-	}
-	reply := "✅ Отметил: " + name
-	if err != nil {
-		reply = "Не удалось найти тебя в списке сбора. Попроси получателя отметить тебя."
-	}
+	reply := collectionMarkReply(marked, msg.Author, err)
 	if err := m.reply(ctx, ch, msg, reply, msg.ReplyTo); err != nil {
 		m.a.log.Warn("group collection reply", "err", err)
 	}

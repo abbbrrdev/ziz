@@ -21,10 +21,7 @@ func (m *groupManager) handleCollectionStatus(ctx context.Context, msg group.Mes
 		if p.AuthorID != "" && p.AuthorID == c.RecipientID {
 			continue
 		}
-		name := strings.TrimSpace(p.Name)
-		if name == "" {
-			name = "участник"
-		}
+		name := p.DisplayName()
 		if p.Paid {
 			paid = append(paid, name)
 		} else {
