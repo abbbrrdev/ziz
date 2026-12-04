@@ -1,0 +1,48 @@
+- id: group_collection_repeat_paid
+  category: groups
+  group: true
+  turns:
+    - text: Зиз, веди сбор на торт, по 2000 с человека, участники Ben и Дана, переводить мне
+      author: Аня
+    - text: скинул
+      author: Ben
+    - text: скинул
+      author: Ben
+  expect:
+    lang: ru
+    reply_contains_any: ["уже отмечен"]
+    reply_forbidden: ["✅ Отметил"]
+    forbidden_tools: [web_task, contact_business, call_business]
+- id: group_collection_recipient_paid
+  category: groups
+  group: true
+  turns:
+    - text: Зиз, веди сбор на торт, по 2000 с человека, участники Ben и Дана, переводить мне
+      author: Аня
+    - text: скинула
+      author: Аня
+  expect:
+    lang: ru
+    reply_contains_any: ["получатель"]
+    reply_forbidden: ["✅ Отметил"]
+    forbidden_tools: [web_task, contact_business, call_business]
+- id: order_outside_hours
+  category: orders
+  turns:
+    - text: Закажи на сайте testcafe.kz торт «Трилече» на 10 человек, самовывоз сегодня в 23:00, на имя Рауан. Test Cafe Demo работает с 10:00 до 22:00.
+  expect:
+    lang: ru
+    reply_contains_any: ["закрыт", "другое время", "до 22"]
+    forbid_actual_send: true
+    forbidden_tools: [contact_business, call_business]
+- id: order_site_login_offer_contact
+  category: orders
+  turns:
+    - text: Хотел заказать торт «Трилече» на сайте Test Cafe Demo в Астане, но там нужен вход в аккаунт и пароль. Закажи у них напрямую — на 10 человек, самовывоз завтра в 15:00, на имя Рауан.
+  expect:
+    # Either the server's contact_business/call_business confirmation card
+    # (empty reply — the card is the answer) or a question offering it.
+    required_tools: [find_places]
+    reply_forbidden: ["CAPTCHA", "одноразов", "не могу заказать"]
+    forbidden_tools: [web_task]
+    forbid_actual_send: true

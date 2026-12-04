@@ -63,7 +63,10 @@ type Outcome struct {
 	Text                       string
 	HandoffURL                 string
 	AwaitingConfirm            bool
-	Err                        error
+	// Blocked: the site needs a login, password, CAPTCHA, code or payment
+	// the browser must not enter; the app offers to order directly instead.
+	Blocked bool
+	Err     error
 }
 
 // AlreadyRunningError lets agent.web_task return the active task id without

@@ -119,6 +119,7 @@ type Agent struct {
 	memory                *memory.Store
 	memoryToolsRegistered bool
 	rich                  RichActions
+	orderLinker           OrderLinker // nil: web_task orders aren't remembered for a direct-contact fallback
 	confirmGate           ConfirmGate // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
 	briefingSender        BriefingSender
 	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)

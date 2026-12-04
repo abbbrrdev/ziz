@@ -21,8 +21,9 @@ type tgUser struct {
 }
 
 type tgChat struct {
-	ID   int64  `json:"id"`
-	Type string `json:"type"`
+	ID    int64  `json:"id"`
+	Type  string `json:"type"`
+	Title string `json:"title,omitempty"`
 }
 
 type tgEntity struct {
@@ -241,7 +242,7 @@ func messageFromUpdate(m *tgIncomingMessage, since time.Time) (Message, bool) {
 	if date.Before(since) {
 		return Message{}, false
 	}
-	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, Username: m.From.Username, FirstName: m.From.FirstName, LanguageCode: m.From.LanguageCode, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
+	msg := Message{ChatID: m.Chat.ID, MessageID: m.MessageID, UserID: m.From.ID, ChatType: m.Chat.Type, ChatTitle: m.Chat.Title, Username: m.From.Username, FirstName: m.From.FirstName, LanguageCode: m.From.LanguageCode, Text: m.Text, Forwarded: m.ForwardOrigin != nil, Date: date}
 	if m.ReplyToMessage != nil {
 		msg.ReplyText, msg.ReplyToID, msg.ReplyToBot = m.ReplyToMessage.Text, m.ReplyToMessage.MessageID, m.ReplyToMessage.From.IsBot
 		msg.ReplyToUsername = m.ReplyToMessage.From.Username

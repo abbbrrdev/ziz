@@ -13,7 +13,7 @@ func (m *Manager) fetchPage(ctx context.Context, id, owner, taskID, site string,
 	if err != nil {
 		out.Err = fmt.Errorf("чтение страницы: %w", err)
 	} else if reason := stopReason(text); reason != "" {
-		out.Text, out.HandoffURL = "Остановился: "+reason, site
+		out.Text, out.HandoffURL, out.Blocked = "Остановился: "+reason, site, true
 	} else {
 		out.Text = "Данные страницы (только чтение; действия не выполнялись):\n" + pageData(text)
 	}

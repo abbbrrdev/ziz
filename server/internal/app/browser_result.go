@@ -17,6 +17,9 @@ func deliverBrowserbaseOutcome(ctx context.Context, o browserbase.Outcome, send 
 		return nil
 	}
 	text := strings.TrimSpace(o.Text)
+	if o.Blocked {
+		text = "Для этого на сайте нужен вход в аккаунт или оплата — это делаешь только ты сам."
+	}
 	if o.Err != nil {
 		text = "Не получилось открыть сайт. Попробуйте ещё раз или предложите другой вариант."
 	}
@@ -43,6 +46,9 @@ func deliverBrowserbaseOutcome(ctx context.Context, o browserbase.Outcome, send 
 func (a *app) sendBrowserbaseOutcome(ctx context.Context, r router, o browserbase.Outcome) {
 	if o.Err != nil {
 		a.log.Warn("browserbase task failed", "err", o.Err)
+	}
+	if a.orderOutcome(ctx, r, o) {
+		return
 	}
 	if err := deliverBrowserbaseOutcome(ctx, o, r.Send); err != nil {
 		a.log.Warn("browserbase result send", "err", err)

@@ -49,6 +49,7 @@ type Message struct {
 	MessageID int64
 	UserID    int64
 	ChatType  string
+	ChatTitle string // group/supergroup title
 	Username  string // without "@", may be empty
 	FirstName string
 	// LanguageCode is Telegram's IETF tag for the sender's client language

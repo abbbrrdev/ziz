@@ -247,7 +247,7 @@ func (m *Manager) execute(ctx context.Context, id, owner, taskID, instruction, s
 		return
 	}
 	if reason := stopReason(before); reason != "" {
-		m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Text: "Остановился: " + reason, HandoffURL: site}, true)
+		m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Text: "Остановился: " + reason, HandoffURL: site, Blocked: true}, true)
 		return
 	}
 	// Browserbase's act tool is natural-language based, not a selector-level
@@ -268,7 +268,7 @@ func (m *Manager) execute(ctx context.Context, id, owner, taskID, instruction, s
 		return
 	}
 	if reason := stopReason(after); reason != "" {
-		m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Text: "Остановился: " + reason, HandoffURL: site}, true)
+		m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Text: "Остановился: " + reason, HandoffURL: site, Blocked: true}, true)
 		return
 	}
 	m.finish(owner, Outcome{ID: id, Owner: owner, TaskID: taskID, Text: resultText(after)}, true)

@@ -151,6 +151,7 @@ type app struct {
 	webBrowser    *browser.Manager
 	browserMCP    *mcp.Client // Browserbase MCP, kept outside generic agent MCP tools
 	browserForget func(string) error
+	orders        *orderHandoffs // nil unless Browserbase is on; see order_handoff.go
 
 	web                *web.Server // public HTTPS endpoints: OAuth callbacks, one-time links
 	browserLinks       *web.OneTimeLink

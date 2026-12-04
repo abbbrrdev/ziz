@@ -62,7 +62,8 @@ type Options struct {
 	Title     string   `json:"title"`
 	Items     []Option `json:"items"`
 	Note      string   `json:"note,omitempty"`
-	Ephemeral bool     `json:"-"` // never serialize extracted one-time data into a widget
+	Kind      string   `json:"kind,omitempty"` // tickets|product|place|link — see LinkKind
+	Ephemeral bool     `json:"-"`              // never serialize extracted one-time data into a widget
 }
 
 type Option struct {
@@ -146,6 +147,7 @@ func (o Options) Text() string {
 // send anything else describing it as a "card" or mentioning buttons.
 func (o Options) PlainList() string {
 	var b strings.Builder
+	kind, shared := o.LinkKind(), o.SharedURL()
 	for i, item := range o.Items {
 		if i > 0 {
 			b.WriteString("\n")
@@ -161,14 +163,18 @@ func (o Options) PlainList() string {
 			b.WriteString(" · ")
 			b.WriteString(p)
 		}
-		if item.URL != "" {
-			b.WriteString("\n🎟 ")
+		if item.URL != "" && shared == "" {
+			b.WriteString("\n" + LinkEmoji(kind) + " ")
 			b.WriteString(item.URL)
 		}
 		if item.MapURL != "" {
 			b.WriteString("\n📍 ")
 			b.WriteString(item.MapURL)
 		}
+	}
+	if shared != "" {
+		b.WriteString("\n" + SharedLinkEmoji(kind) + " ")
+		b.WriteString(shared)
 	}
 	if note := strings.TrimSpace(o.Note); note != "" {
 		b.WriteString("\n")
