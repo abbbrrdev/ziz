@@ -245,6 +245,7 @@ func main() {
 		os.Exit(1)
 	}
 	ag.SetOutreach(outreachSvc)
+	ag.SetOrderFlow(evalOrderFlow{})
 	var callLog []string
 	ag.SetCaller(noopCaller(&callLog))
 

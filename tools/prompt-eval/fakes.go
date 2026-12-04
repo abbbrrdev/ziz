@@ -102,6 +102,9 @@ func (f fakeFinder) Search(_ context.Context, query string, _, _ float64, _, _ i
 	if f.empty {
 		return nil, nil
 	}
+	if chain := chainBranches(query); chain != nil {
+		return chain, nil
+	}
 	return []places.Place{
 		{Name: "Test Restaurant \"Sample\"", Address: "1 Sample St.", Phones: []string{"+77010000001"}, WhatsApp: "+77010000001", Rating: 4.6},
 		{Name: "Test Cafe \"Demo\"", Address: "2 Demo St.", Phones: []string{"+77010000002"}, Rating: 4.3},

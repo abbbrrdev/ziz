@@ -347,6 +347,7 @@ func (a *app) startWatchers(ctx context.Context, d *dispatcher, r router, wg *sy
 		a.log.Info("outreach", "status", a.outreach.Status())
 		wg.Add(1)
 		go func() { defer wg.Done(); a.watchOutreach(ctx, d) }()
+		a.startOrderFlow(ctx, r, wg)
 	}
 
 	if a.cfg.DesktopAddr != "" {

@@ -72,6 +72,7 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
 - `browserbase.md` — `internal/browserbase`: Browserbase MCP (`ZIZ_BROWSERBASE=on`)
 - `outreach.md` — переписка с заведениями в WhatsApp
+- `order-flow.md` — `internal/orderflow`: Ziz сам доводит заказ в сети (точки → карточка → WhatsApp заведения → итог в тот же чат)
 - `rfq.md` — параллельный запрос предложений
 - `web.md` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
 - `crypt.md` — AES-256-GCM для секретов на диске

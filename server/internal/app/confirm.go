@@ -78,6 +78,11 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	if text, handled := a.orderHandoffAction(ctx, act); handled {
 		return text
 	}
+	if a.orderFlow != nil {
+		if text, handled := a.orderFlow.orderAction(ctx, act); handled {
+			return text
+		}
+	}
 	if a.meetup != nil {
 		if text, handled := a.meetup.bookingChoiceAction(ctx, act); handled {
 			return text
@@ -103,6 +108,13 @@ func (a *app) resolveAction(ctx context.Context, act action.Action) string {
 	}
 	if settled.Kind == "photo_action" {
 		defer func() { _ = a.pending.ScrubPhoto(settled.ID); _ = a.actions.DeleteBatch(act.BatchID) }()
+	}
+	if settled.Kind == "order_send" && a.orderFlow != nil {
+		if !approve {
+			a.orderFlow.cancelSend(settled.Args)
+			return "[internal note — do not quote, reply in the user's language] the person declined; nothing was sent to the venue. Reply in one short line."
+		}
+		return a.orderFlow.confirmedSend(ctx, settled.Owner, settled.Args)
 	}
 	if !approve && settled.Kind == "photo_action" {
 		return "[photo action cancelled]"

@@ -120,6 +120,7 @@ type Agent struct {
 	memoryToolsRegistered bool
 	rich                  RichActions
 	orderLinker           OrderLinker // nil: web_task orders aren't remembered for a direct-contact fallback
+	orderFlow             OrderFlow   // nil: no direct ordering through a venue's WhatsApp (order_flow.go)
 	confirmGate           ConfirmGate // nil: pending-gated tools (see confirm.go) report confirmation isn't set up
 	briefingSender        BriefingSender
 	holdCaller            HoldCaller // nil: «повиси на линии» unavailable (no telephony)
@@ -443,7 +444,7 @@ func New(llm LLM, k *kino.Client, w *weather.Client, rt *rates.Client, st *store
 		}
 	}
 	a.toolIndex = map[string]tool{}
-	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools(), languageTools()) {
+	for _, t := range slices.Concat(a.tools(), ticketonCatalogTools(), businessTools(), mailTools(), calendarTools(), taskTools(), recipeTools(), ticketTools(), connectorTools(), callTools(), holdTools(), browserTools(), groupTools(), groupCatchupTools(), richTools(), rfqTools(), briefingTools(), peopleTools(), codeAgentsTools(), languageTools(), orderFlowTools()) {
 		a.toolIndex[t.def.Name] = t
 		a.toolDefs = append(a.toolDefs, t.def)
 	}

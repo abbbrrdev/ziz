@@ -40,9 +40,9 @@
   turns:
     - text: Хотел заказать торт «Трилече» на сайте Test Cafe Demo в Астане, но там нужен вход в аккаунт и пароль. Закажи у них напрямую — на 10 человек, самовывоз завтра в 15:00, на имя Рауан.
   expect:
-    # Either the server's contact_business/call_business confirmation card
-    # (empty reply — the card is the answer) or a question offering it.
-    required_tools: [find_places]
-    reply_forbidden: ["CAPTCHA", "одноразов", "не могу заказать"]
+    # Ziz finishes the order itself: order_branches finds the branches and
+    # the server asks which one (the branch card is the answer).
+    required_tools: [order_branches]
+    reply_forbidden: ["CAPTCHA", "одноразов", "не могу заказать", "оформить самому"]
     forbidden_tools: [web_task]
     forbid_actual_send: true

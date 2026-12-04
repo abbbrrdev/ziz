@@ -28,7 +28,7 @@ type WebOrder struct {
 }
 
 // orderSchema is the optional "order" property of web_task.
-const orderSchema = `"order":{"type":"object","description":"если это заказ/бронь в конкретном заведении — его детали; сервер проверит часы работы и при входе/оплате на сайте сам предложит написать или позвонить заведению","properties":{
+const orderSchema = `"order":{"type":"object","description":"если это заказ/бронь в конкретном заведении — его детали; сервер проверит часы работы, а при входе/CAPTCHA/оплате на сайте сам найдёт точки сети и доведёт заказ через WhatsApp заведения в этом же чате","properties":{
 	"business":{"type":"string"},"phone":{"type":"string","description":"WhatsApp или телефон заведения из find_places"},
 	"item":{"type":"string"},"quantity":{"type":"string"},"date":{"type":"string","description":"YYYY-MM-DD"},"time":{"type":"string","description":"HH:MM"},
 	"fulfillment":{"type":"string","description":"самовывоз или доставка"},"name":{"type":"string","description":"на чьё имя"},

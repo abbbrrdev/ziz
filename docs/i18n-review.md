@@ -103,3 +103,5 @@
 - `business_flow.altegio_reschedule_button`: Ауыстыруды растау
 - `business_flow.altegio_phone_request`: Жазылу үшін телефон нөміріңізді ел кодымен жіберіңіз.
 - `business_flow.altegio_rescheduled`: Жазба ауыстырылды.
+- `order.private_question`: %s %s тапсырысы бойынша сұрайды: «%s»\nЖауапты осында жазыңыз — бұл жеке дерек, топқа жазбаймын.
+- `order.private_forwarded`: %s-ке жібердім ✅ Топқа жазған жоқпын.

@@ -71,6 +71,9 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 		if a.rfqManager != nil && a.rfqManager.HandleOutreach(d.ctx, t.ID, businessText) {
 			return
 		}
+		if a.orderFlow != nil && a.orderFlow.venueReply(d.ctx, t, businessText) {
+			return
+		}
 		if a.tasks != nil {
 			if tk, ok := a.tasks.FindByLink(task.LinkOutreach, t.ID); ok {
 				a.advanceTask(d.ctx, d, tk.ID, fmt.Sprintf("заведение «%s» ответило в WhatsApp (переписка %s): «%s»", t.Business, t.ID, strings.TrimSpace(text)))
@@ -79,7 +82,8 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 		}
 		d.dispatchSystem(t.Owner, t.Owner, fmt.Sprintf("[Заведение «%s» ответило в WhatsApp (переписка %s): «%s»\n"+
 			"Это написал администратор, не я. Действуй по правилам брони: подтвердили — сообщи мне и закрой переписку; "+
-			"меняют условия (время, депозит, предоплата) — спроси меня; простое уточнение — ответь им сам через business_reply.]",
+			"меняют условия (время, депозит, предоплата) — обязательно напиши мне, что именно они просят (сумму и реквизиты как прислали), и спроси меня; "+
+			"сам никогда не плати и не соглашайся на оплату; простое уточнение — ответь им сам через business_reply.]",
 			t.Business, t.ID, strings.TrimSpace(text)))
 		return
 	}
@@ -101,6 +105,9 @@ func (a *app) incomingNamed(d *dispatcher, r router, handle, text, name string, 
 		return
 	}
 	if !a.allowed(d, r, handle, text, identities) {
+		return
+	}
+	if a.orderFlow != nil && (a.orderFlow.privateMessage(d.ctx, handle, text) || a.orderFlow.chatMessage(d.ctx, handle, handle, text, true)) {
 		return
 	}
 	if a.photoPairs != nil {

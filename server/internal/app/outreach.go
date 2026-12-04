@@ -26,6 +26,11 @@ func (a *app) watchOutreach(ctx context.Context, d *dispatcher) {
 // it directly instead of waiting on the real 30-second ticker.
 func (a *app) tickOutreach(ctx context.Context, d *dispatcher) {
 	for _, t := range a.outreach.Stale() {
+		if a.orderFlow != nil {
+			if _, ok := a.orderFlow.store.ByThread(t.ID); ok {
+				continue // order threads have their own reminder/escalation (order_flow_watch.go)
+			}
+		}
 		a.log.Info("business silent", "chat", t.ID, "business", t.Business, "owner", t.Owner)
 		event := fmt.Sprintf("заведение «%s» не отвечает уже %d мин (переписка %s, цель: %s)",
 			t.Business, int(a.cfg.OutreachTimeout.Minutes()), t.ID, t.Purpose)

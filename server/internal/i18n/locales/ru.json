@@ -77,6 +77,8 @@
   "rich.link_shared.place": "🌐 Сайт",
   "rich.link_shared.link": "🔗 Ссылка",
   "order.handoff_group_note": "На сайте нужен вход в аккаунт — написал %s в личку, как продолжить заказ.",
+  "order.private_question": "%s спрашивают по заказу из %s: «%s»\nНапишите ответ сюда — это личные данные, в группу их не пишу.",
+  "order.private_forwarded": "Передал %s ✅ В группу не писал.",
   "rich.map_button": "📍 На карте",
   "rich.answer_with_number": "Ответь цифрой.",
   "rich.choice_for_other": "Это выбор для %s",
