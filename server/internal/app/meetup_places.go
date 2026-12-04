@@ -15,7 +15,6 @@ import (
 	"github.com/rauan/ziz/internal/meetup"
 	"github.com/rauan/ziz/internal/places"
 	"github.com/rauan/ziz/internal/rich"
-	"github.com/rauan/ziz/internal/twogis"
 )
 
 func (m *meetupManager) FindPlaces(ctx context.Context, msg group.Message, id string) ([]agent.MeetupPlace, error) {
@@ -41,10 +40,7 @@ func (m *meetupManager) findPlaces(ctx context.Context, msg group.Message, id st
 	}
 	finder := m.finder
 	if finder == nil {
-		finder = osmFinder(m.a.cfg)
-		if m.a.cfg.TwoGISKey != "" {
-			finder = twogis.New(m.a.cfg.TwoGISKey)
-		}
+		finder = m.a.placeFinder()
 	}
 	found, err := finder.Search(ctx, meeting.Activity+" "+meeting.District, city.Lat, city.Lon, 25000, 3, m.a.now())
 	if err != nil {

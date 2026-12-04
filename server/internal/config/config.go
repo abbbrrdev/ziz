@@ -66,8 +66,8 @@ type Config struct {
 	Router        string        // ZIZ_ROUTER: local-first | cloud | local
 	LocalMaxSteps int           // ZIZ_LOCAL_MAX_STEPS: model calls per message before escalating
 	LocalMaxInput int           // ZIZ_LOCAL_MAX_INPUT: longer messages go straight to the cloud
-
-	TwoGISKey string // ZIZ_2GIS_KEY: 2GIS Catalog API key (places, phones); empty = no place search
+	TwoGISKey     string        // ZIZ_2GIS_KEY: 2GIS key (demo); a last resort after OSM — never logged
+	TwoGISLimit   int           // ZIZ_2GIS_MONTHLY_LIMIT: 2GIS requests per month (default 1000)
 
 	// Ziz writing to businesses (restaurants, barbers…) in WhatsApp on the person's behalf.
 	Outreach        string        // ZIZ_OUTREACH: off | test | live (default test)

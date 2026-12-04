@@ -60,3 +60,24 @@ func Phone(s string) string {
 	}
 	return "+" + string(d)
 }
+
+// Fallback asks Primary (free) first and Secondary (metered) only when
+// Primary fails or finds nothing; a Secondary error then doesn't hide
+// Primary's answer.
+type Fallback struct {
+	Primary, Secondary Finder
+}
+
+func (f Fallback) Source() string { return f.Primary.Source() }
+
+func (f Fallback) Search(ctx context.Context, query string, lat, lon float64, radius, limit int, now time.Time) ([]Place, error) {
+	res, err := f.Primary.Search(ctx, query, lat, lon, radius, limit, now)
+	if (err == nil && len(res) > 0) || f.Secondary == nil {
+		return res, err
+	}
+	more, serr := f.Secondary.Search(ctx, query, lat, lon, radius, limit, now)
+	if serr != nil || len(more) == 0 {
+		return res, err
+	}
+	return more, nil
+}

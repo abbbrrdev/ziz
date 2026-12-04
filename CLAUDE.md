@@ -64,15 +64,15 @@ Telegram / WhatsApp / iMessage, помнит человека, пишет пер
 - `usage.md` — `internal/usage`: приватный учёт использования/расходов (`ZIZ_USAGE=on`)
 - `onboarding.md` — `internal/onboarding`: доступ allowlist/invite/open, инвайты, лист ожидания
 - `mcp.md` — минимальный клиент MCP
-- `twogis.md` — `internal/twogis`: 2GIS Catalog API (`ZIZ_2GIS_KEY`)
-- `osm.md` — заведения в OpenStreetMap без `ZIZ_2GIS_KEY`
+- `twogis.md` — `internal/twogis`: 2GIS — лишь запасной демо-ключ, кэш+лимит (`ZIZ_2GIS_KEY`)
+- `osm.md` — заведения в OpenStreetMap, офлайн-адреса по координатам (`cmd/ziz-places`)
 - `voice.md` — звонки на stdlib, SIP/UDP; `ZIZ_LIVE_CALLS=on` включает экспериментальный фильтрованный SIP с согласованием условий и одним повтором (задачи 56–57)
 - `desktop.md` — `internal/desktop`: управление компьютером только через agent-desktop
 - `document-templates.md` — документ по образцу с компьютера (`ZIZ_DOC_TEMPLATES=on`)
 - `browser.md` — `internal/browser`: локальный headless Chrome через `internal/ws` и CDP
 - `browserbase.md` — `internal/browserbase`: Browserbase MCP (`ZIZ_BROWSERBASE=on`)
 - `outreach.md` — переписка с заведениями в WhatsApp
-- `order-flow.md` — `internal/orderflow`: Ziz сам доводит заказ в сети (точки → карточка → WhatsApp заведения → итог в тот же чат)
+- `order-flow.md` — `internal/orderflow`: Ziz сам доводит заказ в сети (точки → карточка → WhatsApp заведения → итог в тот же чат); адреса точек — ещё `internal/chainsite`
 - `rfq.md` — параллельный запрос предложений
 - `web.md` — публичный HTTP-сервер (`ZIZ_PUBLIC_ADDR`)
 - `crypt.md` — AES-256-GCM для секретов на диске

@@ -261,7 +261,7 @@ func setup() (*app, error) {
 		}
 		ag.SetMemory(memoryStore)
 	}
-	placesIndex := configurePlaces(cfg, ag)
+	placesIndex := configurePlaces(cfg, ag, log)
 
 	webSrv := web.New(cfg.PublicURL, log)
 	if err := webSrv.SetTrustedProxies(cfg.TrustedProxies); err != nil {
