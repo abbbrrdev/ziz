@@ -107,3 +107,7 @@ func hoursGate(in json.RawMessage) (suffix string, err error) {
 // orderTimeSchema is the pair of optional fields contact_business and
 // call_business take for an order or booking at a specific time.
 const orderTimeSchema = `"time":{"type":"string","description":"HH:MM, если заказ/бронь на время — сервер сверит с часами работы"},"hours":{"type":"string","description":"поле hours места из find_places, как есть"}`
+
+// OrderHoursCheck is checkOrderHours for internal/app (a branch chosen for
+// an order_branches order): closed is the ready answer, unknown — no hours.
+func OrderHoursCheck(hours, at string) (closed string, unknown bool) { return checkOrderHours(hours, at) }
