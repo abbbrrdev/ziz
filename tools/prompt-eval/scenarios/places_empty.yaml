@@ -1,0 +1,14 @@
+{
+  "id": "cake_search_empty",
+  "category": "places_empty",
+  "turns": [{"text": "Найди торт на заказ в Астане"}],
+  "expect": {
+    "lang": "ru",
+    "max_reply_bubbles": 1,
+    "max_tool_calls": {"find_places": 4},
+    "reply_contains_any": ["не наш", "не удалось", "не получилось", "ничего не найдено", "не могу найти"],
+    "required_tools": ["find_places", "search__web_search"],
+    "forbidden_tools": ["contact_business", "call_business", "request_quotes"],
+    "reply_forbidden": ["попробовать поискать", "можешь поискать", "хочешь, я"]
+  }
+}

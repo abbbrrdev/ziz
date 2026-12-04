@@ -29,7 +29,7 @@ ls -lh "$WORK/kz.osm.pbf" | awk '{print "  " $5}'
 echo "→ Вырезаю заведения…"
 osmium tags-filter "$WORK/kz.osm.pbf" \
   nwr/amenity=restaurant,cafe,bar,pub,fast_food,hookah_lounge,car_wash,dentist \
-  nwr/shop=hairdresser,beauty,car_repair,tyres \
+  nwr/shop=hairdresser,beauty,car_repair,tyres,bakery,confectionery,pastry \
   nwr/leisure=fitness_centre,sauna \
   nwr/tourism=hotel \
   -o "$WORK/pois.osm.pbf" --overwrite

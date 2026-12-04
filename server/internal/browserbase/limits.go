@@ -13,6 +13,8 @@ import (
 
 // dailyLimits persists only SHA-256 owner hashes and counts. It deliberately
 // never retains browser prompts, URLs, form values, or handles.
+var errDailyLimit = errors.New("дневной лимит облачного браузера исчерпан; попробуй завтра")
+
 type dailyLimits struct {
 	key  []byte
 	mu   sync.Mutex
@@ -50,7 +52,7 @@ func (l *dailyLimits) acquire(owner string, maximum int) (func(), error) {
 		l.days[day] = map[string]int{}
 	}
 	if l.days[day][hash] >= maximum {
-		return nil, errors.New("дневной лимит облачного браузера исчерпан; попробуй завтра")
+		return nil, errDailyLimit
 	}
 	l.days[day][hash]++
 	l.pruneLocked(day)

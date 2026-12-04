@@ -313,6 +313,7 @@ func main() {
 					res.Failures = evaluate(sc, res, turnCalls)
 				}
 			}()
+			ag.SetPlaces(fakeFinder{empty: sc.Category == "places_empty"})
 			owner := "eval:" + sc.ID
 			if sc.SeedFact != "" {
 				if err := st.Remember(owner, sc.SeedFact); err != nil {

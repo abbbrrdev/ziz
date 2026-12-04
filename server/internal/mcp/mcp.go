@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,7 @@ type Client struct {
 	Usage *usage.Recorder
 
 	sessionID atomic.Value // string, set from the server's Mcp-Session-Id
+	reconnect sync.Mutex
 	nextID    atomic.Int64
 }
 
@@ -78,15 +80,17 @@ type rpcResponse struct {
 
 // Initialize performs the MCP handshake. Call it once before any other method.
 func (c *Client) Initialize(ctx context.Context) error {
+	previousSession := c.currentSession()
 	params := map[string]any{
 		"protocolVersion": protocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "ziz", "version": "0.1"},
 	}
-	if _, err := c.call(ctx, "initialize", params); err != nil {
+	if _, err := c.callWithSession(ctx, "initialize", params, ""); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}
 	if err := c.notify(ctx, "notifications/initialized"); err != nil {
+		c.sessionID.Store(previousSession)
 		return fmt.Errorf("notifications/initialized: %w", err)
 	}
 	return nil
@@ -149,12 +153,39 @@ func (c *Client) CallTool(ctx context.Context, name string, args json.RawMessage
 // call sends a JSON-RPC request expecting a result and returns its raw
 // "result" field.
 func (c *Client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	sid := c.currentSession()
+	raw, err := c.callWithSession(ctx, method, params, sid)
+	var expired *sessionExpiredError
+	if !errors.As(err, &expired) || sid == "" {
+		return raw, err
+	}
+	// Only one caller performs the handshake; others reuse the new session.
+	c.reconnect.Lock()
+	defer c.reconnect.Unlock()
+	if c.currentSession() == sid {
+		if err := c.Initialize(ctx); err != nil {
+			return nil, fmt.Errorf("reconnect: %w", err)
+		}
+	}
+	return c.callWithSession(ctx, method, params, c.currentSession())
+}
+
+type sessionExpiredError struct{ message string }
+
+func (e *sessionExpiredError) Error() string { return e.message }
+
+func (c *Client) currentSession() string {
+	sid, _ := c.sessionID.Load().(string)
+	return sid
+}
+
+func (c *Client) callWithSession(ctx context.Context, method string, params any, sid string) (json.RawMessage, error) {
 	id := c.nextID.Add(1)
 	body, err := json.Marshal(rpcRequest{JSONRPC: "2.0", ID: &id, Method: method, Params: params})
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.send(ctx, body)
+	resp, err := c.send(ctx, body, sid)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +195,11 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		message := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
+		if resp.StatusCode == http.StatusNotFound && sid != "" {
+			return nil, &sessionExpiredError{message: message}
+		}
+		return nil, errors.New(message)
 	}
 	if isEventStream(resp.Header.Get("Content-Type")) {
 		if raw, err = sseData(raw); err != nil {
@@ -178,6 +213,9 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 	if out.Error != nil {
 		return nil, fmt.Errorf("%s (code %d)", out.Error.Message, out.Error.Code)
 	}
+	if method == "initialize" {
+		c.sessionID.Store(resp.Header.Get("Mcp-Session-Id"))
+	}
 	return out.Result, nil
 }
 
@@ -187,7 +225,7 @@ func (c *Client) notify(ctx context.Context, method string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.send(ctx, body)
+	resp, err := c.send(ctx, body, c.currentSession())
 	if err != nil {
 		return err
 	}
@@ -199,7 +237,7 @@ func (c *Client) notify(ctx context.Context, method string) error {
 	return nil
 }
 
-func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) {
+func (c *Client) send(ctx context.Context, body []byte, sid string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
 	if err != nil {
 		return nil, redact.Secret(err, c.Token)
@@ -209,15 +247,12 @@ func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) 
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	if sid, ok := c.sessionID.Load().(string); ok && sid != "" {
+	if sid != "" {
 		req.Header.Set("Mcp-Session-Id", sid)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, redact.Secret(err, c.Token)
-	}
-	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
-		c.sessionID.Store(sid)
 	}
 	return resp, nil
 }

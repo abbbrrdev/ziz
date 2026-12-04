@@ -2,6 +2,8 @@ package osm
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,5 +61,82 @@ func TestFinderFallsBackWhenNoExtract(t *testing.T) {
 	_, err := f.Search(context.Background(), "кафе", 51, 71, 1000, 3, time.Now())
 	if err == nil {
 		t.Fatal("no extract and no mirrors must fail")
+	}
+}
+
+func TestBakerySearchAndTransliteration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "places.geojsonseq")
+	data := `{"type":"Feature","geometry":{"type":"Point","coordinates":[71.43,51.14]},"properties":{"@type":"node","@id":1,"name":"Булочная Руми","shop":"bakery"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[76.9,43.2]},"properties":{"@type":"node","@id":2,"name":"Sweet House","shop":"confectionery"}}
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLocal(path)
+	for _, tc := range []struct {
+		query    string
+		lat, lon float64
+		name     string
+	}{
+		{"пекарня", 51.14, 71.43, "Булочная Руми"},
+		{"торты", 43.2, 76.9, "Sweet House"},
+		{"кондитерская", 43.2, 76.9, "Sweet House"},
+		{"bakery rumi", 51.14, 71.43, "Булочная Руми"},
+		{"руми", 51.14, 71.43, "Булочная Руми"},
+		{"swee", 43.2, 76.9, "Sweet House"},
+	} {
+		got, err := l.Search(context.Background(), tc.query, tc.lat, tc.lon, 5000, 5, time.Now())
+		if err != nil || len(got) != 1 || got[0].Name != tc.name {
+			t.Errorf("%s: %+v, %v", tc.query, got, err)
+		}
+	}
+}
+
+func TestEmptyIndexAndUnavailableFallbackIsError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := Finder{Local: NewLocal(path), Overpass: &Client{}}
+	if _, err := f.Search(context.Background(), "торты", 51, 71, 1000, 3, time.Now()); err == nil {
+		t.Fatal("empty index and unavailable fallback must not look like no results")
+	}
+}
+
+func TestMissingIndexAndEmptyOverpassIsError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"elements":[]}`))
+	}))
+	defer server.Close()
+	client := New()
+	client.URLs = []string{server.URL}
+	f := Finder{Local: NewLocal(filepath.Join(t.TempDir(), "missing")), Overpass: client}
+	if _, err := f.Search(context.Background(), "торты", 51, 71, 1000, 3, time.Now()); err == nil {
+		t.Fatal("missing index and empty Overpass must return an error for web fallback")
+	}
+}
+
+func TestRealBakeryAndAddressQueries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "places.geojsonseq")
+	data := `{"type":"Feature","geometry":{"type":"Point","coordinates":[71.43,51.14]},"properties":{"@type":"node","@id":1,"name":"Тәп-Тәтті","shop":"confectionery"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[71.44,51.14]},"properties":{"@type":"node","@id":2,"name":"TapTatti","shop":"bakery"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[71.45,51.14]},"properties":{"@type":"node","@id":3,"name":"Del Papa","amenity":"restaurant","addr:street":"Республики","addr:housenumber":"10"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[71.46,51.14]},"properties":{"@type":"node","@id":4,"name":"Del Papa","amenity":"restaurant","addr:street":"Республики","addr:housenumber":"20"}}
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLocal(path)
+	for _, tc := range []struct {
+		query string
+		count int
+	}{
+		{"торты на заказ", 2}, {"кондитерская торты", 2},
+		{"Тәп-Тәтті", 2}, {"TapTatti", 2}, {"Del Papa Respubliki 10", 1},
+	} {
+		got, err := l.Search(context.Background(), tc.query, 51.14, 71.43, 5000, 5, time.Now())
+		if err != nil || len(got) != tc.count {
+			t.Errorf("%s: %+v, %v", tc.query, got, err)
+		}
 	}
 }

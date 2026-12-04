@@ -285,11 +285,11 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 		return nil, err
 	}
 	if a.places == nil {
-		return nil, errors.New("[internal note — do not quote, reply in the user's language] place search is not configured")
+		return nil, errors.New("[internal note — do not quote, reply in the user's language] place search is not configured; use search__web_search if available")
 	}
 	found, err := a.places.Search(ctx, p.Query, city.Lat, city.Lon, 25_000, cmp.Or(p.Limit, 5), tc.now)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("[internal note — do not quote, reply in the user's language] place search failed; use search__web_search if available: %w", err)
 	}
 	if a.liveCalls != nil && tc.group == nil {
 		a.liveCalls.evidence.RememberPlaces(tc.handle, a.places.Source(), found)
@@ -297,7 +297,7 @@ func runFindPlaces(ctx context.Context, a *Agent, tc toolCtx, in json.RawMessage
 	res := map[string]any{"city": city.Name, "source": a.places.Source(), "places": a.placesForModel(found)}
 	switch {
 	case len(found) == 0:
-		res["note"] = "[internal note — do not quote, reply in the user's language] nothing found — try a simpler query (just 'restaurant', 'barbershop') or web search"
+		res["note"] = "[internal note — do not quote, reply in the user's language] nothing found — try up to four meaningful query formulations total, then use search__web_search if available; do not ask permission to search"
 	case a.places.Source() == "OpenStreetMap":
 		res["note"] = "[internal note — do not quote, reply in the user's language] OpenStreetMap data may be incomplete: if a place has no phone number or the place isn't listed — " +
 			"find it via web search (search__web_search) '<name> <city> phone whatsapp'; ratings aren't available here"

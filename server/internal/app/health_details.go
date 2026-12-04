@@ -29,10 +29,11 @@ type diskDetails struct {
 	UsedPercent *float64 `json:"used_percent"`
 }
 type healthDetails struct {
-	Telegram sessionDetails `json:"telegram"`
-	WhatsApp sessionDetails `json:"whatsapp"`
-	Backup   backupDetails  `json:"backup"`
-	Disk     diskDetails    `json:"disk"`
+	Telegram    sessionDetails `json:"telegram"`
+	WhatsApp    sessionDetails `json:"whatsapp"`
+	Backup      backupDetails  `json:"backup"`
+	Disk        diskDetails    `json:"disk"`
+	PlacesCount int            `json:"places_count"`
 }
 
 func nonzeroTime(t time.Time) *time.Time {
@@ -75,6 +76,9 @@ func diskUsage(path string) diskDetails {
 }
 func (a *app) details(r router) healthDetails {
 	d := healthDetails{Telegram: sessionDetails{Enabled: a.cfg.Has(config.ChannelTelegram)}, WhatsApp: sessionDetails{Enabled: a.cfg.Has(config.ChannelWhatsApp)}, Backup: systemBackup(context.Background()), Disk: diskUsage(a.cfg.DataDir)}
+	if a.placesIndex != nil {
+		d.PlacesCount, _, _ = a.placesIndex.Count()
+	}
 	if r.tg != nil {
 		d.Telegram.LastSuccess = nonzeroTime(r.tg.LastSuccessfulPoll())
 	}

@@ -54,7 +54,6 @@ import (
 	"github.com/rauan/ziz/internal/store"
 	"github.com/rauan/ziz/internal/task"
 	"github.com/rauan/ziz/internal/ticket"
-	"github.com/rauan/ziz/internal/twogis"
 	"github.com/rauan/ziz/internal/usage"
 	"github.com/rauan/ziz/internal/voice"
 	"github.com/rauan/ziz/internal/watch"
@@ -205,6 +204,7 @@ type app struct {
 	actions            *action.Store
 	pending            *pending.Store  // docs/security-audit-2026-11.md #9 — see confirm.go
 	confirm            *confirmManager // same, nil unless richManager is (needs actions+pending)
+	placesIndex        placesCounter
 	groups             *group.Store
 	groupHistory       *grouphistory.Store // nil unless ZIZ_GROUP_CATCHUP=on
 	groupMu            sync.Mutex
@@ -259,11 +259,7 @@ func setup() (*app, error) {
 		}
 		ag.SetMemory(memoryStore)
 	}
-	if cfg.TwoGISKey != "" {
-		ag.SetPlaces(twogis.New(cfg.TwoGISKey))
-	} else {
-		ag.SetPlaces(osmFinder(cfg)) // free: OpenStreetMap; phones it lacks Ziz looks up with web search
-	}
+	placesIndex := configurePlaces(cfg, ag)
 
 	webSrv := web.New(cfg.PublicURL, log)
 	if err := webSrv.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -271,6 +267,8 @@ func setup() (*app, error) {
 	}
 	speechClient := newSpeechClient(cfg)
 	a := &app{cfg: cfg, log: log, store: st, memory: memoryStore, agent: ag, speech: speechClient, tts: speechClient, usage: usageStore, exports: exportStore, web: webSrv, mcpServers: mcpServers, browserMCP: browserMCP}
+	a.placesIndex = placesIndex
+	a.warnEmptyPlacesIndex()
 	a.photoPairs = newPhotoPairer(a.now)
 	if cfg.PhotoShop {
 		a.photoShop = newMCPPhotoShopper(mcpServers)

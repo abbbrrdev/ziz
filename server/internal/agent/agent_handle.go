@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -212,6 +213,7 @@ func (a *Agent) Handle(ctx context.Context, handle, text string) ([]string, erro
 // semantics, namely Handle and Advance, do that themselves). msgs must
 // already end with the new message to answer.
 func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude.Block, msgs []claude.Message) (string, error) {
+	placeSearches := 0
 	for step := 0; ; step++ {
 		if step == maxSteps {
 			return "Что-то я закопался 😅 Давай попробуем ещё раз чуть проще?", nil
@@ -228,6 +230,9 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		case tc.elder != nil:
 			defs = elderToolDefs(defs)
 		}
+		if placeSearches >= 4 {
+			defs = slices.DeleteFunc(slices.Clone(defs), func(t claude.Tool) bool { return t.Name == "find_places" })
+		}
 		resp, err := a.llm.Create(ctx, claude.Request{MaxTokens: maxTokens, System: system, Messages: msgs, Tools: defs})
 		if err != nil {
 			return "", err
@@ -243,6 +248,13 @@ func (a *Agent) runConversation(ctx context.Context, tc toolCtx, system []claude
 		var results []claude.Block
 		for _, b := range resp.Content {
 			if b.Type == "tool_use" {
+				if b.Name == "find_places" {
+					if placeSearches >= 4 {
+						results = append(results, claude.Block{Type: "tool_result", ToolUseID: b.ID, IsError: true, Content: "[internal note — do not quote] place search limit reached; use search__web_search if available, otherwise honestly report that you cannot find verified results"})
+						continue
+					}
+					placeSearches++
+				}
 				results = append(results, a.runTool(ctx, tc, b))
 			}
 		}
@@ -369,8 +381,8 @@ func SplitBubbles(s string) []string {
 	var out []string
 	for part := range strings.SplitSeq(s, "\n---") {
 		part = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "---"))
-		if part != "" {
-			out = append(out, part)
+		if part != "" && (len(out) == 0 || !duplicateBubble(out[len(out)-1], part)) {
+			out = append(out, trimSearchRetryQuestion(part))
 		}
 	}
 	if len(out) == 0 {

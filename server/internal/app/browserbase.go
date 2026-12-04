@@ -26,7 +26,7 @@ func connectBrowserMCP(cfg *config.Config, log *slog.Logger) *mcp.Client {
 	defer cancel()
 	client, tools, err := mcp.Connect(ctx, "browser", cfg.BrowserMCP.URL, cfg.BrowserMCP.Token)
 	if err != nil {
-		log.Warn("browserbase: MCP unavailable, browser disabled", "err", err)
+		log.Warn("browserbase: MCP unavailable, read-only fallback enabled", "err", err)
 		return nil
 	}
 	required := map[string]bool{"start": false, "end": false, "navigate": false, "act": false, "extract": false}
@@ -49,13 +49,17 @@ func (a *app) startBrowserbase(r router, rm *richManager) {
 	if !a.cfg.Browserbase {
 		return
 	}
-	if a.browserMCP == nil || rm == nil {
-		a.log.Warn("browserbase disabled", "reason", "MCP connection or confirmation buttons unavailable")
+	if rm == nil {
+		a.log.Warn("browserbase disabled", "reason", "confirmation buttons unavailable")
 		return
+	}
+	var client browserbase.Client
+	if a.browserMCP != nil {
+		client = a.browserMCP
 	}
 	m, err := browserbase.Open(browserbase.Options{
 		SecretKey: a.cfg.SecretKey,
-		Client:    a.browserMCP, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
+		Client:    client, ReadOnlyFallback: true, DataDir: a.cfg.DataDir, MaxSteps: a.cfg.BrowserMaxSteps,
 		DailySessions: a.cfg.BrowserDailySessions, DenyDomains: a.cfg.BrowserDenyDomains,
 		OutreachMode: a.cfg.Outreach, Usage: a.usage,
 		// AskConfirmation shows the exact prepared action (docs/security-audit
