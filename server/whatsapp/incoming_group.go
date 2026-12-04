@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"strings"
+	"unicode"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -75,7 +76,7 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 		}
 		h.IncomingGroupPhoto(group.Message{
 			Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
-			Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text, At: info.Timestamp,
+			Author: group.Author{ID: waAuthorHandle(info), Name: waDisplayName(info.PushName)}, Text: text, At: info.Timestamp,
 			AddressedToZiz: mentioned, ReplyToZiz: replyToZiz, ReplyTo: replyTo,
 		}, data, mediaMIME)
 		return
@@ -93,10 +94,20 @@ func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 	}
 	h.IncomingGroup(group.Message{
 		Channel: config.ChannelWhatsApp, GroupID: "wag:" + info.Chat.String(),
-		Author: group.Author{ID: waAuthorHandle(info), Name: info.PushName}, Text: text, At: info.Timestamp,
+		Author: group.Author{ID: waAuthorHandle(info), Name: waDisplayName(info.PushName)}, Text: text, At: info.Timestamp,
 		AddressedToZiz: mentioned || startsWithZiz(text), ReplyToZiz: replyToZiz,
 		QuotedText: quoted, ReplyTo: replyTo,
 	})
+}
+
+func waDisplayName(name string) string {
+	name = strings.TrimSpace(name)
+	for _, r := range name {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return name
+		}
+	}
+	return ""
 }
 
 func whatsappText(message *waE2E.Message) (string, *waE2E.ContextInfo) {

@@ -38,3 +38,11 @@ func TestWhatsAppTextAndAuthor(t *testing.T) {
 		t.Fatalf("author=%q", got)
 	}
 }
+
+func TestWhatsAppDisplayName(t *testing.T) {
+	for input, want := range map[string]string{"": "", " . ": "", " Аня ": "Аня", "A.": "A."} {
+		if got := waDisplayName(input); got != want {
+			t.Errorf("waDisplayName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

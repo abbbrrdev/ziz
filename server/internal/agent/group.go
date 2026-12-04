@@ -112,15 +112,18 @@ var groupPrompt = mustLoadPrompt("group.md")
 
 func groupSystemPrompt(m group.Message, now interface{ Format(string) string }, knownCity, defaultCity string) string {
 	name := strings.TrimSpace(m.Author.Name)
-	if name == "" {
-		name = "участнику"
+	address := "The author's name is unknown; do not use a name in the greeting."
+	author := "the author"
+	if name != "" {
+		address = "Address the author by name: " + name + "."
+		author = name
 	}
 	city := defaultCity
 	if knownCity != "" {
 		city = knownCity
 	}
-	return "You are Ziz in a group chat. Reply briefly and to the point, address the author by name: " + name + ". " +
+	return "You are Ziz in a group chat. Reply briefly and to the point. " + address + " " +
 		"Now: " + now.Format("2006-01-02 15:04") + ". The group's city: " + city + ". " +
 		groupPrompt +
-		" Whoever asked for the action (" + name + ") is the only one who can confirm it."
+		" Whoever asked for the action (" + author + ") is the only one who can confirm it."
 }
