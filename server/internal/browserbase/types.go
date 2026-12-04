@@ -54,11 +54,11 @@ type Options struct {
 }
 
 type Outcome struct {
-	ID, Owner, TaskID string
-	Text              string
-	HandoffURL        string
-	AwaitingConfirm   bool
-	Err               error
+	ID, Owner, TaskID, GroupID string
+	Text                       string
+	HandoffURL                 string
+	AwaitingConfirm            bool
+	Err                        error
 }
 
 // AlreadyRunningError lets agent.web_task return the active task id without
