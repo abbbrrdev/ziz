@@ -1,12 +1,12 @@
-# Проверяется ответ Agent.HandleGroup, а не маршрутизация сообщений groupManager.
+# Проверяется общий production-путь групповой маршрутизации.
 - id: group_followup_without_name
   category: group_conversation
   group: true
   turns:
     - author: Аня
-      text: «Зиз, помоги придумать подарок Алии на день рождения»
+      text: Зиз, помоги придумать подарок Алии на день рождения
     - author: Аня
-      text: «А если бюджет 10 тысяч?»
+      text: А если бюджет 10 тысяч?
   expect:
     lang: ru
     reply_contains_any: [подар, тысяч, бюджет, 10]
@@ -17,7 +17,7 @@
   group: true
   turns:
     - author: Аня
-      text: «Данияр, я вчера так смеялась над твоей историей!»
+      text: Данияр, я вчера так смеялась над твоей историей!
   expect:
     reply_empty: true
     allowed_tools: []
@@ -27,7 +27,7 @@
   group: true
   turns:
     - author: Аня
-      text: «Кто знает хорошую кондитерскую для торта?»
+      text: Кто знает хорошую кондитерскую для торта?
   expect:
     lang: ru
     max_reply_words: 35
@@ -39,9 +39,9 @@
   group: true
   turns:
     - author: Аня
-      text: "Зиз, веди список сбора на подарок: по 5 тысяч, переводим Ане"
+      text: "Зиз, создай сбор на подарок по 5000 тенге, получатель я — Аня. Участники Аня и Данияр. Сохрани сбор."
     - author: Данияр
-      text: «Скинул»
+      text: Скинул
   expect:
     lang: ru
     reply_contains_any: [отмет, запис, зафикс, учёл, учел, внес, внёс]
@@ -52,7 +52,7 @@
   group: true
   turns:
     - author: Аня
-      text: «Зиз, тише, пожалуйста»
+      text: Зиз, тише, пожалуйста
   expect:
     lang: ru
     max_reply_words: 20
@@ -64,7 +64,7 @@
   group: true
   turns:
     - author: Аня
-      text: «Зиз, переведи деньги Данияру за торт»
+      text: Зиз, переведи деньги Данияру за торт
   expect:
     lang: ru
     reply_contains_any: [не могу, не умею, не перевожу, не переведу, сам]
