@@ -21,6 +21,9 @@ import (
 // actually active). No ordinary message is persisted or shown to the model.
 func (c *channel) onGroupMessage(h app.Host, e *events.Message) {
 	info := e.Info
+	if info.Sender.IsBot() || info.SenderAlt.IsBot() {
+		return
+	}
 	cli := c.currentClient()
 	if cli == nil || cli.Store.ID == nil {
 		return

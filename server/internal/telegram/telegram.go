@@ -48,11 +48,12 @@ type Message struct {
 	FirstName string
 	// LanguageCode is Telegram's IETF tag for the sender's client language
 	// (e.g. "en", "kk", "ru-RU") — see tgUser.LanguageCode.
-	LanguageCode string
-	Text         string
-	ReplyText    string // text of replied-to message, for operator ticket routing
-	ReplyToID    int64
-	ReplyToBot   bool
+	LanguageCode    string
+	Text            string
+	ReplyText       string // text of replied-to message, for operator ticket routing
+	ReplyToID       int64
+	ReplyToBot      bool
+	ReplyToUsername string
 	// Forwarded is true when Telegram itself marked this message as a
 	// forward (forward_origin present) — not a person typing "I'm forwarding
 	// this", a protocol fact. See internal/app/forward.go.
