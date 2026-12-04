@@ -97,3 +97,23 @@ func TestContactBusinessClosedVenueBlocksCard(t *testing.T) {
 		t.Fatalf("unknown hours must warn on the card: %q %v", s, err)
 	}
 }
+
+// The unknown-hours warning must not push a call card over the length limit.
+func TestCallBusinessHoursWarningDoesNotHitLengthLimit(t *testing.T) {
+	short := json.RawMessage(`{"business":"Cafe","phone":"+77010000002","purpose":"торт","on_behalf_of":"Рауан","time":"15:00"}`)
+	if s, err := callBusinessSummary(context.Background(), nil, toolCtx{}, short); err != nil || !strings.HasSuffix(s, "("+hoursUnknownNote+")") {
+		t.Fatalf("short summary=%q err=%v", s, err)
+	}
+	purpose := strings.Repeat("т", 70)
+	in := json.RawMessage(`{"business":"Test Cafe","phone":"+77010000002","purpose":"` + purpose + `","on_behalf_of":"Рауан","time":"15:00"}`)
+	s, err := callBusinessSummary(context.Background(), nil, toolCtx{}, in)
+	if err != nil || len([]rune(s)) > confirmSummaryMaxRunes {
+		t.Fatalf("summary=%q err=%v", s, err)
+	}
+	// The handoff's call purpose fits the card for the real cake order.
+	o := WebOrder{Business: "Тәп-Тәтті", Phone: "+77010000000", Item: "торт «Трилече»", Quantity: "на 10 человек", Date: "2026-12-05", Time: "15:00", Fulfillment: "самовывоз", Name: "Аблайхан Рауан"}
+	raw, _ := json.Marshal(map[string]string{"business": o.Business, "phone": o.Phone, "purpose": o.CallPurpose(), "on_behalf_of": o.Name})
+	if _, err := callBusinessSummary(context.Background(), nil, toolCtx{}, raw); err != nil {
+		t.Fatalf("handoff call card too long: %v", err)
+	}
+}

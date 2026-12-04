@@ -164,7 +164,7 @@ func (a *app) orderHandoffAction(ctx context.Context, act action.Action) (string
 	kind, args := "contact_business", map[string]any{"business": l.order.Business, "phone": l.order.Phone, "purpose": "заказ: " + details, "message": l.order.Message()}
 	if mode == "call" {
 		kind = "call_business"
-		args = map[string]any{"business": l.order.Business, "phone": l.order.Phone, "purpose": "заказ: " + details, "on_behalf_of": l.order.Name}
+		args = map[string]any{"business": l.order.Business, "phone": l.order.Phone, "purpose": l.order.CallPurpose(), "on_behalf_of": l.order.Name}
 	}
 	raw, _ := json.Marshal(args)
 	summary, err := a.agent.ConfirmSummary(ctx, kind, l.owner, raw)

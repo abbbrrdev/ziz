@@ -68,6 +68,13 @@ func (o WebOrder) Details() string {
 	return strings.Join(parts, ", ")
 }
 
+// CallPurpose is Details without the name — call_business carries the name
+// separately and its card has a tight length limit.
+func (o WebOrder) CallPurpose() string {
+	o.Name = ""
+	return o.Details()
+}
+
 // Message is a polite first message to the venue with the order details.
 func (o WebOrder) Message() string {
 	return "Здравствуйте! Хочу сделать заказ: " + o.Details() + ". Подскажите, пожалуйста, можно оформить?"

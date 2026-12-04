@@ -379,9 +379,13 @@ func callBusinessSummary(_ context.Context, _ *Agent, _ toolCtx, in json.RawMess
 	if err != nil {
 		return "", err
 	}
-	summary := fmt.Sprintf("Позвонить «%s», %s. Цель: %s. Имя: %s. Условия: %s%s", p.Business, p.Phone, p.Purpose, p.OnBehalfOf, p.Allowed, warn)
-	if len([]rune(summary)) > confirmSummaryMaxRunes {
-		return "", errors.New("[internal note — do not quote, reply in the user's language] call details are too long for the confirmation; shorten them without omitting any agreed detail")
+	summary := fmt.Sprintf("Позвонить «%s», %s. Цель: %s. Имя: %s. Условия: %s", p.Business, p.Phone, p.Purpose, p.OnBehalfOf, p.Allowed)
+	if n := len([]rune(summary)); n > confirmSummaryMaxRunes {
+		room := len([]rune(p.Purpose)) - (n - confirmSummaryMaxRunes)
+		return "", fmt.Errorf("[internal note — do not quote, reply in the user's language] call details are %d characters too long for the confirmation card: call again with business as just the name (no address) and purpose of at most %d characters — keep the item/people, date, time and name, drop extra notes", n-confirmSummaryMaxRunes, max(room, 40))
+	}
+	if len([]rune(summary+warn)) <= confirmSummaryMaxRunes {
+		summary += warn // the hours warning is shown only when it fits
 	}
 	return summary, nil
 }
